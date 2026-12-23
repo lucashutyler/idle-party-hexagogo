@@ -1,4 +1,4 @@
-import type { PlayerCosmetics, PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout } from '@idle-party-rpg/shared';
+import type { DiceDay, PlayerCosmetics, PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout } from '@idle-party-rpg/shared';
 import type { SavedContacts } from './social/ContactBook.js';
 
 /** A party invite this player received. Restored onto the inviter's party as it is after the restart. */
@@ -95,6 +95,8 @@ export interface PlayerSaveData {
   knownRecipeIds?: string[];
   /** Cosmetics owned and worn, by id. Absent → none. See docs/architecture/content.md → Cosmetics. */
   cosmetics?: PlayerCosmetics;
+  /** Gold staked at dice on one UTC day. Absent → none today. */
+  dice?: DiceDay;
   /** Town room portal scrolls lead to. Absent → the world's start room. */
   boundRoomId?: string;
   /** When the player can next return to town for free (epoch ms). Absent → now. */

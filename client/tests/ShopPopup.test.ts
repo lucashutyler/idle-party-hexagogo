@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GearLoadout, HenchmanOffer, ItemDefinition, PricedShopCosmetic, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
+import type { GearLoadout, HenchmanOffer, ItemDefinition, DiceTable, PricedShopCosmetic, ServerDiceResultMessage, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
 import { ShopPopup } from '../src/ui/ShopPopup';
 import { dismissTop } from '../src/ui/ModalStack';
 import { hireLeftBehindText } from '../src/ui/travelWarnings';
@@ -45,6 +45,8 @@ interface StateParts {
   leavesMap?: boolean;
   cosmetics?: PricedShopCosmetic[];
   owned?: string[];
+  diceTable?: DiceTable;
+  staked?: number;
 }
 
 function makeState(parts: StateParts = {}): ServerStateMessage {
@@ -57,7 +59,8 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
       questKeptItemIds: parts.kept,
       loadouts: parts.loadouts,
     },
-    shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK, cosmetics: parts.cosmetics },
+    shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK, cosmetics: parts.cosmetics, diceTable: parts.diceTable },
+    diceStakedToday: parts.staked,
     cosmetics: { owned: (parts.owned ?? []).map(id => ({ id })), worn: {} },
     sellPercent: parts.sellPercent,
     bagSellPercent: parts.bagSellPercent,
@@ -75,6 +78,7 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
 function setup(initial: StateParts = {}) {
   const stateListeners = new Set<StateListener>();
   const errorListeners = new Set<ErrorListener>();
+  const diceListeners = new Set<(result: ServerDiceResultMessage) => void>();
   let lastState = makeState(initial);
 
   const gameClient = {
@@ -86,6 +90,8 @@ function setup(initial: StateParts = {}) {
     sendShopSellMany: vi.fn(() => true),
     sendHireHenchman: vi.fn(),
     sendBuyCosmetic: vi.fn(() => true),
+    sendPlayDice: vi.fn(() => true),
+    onDiceResult: (l: (result: ServerDiceResultMessage) => void) => { diceListeners.add(l); return () => { diceListeners.delete(l); }; },
   };
   const worldCache = { getSkillContent: () => ({ skills: {} }) } as unknown as WorldCache;
 
@@ -102,8 +108,79 @@ function setup(initial: StateParts = {}) {
   const square = (itemId: string) => document.querySelector<HTMLElement>(`.shop-item-square[data-item-id="${itemId}"]`)!;
   const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
 
-  return { popup, gameClient, push, serverError, square, q };
+  const diceResult = (result: Omit<ServerDiceResultMessage, 'type'>) => {
+    for (const l of diceListeners) l({ type: 'dice_result', ...result });
+  };
+
+  return { popup, gameClient, push, serverError, diceResult, square, q };
 }
+
+describe('ShopPopup dice', () => {
+  const TABLE: DiceTable = { stakes: [10, 40], dailyStakeLimit: 100, evenPays: 2, sevenPays: 5 };
+  const text = (selector: string) => document.querySelector(selector)!.textContent;
+  const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
+  const rollButton = () => document.querySelector<HTMLButtonElement>('.dice-roll')!;
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('has a tab only where there is a table', () => {
+    const t = setup();
+    expect(t.q('[data-mode="dice"]')).toBeNull();
+    t.push({ diceTable: TABLE });
+    click('[data-mode="dice"]');
+    expect(t.q('.dice-table')).not.toBeNull();
+    t.push({ diceTable: undefined });
+    expect(text('.shop-toggle-btn.active')).toBe('Buy');
+    t.popup.hide();
+  });
+
+  it('says the odds, the payouts and the average loss before the first roll', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    expect(text('.dice-loss')).toContain('on average you lose about 17 of every 100 gold');
+    expect([...document.querySelectorAll('.dice-bet')].map(b => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+      'Under 7 Wins 15 of 36 rolls (42%) A win gives you 20 gold', 'Exactly 7 Wins 6 of 36 rolls (17%) A win gives you 50 gold', 'Over 7 Wins 15 of 36 rolls (42%) A win gives you 20 gold',
+    ]);
+    expect(text('.dice-left')).toContain('100 gold more today, of 100 a day');
+    expect(rollButton().disabled).toBe(true);
+    expect(unnamedControls(document.body)).toEqual([]);
+    t.push({ diceTable: { ...TABLE, sevenPays: 3 } });
+    expect(text('.dice-loss')).toMatch(/17 of every 100.*Exactly 7 about 50/);
+    t.popup.hide();
+  });
+
+  it('rolls once at a time, and shows what came of it', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    click('[data-dice-stake="40"]');
+    click('[data-dice-bet="seven"]');
+    expect(rollButton().textContent).toBe('Roll for 40 gold');
+    click('.dice-roll');
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice.mock.calls).toEqual([[40, 'seven', 5]]);
+    t.diceResult({ dice: [3, 4], bet: 'seven', stake: 40, paid: 200 });
+    expect(text('.dice-result')).toContain('You rolled 3 and 4, which makes 7. Exactly 7 wins: you get 200 gold, your 40 back and 160 more.');
+    t.push({ gold: 260, staked: 40 });
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(2);
+    t.diceResult({ dice: [1, 1], bet: 'seven', stake: 40, paid: 0 });
+    expect(text('.dice-result')).toContain('Exactly 7 loses, and your 40 gold are gone.');
+    t.popup.hide();
+  });
+
+  it('says why it can not roll, and why the server would not', () => {
+    const t = setup({ stock: [], diceTable: TABLE, staked: 70 });
+    click('[data-dice-bet="over"]');
+    click('.dice-roll');
+    t.serverError('No dice table here');
+    expect(text('.shop-notice')).toBe('No dice table here');
+    click('[data-dice-stake="40"]');
+    expect(text('.dice-left')).toContain('You can only stake 30 gold more today.');
+    t.push({ staked: 95 });
+    expect(text('.dice-left')).toContain('You have staked all you can today.');
+    t.push({ staked: 0, gold: 30 });
+    expect(text('.dice-left')).toContain('Not enough gold for this stake.');
+    expect(rollButton().disabled).toBe(true);
+    t.popup.hide();
+  });
+});
 
 describe('ShopPopup cosmetics', () => {
   const MOSS: PricedShopCosmetic = { cosmeticId: 'moss', price: 40, cosmetic: { id: 'moss', kind: 'dye', name: 'Moss <b>', description: 'Damp.', colors: ['#446633'] } };

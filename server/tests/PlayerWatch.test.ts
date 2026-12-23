@@ -280,6 +280,17 @@ describe('viewing a player', () => {
     expect(buy).not.toHaveBeenCalled();
   });
 
+  it('shows how much the player staked at dice, and never rolls for them', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, diceStakedToday: 30 });
+    const play = vi.spyOn(world.pm.getSessionByUsername('Anna')!, 'playDice');
+    const { ws } = await open();
+    expect(ws.of('state')[0].diceStakedToday).toBe(30);
+    ws.say({ type: 'play_dice', stake: 10, bet: 'under', seenPays: 2 });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    expect(play).not.toHaveBeenCalled();
+  });
+
   it('opens a view only for the super admin who asked for it', async () => {
     const { id } = await watch.start(SUPER, 'Anna');
     world.accounts.Admin.role = 'superadmin';

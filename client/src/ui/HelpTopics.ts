@@ -87,6 +87,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'dice',
+    title: 'Dice tables',
+    body: [
+      'Where a shop has a dice table, its window has a Dice tab. Pick a stake, then bet on whether two dice add up to under 7, exactly 7 or over 7. Of the 36 rolls, 15 are under 7, 6 are exactly 7 and 15 are over 7.',
+      'You will lose gold in the long run: every table keeps some of what is staked. The tab shows how much, what a win gives you and how much you can still stake that day.',
+      'It uses game gold and nothing else. There are no prizes, and gold can\'t be bought or turned into real money.',
+    ],
+  },
+  {
     id: 'set-looks',
     title: 'Item set looks',
     body: [

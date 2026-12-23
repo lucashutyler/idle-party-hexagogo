@@ -258,7 +258,7 @@ function waitBadge(ms: number): string {
 }
 
 export function shopIcon(shop: ShopSummary): string {
-  return shop.hiresHenchmen && !shop.sellsItems && !shop.sellsCosmetics ? ROOM_ICONS.hire : ROOM_ICONS.shop;
+  return shop.hiresHenchmen && !shop.sellsItems && !shop.sellsCosmetics && !shop.hasDice ? ROOM_ICONS.hire : ROOM_ICONS.shop;
 }
 
 function shopAction(shop: ShopSummary): RoomAction {
