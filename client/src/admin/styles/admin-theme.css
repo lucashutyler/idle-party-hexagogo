@@ -1617,6 +1617,8 @@ body.admin-modal-open { overflow: hidden; }
 }
 .admin-map-sidebar-fields label[hidden],
 .admin-form-grid[hidden],
+.admin-form-fieldset[hidden],
+.admin-form-checkbox[hidden],
 .admin-form-grid > [hidden] { display: none; }
 .room-effect-row { padding: 8px; }
 .room-effect-problems, .dr-problems { color: var(--admin-danger); }

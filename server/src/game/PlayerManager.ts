@@ -76,6 +76,7 @@ import { GuildWar } from './GuildWar.js';
 import type { WarGuildOutcome } from './GuildWar.js';
 import { GuildWarViews } from './GuildWarViews.js';
 import type { GuildWarStore } from './GuildWarStore.js';
+import type { ClientVoteBoonMessage, DungeonRunState, RunPot } from '@idle-party-rpg/shared';
 import { GUILD_WAR_SENDER } from '@idle-party-rpg/shared';
 import type { GuildWarBattleLog, GuildWarRoomMark, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot } from '@idle-party-rpg/shared';
 import { deleteRenamedSaves } from './SaveJournal.js';
@@ -497,6 +498,12 @@ export class PlayerManager {
     this.partyBattles.setAutoRetreatPolicy((partyId) => this.autoRetreatPolicy(partyId));
     this.partyBattles.setAutoRunPolicy((partyId) => this.parties.isAutoRun(partyId));
     this.partyBattles.setDungeonClearListener((members, dungeonId) => this.creditDungeonClear(members, dungeonId));
+    this.partyBattles.setRoguelikeWorld({
+      isOnline: username => this.playerConnections.has(username),
+      ownerOf: username => this.parties.getParty(this.sessions.get(username)?.getPartyId() ?? '')?.members.find(member => member.role === 'owner')?.username,
+      mail: (username, from, contents) => this.mailPot(username, from, contents),
+      paid: usernames => this.saveTogether(...usernames),
+    });
     this.partyBattles.setFullClearListener((dungeon, clear) => this.dungeonRecords.recordClear(dungeon, clear));
     this.partyBattles.setKillListener((members, tiers) => this.creditKills(members, tiers));
     this.partyBattles.setNotifier((username, eventKey, vars) => this.notify.notify(username, eventKey, vars));
@@ -623,6 +630,8 @@ export class PlayerManager {
       }
     }
     this.refreshPresence(username);
+    const partyId = this.sessions.get(username)?.getPartyId();
+    if (partyId) this.partyBattles.noteMemberOffline(partyId);
 
     console.log(`[PlayerManager] "${username}" disconnected (session preserved, ${this.connectionCount} connections)`);
   }
@@ -2800,7 +2809,7 @@ export class PlayerManager {
     const zoneName = sameMap || found.zones.has(tile.zone) ? getZone(tile.zone, this.content.getAllZones())?.displayName : undefined;
     const mapName = !sameMap && found.maps.has(mapId) ? this.content.getWorld().maps.find(m => m.id === mapId)?.name : undefined;
     const roomName = roomFound ? this.content.getTileById(tile.id)?.name : undefined;
-    const run = this.partyBattles.getDungeonRunInfo(partyId);
+    const run = this.partyBattles.getDungeonRunInfo(partyId, target);
     return {
       ...(zoneName ? { zoneName } : {}),
       ...(mapName ? { mapName } : {}),
@@ -2906,7 +2915,7 @@ export class PlayerManager {
     session.getDungeonState = () => {
       const partyId = session.getPartyId();
       if (!partyId) return null;
-      return this.partyBattles.getDungeonRunInfo(partyId);
+      return this.partyBattles.getDungeonRunInfo(partyId, session.username);
     };
     session.getXpGauge = () => {
       const partyId = session.getPartyId();
@@ -4014,6 +4023,12 @@ export class PlayerManager {
     return result;
   }
 
+  /** A vote that came too late is no error: the player sees which boon was taken. */
+  handleVoteBoon(username: string, { offerId, boonId }: ClientVoteBoonMessage): void {
+    const partyId = this.sessions.get(username)?.getPartyId();
+    if (partyId) this.partyBattles.voteBoon(partyId, username, offerId, boonId);
+  }
+
   /** Refused, the scroll stays in the bags. */
   handleUseCombatScroll(username: string, { battleId, itemId, targetPos, skillId }: ClientUseCombatScrollMessage): ServerErrorMessage | null {
     const refuse = (message: string): ServerErrorMessage => ({ type: 'error', message, code: 'item_use_refused' });
@@ -4220,9 +4235,11 @@ export class PlayerManager {
       // gone (deleted content), send the player back to the default-map start.
       const saveMapId = data.mapId ?? defaultMapId;
       const tile = this.grids.get(saveMapId)?.getTile(offsetToCube(data.position));
+      let stranded: DungeonRunState | undefined;
       if (!tile) {
         console.warn(`[PlayerManager] Moved "${data.username}" to start tile (old position ${saveMapId}:${data.position.col},${data.position.row} no longer exists)`);
         // dungeonRun.entrance is a bare (col,row) against the old map — it cannot survive.
+        stranded = data.dungeonRun;
         data.dungeonRun = undefined;
         data.position = { col: startPos.col, row: startPos.row };
         data.mapId = defaultMapId;
@@ -4243,6 +4260,7 @@ export class PlayerManager {
         if (initialNotifications.length > 0) this.notifications.setInbox(data.username, initialNotifications);
         this.wireCallbacks(session);
         session.beginAway();
+        if (stranded) this.partyBattles.payStrandedPot(data.username, stranded);
         validSaves.push(data);
         console.log(`[PlayerManager] Restored session for "${data.username}"`);
       } catch (err) {
@@ -5157,6 +5175,16 @@ export class PlayerManager {
 
   private goldRoom(username: string): number {
     return MAX_GOLD - (this.sessions.get(username)?.getGold() ?? 0);
+  }
+
+  /** `returned`, so it never runs out and can't be sent back to a player with the dungeon's name. */
+  private mailPot(username: string, from: string, { gold, items }: RunPot): void {
+    if (gold > 0) this.mailboxes.addContents(username, from, { gold }, { returned: true });
+    for (const [itemId, quantity] of Object.entries(items)) {
+      for (let left = quantity; left > 0; left -= MAX_STACK) {
+        this.mailboxes.addEntry(username, from, itemId, Math.min(left, MAX_STACK), { returned: true });
+      }
+    }
   }
 
   /** Into the purse as far as it fits; the rest waits in the mailbox. */

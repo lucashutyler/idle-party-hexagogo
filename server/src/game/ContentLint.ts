@@ -28,6 +28,7 @@ import {
   activeEconomy,
   itemSellValue,
   salePercent,
+  floorSources,
 } from '@idle-party-rpg/shared';
 import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
@@ -102,7 +103,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const tables: (EncounterTableEntry[] | undefined)[] = [
     ...zones.map(z => z.encounterTable),
     ...world.tiles.map(t => t.encounterTable),
-    ...dungeons.flatMap(d => d.floors.map(f => f.encounterTable)),
+    ...dungeons.flatMap(d => floorSources(d).map(f => f.encounterTable)),
   ];
   const foughtIds = new Set([...tables.flatMap(table => (table ?? []).map(entry => entry.encounterId)), ...bosses.map(boss => boss.encounterId)]);
   add('encounter-unused', 'encounters', 'Encounters no zone, room, dungeon or timed boss uses', encounters.filter(e => !foughtIds.has(e.id)));
@@ -121,7 +122,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   add('shop-unplaced', 'shops', 'Shops in no room', shops.filter(s => !placedShops.has(s.id)));
   add('npc-unplaced', 'npcs', 'NPCs in no room', npcs.filter(n => !placedNpcs.has(n.id)));
   add('dungeon-unplaced', 'dungeons', 'Dungeons with no entrance room', dungeons.filter(d => !placedDungeons.has(d.id)));
-  add('dungeon-grid-unusable', 'dungeons', 'Dungeons with a floor grid that can\'t be used, so it plays as 3x3', dungeons.filter(d => d.floors.some(f => !isGridShape(f.gridShape))));
+  add('dungeon-grid-unusable', 'dungeons', 'Dungeons with a floor grid that can\'t be used, so it plays as 3x3', dungeons.filter(d => floorSources(d).some(f => !isGridShape(f.gridShape))));
   add('zone-empty', 'zones', 'Zones with no rooms', zones.filter(z => !usedZones.has(z.id)));
 
   const offered = new Set(npcs.filter(n => placedNpcs.has(n.id)).flatMap(n => n.questIds ?? []));

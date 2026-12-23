@@ -11,9 +11,11 @@ import type {
   ClassName,
   DungeonRecordMetric,
 } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES, DUNGEON_RECORD_LABELS, DUNGEON_RECORD_METRICS, MAX_GRID_SIDE, dungeonRecordMetrics } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, DUNGEON_RECORD_LABELS, DUNGEON_RECORD_METRICS, MAX_GRID_SIDE, dungeonFloors, dungeonRecordMetrics, roguelikeProblems } from '@idle-party-rpg/shared';
 import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import { openModal, type ModalHandle } from '../components/Modal';
+import { encounterRowHtml, parseRewardRow, rewardRowHtml, wireRowRemovers } from '../components/DungeonRows';
+import { mountRoguelikeEditor, type RoguelikeEditor } from '../components/RoguelikeEditor';
 
 const ENTRY_REQUIREMENT_KEYS: readonly (keyof DungeonEntryRequirements)[] = [
   'minLevel', 'maxLevel', 'requiredItemId', 'consumeRequiredItem', 'requiredClasses', 'minPartySize', 'maxPartySize',
@@ -45,7 +47,7 @@ export class DungeonsTab implements Tab {
           </td>`;
       return `<tr>
         <td>${escapeHtml(d.name)}</td>
-        <td>${d.floors.length}</td>
+        <td>${dungeonFloors(d).length}${d.roguelike ? ' (roguelike)' : ''}</td>
         <td>${escapeHtml(reqs)}</td>
         ${actions}
       </tr>`;
@@ -142,7 +144,7 @@ export class DungeonsTab implements Tab {
     ).join('');
 
     const floorRows = d.floors.map((f, i) => this.floorRowHtml(i, f, encounters, items, i)).join('');
-    const firstClearRows = (d.firstClearRewards ?? []).map((r, i) => this.rewardRowHtml('df-first-clear', i, r, items)).join('');
+    const firstClearRows = (d.firstClearRewards ?? []).map((r, i) => rewardRowHtml('df-first-clear', i, r, items)).join('');
 
     const formHtml = `
       <input type="hidden" id="df-id" value="${escapeHtml(d.id)}">
@@ -151,10 +153,18 @@ export class DungeonsTab implements Tab {
       </div>
       <label>Description<textarea id="df-description" rows="2">${escapeHtml(d.description ?? '')}</textarea></label>
 
-      <fieldset class="admin-form-fieldset">
+      <label>Floors are
+        <select id="df-kind">
+          <option value="fixed"${d.roguelike ? '' : ' selected'}>Fixed: the same on every run</option>
+          <option value="roguelike"${d.roguelike ? ' selected' : ''}>Roguelike: drawn again on every run</option>
+        </select>
+      </label>
+
+      <fieldset class="admin-form-fieldset" id="df-fixed"${d.roguelike ? ' hidden' : ''}>
         <legend>Floors ${readOnly ? '' : '<button class="admin-btn admin-btn-sm" id="df-add-floor" type="button">+ Floor</button>'}</legend>
         <div id="df-floor-list">${floorRows}</div>
       </fieldset>
+      <div id="df-roguelike"${d.roguelike ? '' : ' hidden'}></div>
 
       <fieldset class="admin-form-fieldset">
         <legend>Entry Requirements</legend>
@@ -223,6 +233,14 @@ export class DungeonsTab implements Tab {
 
     this.wireFloorControls(root, encounters, items);
     this.wireRewardControls(root, 'df-first-clear', items);
+    const roguelike = mountRoguelikeEditor(root.querySelector<HTMLElement>('#df-roguelike')!, {
+      rules: d.roguelike, encounters, items, monsters: Object.values(content.monsters), readOnly,
+    });
+    const kind = root.querySelector<HTMLSelectElement>('#df-kind')!;
+    kind.addEventListener('change', () => {
+      root.querySelector<HTMLElement>('#df-fixed')!.hidden = kind.value === 'roguelike';
+      root.querySelector<HTMLElement>('#df-roguelike')!.hidden = kind.value !== 'roguelike';
+    });
 
     root.querySelector('#df-add-floor')?.addEventListener('click', () => {
       const list = root.querySelector('#df-floor-list');
@@ -239,7 +257,7 @@ export class DungeonsTab implements Tab {
     });
 
     root.querySelector('#df-cancel')?.addEventListener('click', modal.close);
-    root.querySelector('#df-save')?.addEventListener('click', () => this.saveForm(root, ctx, modal, dungeon));
+    root.querySelector('#df-save')?.addEventListener('click', () => this.saveForm(root, ctx, modal, dungeon, roguelike));
   }
 
   private nextFloorIndex(root: HTMLElement): number {
@@ -257,8 +275,8 @@ export class DungeonsTab implements Tab {
     items: ItemDefinition[],
     originalIndex?: number,
   ): string {
-    const rewardRows = (floor.rewards ?? []).map((r, i) => this.rewardRowHtml(`df-floor-${index}-reward`, i, r, items)).join('');
-    const encounterRows = (floor.encounterTable ?? []).map((e, i) => this.encounterRowHtml(`df-floor-${index}-enc`, i, e, encounters)).join('');
+    const rewardRows = (floor.rewards ?? []).map((r, i) => rewardRowHtml(`df-floor-${index}-reward`, i, r, items)).join('');
+    const encounterRows = (floor.encounterTable ?? []).map((e, i) => encounterRowHtml(`df-floor-${index}-enc`, i, e, encounters)).join('');
     return `
       <fieldset class="admin-form-fieldset df-floor" data-floor-index="${index}"${originalIndex !== undefined ? ` data-orig-floor="${originalIndex}"` : ''}>
         <legend>
@@ -309,41 +327,6 @@ export class DungeonsTab implements Tab {
     `;
   }
 
-  private encounterRowHtml(prefix: string, index: number, entry: EncounterTableEntry, encounters: EncounterDefinition[]): string {
-    const options = `<option value="">—</option>` + encounters.map(e =>
-      `<option value="${escapeValue(e.id)}" ${e.id === entry.encounterId ? 'selected' : ''}>${escapeHtml(e.name)}</option>`
-    ).join('');
-    return `
-      <div class="admin-form-row df-enc-row" data-prefix="${prefix}" data-row-index="${index}">
-        <select class="df-enc-id">${options}</select>
-        <label>Weight<input type="number" class="df-enc-weight" value="${escapeValue(entry.weight)}" min="1"></label>
-        <button class="admin-btn admin-btn-sm admin-btn-danger df-enc-remove" type="button">×</button>
-      </div>
-    `;
-  }
-
-  private rewardRowHtml(prefix: string, index: number, reward: DungeonReward, items: ItemDefinition[]): string {
-    const options = `<option value="">—</option>` + items.map(i =>
-      `<option value="${escapeValue(i.id)}" ${i.id === reward.itemId ? 'selected' : ''}>${escapeHtml(i.name)}</option>`
-    ).join('');
-    const classChecks = ALL_CLASS_NAMES.map(cn => `
-      <label class="admin-checkbox">
-        <input type="checkbox" class="df-reward-class" value="${cn}" ${reward.classRestriction?.includes(cn) ? 'checked' : ''}>
-        ${cn}
-      </label>
-    `).join('');
-    return `
-      <div class="admin-form-row df-reward-row" data-prefix="${prefix}" data-row-index="${index}">
-        <select class="df-reward-item">${options}</select>
-        <label>Chance<input type="number" class="df-reward-chance" value="${escapeValue(reward.chance)}" min="0" max="1" step="0.01"></label>
-        <label>Min<input type="number" class="df-reward-min" value="${escapeValue(reward.minQty ?? 1)}" min="1"></label>
-        <label>Max<input type="number" class="df-reward-max" value="${escapeValue(reward.maxQty ?? 1)}" min="1"></label>
-        <button class="admin-btn admin-btn-sm admin-btn-danger df-reward-remove" type="button">×</button>
-        <div class="df-reward-classes"><span class="admin-form-hint">Classes (none = any):</span>${classChecks}</div>
-      </div>
-    `;
-  }
-
   private wireFloorControls(root: HTMLElement, encounters: EncounterDefinition[], items: ItemDefinition[]): void {
     root.querySelectorAll<HTMLButtonElement>('.df-floor-remove').forEach(btn => {
       btn.onclick = () => btn.closest('.df-floor')?.remove();
@@ -371,8 +354,8 @@ export class DungeonsTab implements Tab {
         const index = list.children.length;
         const firstId = encounters[0]?.id ?? '';
         const entry: EncounterTableEntry = { encounterId: firstId, weight: 1 };
-        list.insertAdjacentHTML('beforeend', this.encounterRowHtml(`df-floor-${floorIndex}-enc`, index, entry, encounters));
-        this.wireRowRemovers(root);
+        list.insertAdjacentHTML('beforeend', encounterRowHtml(`df-floor-${floorIndex}-enc`, index, entry, encounters));
+        wireRowRemovers(root);
       };
     });
     root.querySelectorAll<HTMLButtonElement>('.df-floor-add-reward').forEach(btn => {
@@ -383,11 +366,11 @@ export class DungeonsTab implements Tab {
         const index = list.children.length;
         const firstId = items[0]?.id ?? '';
         const reward: DungeonReward = { itemId: firstId, chance: 1, minQty: 1, maxQty: 1 };
-        list.insertAdjacentHTML('beforeend', this.rewardRowHtml(`df-floor-${floorIndex}-reward`, index, reward, items));
-        this.wireRowRemovers(root);
+        list.insertAdjacentHTML('beforeend', rewardRowHtml(`df-floor-${floorIndex}-reward`, index, reward, items));
+        wireRowRemovers(root);
       };
     });
-    this.wireRowRemovers(root);
+    wireRowRemovers(root);
   }
 
   private wireRewardControls(root: HTMLElement, prefix: string, items: ItemDefinition[]): void {
@@ -397,35 +380,10 @@ export class DungeonsTab implements Tab {
       const index = list.children.length;
       const firstId = items[0]?.id ?? '';
       const reward: DungeonReward = { itemId: firstId, chance: 1, minQty: 1, maxQty: 1 };
-      list.insertAdjacentHTML('beforeend', this.rewardRowHtml(prefix, index, reward, items));
-      this.wireRowRemovers(root);
+      list.insertAdjacentHTML('beforeend', rewardRowHtml(prefix, index, reward, items));
+      wireRowRemovers(root);
     });
-    this.wireRowRemovers(root);
-  }
-
-  private wireRowRemovers(root: HTMLElement): void {
-    root.querySelectorAll<HTMLButtonElement>('.df-enc-remove').forEach(btn => {
-      btn.onclick = () => btn.closest('.df-enc-row')?.remove();
-    });
-    root.querySelectorAll<HTMLButtonElement>('.df-reward-remove').forEach(btn => {
-      btn.onclick = () => btn.closest('.df-reward-row')?.remove();
-    });
-  }
-
-  /** Parse one reward row into a DungeonReward, or null if it has no item / invalid chance. */
-  private parseRewardRow(row: HTMLElement): DungeonReward | null {
-    const itemId = (row.querySelector('.df-reward-item') as HTMLSelectElement).value;
-    const chance = parseFloat((row.querySelector('.df-reward-chance') as HTMLInputElement).value);
-    if (!itemId || !Number.isFinite(chance)) return null;
-    const minQty = parseInt((row.querySelector('.df-reward-min') as HTMLInputElement).value) || 1;
-    const maxQty = parseInt((row.querySelector('.df-reward-max') as HTMLInputElement).value) || 1;
-    const reward: DungeonReward = { itemId, chance, minQty, maxQty };
-    const classRestriction: ClassName[] = [];
-    row.querySelectorAll<HTMLInputElement>('.df-reward-class').forEach(cb => {
-      if (cb.checked) classRestriction.push(cb.value as ClassName);
-    });
-    if (classRestriction.length) reward.classRestriction = classRestriction;
-    return reward;
+    wireRowRemovers(root);
   }
 
   private async saveForm(
@@ -433,6 +391,7 @@ export class DungeonsTab implements Tab {
     ctx: AdminContext,
     modal: ModalHandle,
     original: DungeonDefinition | null,
+    roguelikeEditor: RoguelikeEditor,
   ): Promise<void> {
     const existingId = (root.querySelector('#df-id') as HTMLInputElement).value.trim();
     const name = (root.querySelector('#df-name') as HTMLInputElement).value.trim();
@@ -458,7 +417,7 @@ export class DungeonsTab implements Tab {
       });
       const rewards: DungeonReward[] = [];
       floorEl.querySelectorAll<HTMLElement>('.df-reward-row').forEach(row => {
-        const r = this.parseRewardRow(row);
+        const r = parseRewardRow(row);
         if (r) rewards.push(r);
       });
       floors.push({
@@ -502,7 +461,7 @@ export class DungeonsTab implements Tab {
 
     const firstClearRewards: DungeonReward[] = [];
     root.querySelectorAll<HTMLElement>('#df-first-clear-list .df-reward-row').forEach(row => {
-      const r = this.parseRewardRow(row);
+      const r = parseRewardRow(row);
       if (r) firstClearRewards.push(r);
     });
 
@@ -512,11 +471,19 @@ export class DungeonsTab implements Tab {
     const recordBoxes = [...root.querySelectorAll<HTMLInputElement>('.df-record')];
     const records = recordBoxes.filter(box => box.checked).map(box => box.value as DungeonRecordMetric);
 
+    const isRoguelike = root.querySelector<HTMLSelectElement>('#df-kind')!.value === 'roguelike';
+    const { rules, problems } = roguelikeEditor.read();
+    if (isRoguelike) {
+      const found = [...problems, ...roguelikeProblems({ floors: [], roguelike: rules, entryRequirements: reqs })];
+      if (found.length > 0) { alert(found.join('\n')); return; }
+    } else if (original?.roguelike && !confirm('Its bands and boons will be removed. Save it with fixed floors?')) return;
+
     const dungeon: DungeonDefinition = {
       ...original,
       id,
       name,
-      floors,
+      floors: isRoguelike ? [] : floors,
+      roguelike: isRoguelike ? rules : undefined,
       description: description || undefined,
       entryRequirements: Object.keys(reqs).length ? reqs : undefined,
       firstClearRewards: firstClearRewards.length ? firstClearRewards : undefined,

@@ -31,6 +31,7 @@ import {
   paceSkillSeconds,
   SKILL_CARD_TYPE_INFO,
   SKILL_TRIGGER_INFO,
+  dungeonFloors,
 } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { artworkUrl, placeholderUrl } from '../ui/assets';
@@ -1716,7 +1717,8 @@ export class CombatScreen implements Screen {
   /** The floor track under the header, the stage's dungeon look, and a title card for a new run or floor. */
   private updateDungeonRun(run: DungeonRunInfo | null): void {
     this.container.toggleAttribute('data-dungeon', !!run);
-    const floors = run ? this.worldCache.getDungeon(run.dungeonId)?.floors : undefined;
+    const dungeon = run ? this.worldCache.getDungeon(run.dungeonId) : undefined;
+    const floors = dungeon && dungeonFloors(dungeon);
     const trackKey = run ? `${run.dungeonId}|${run.name}|${run.floor}|${run.totalFloors}|${run.isBossFloor}|${floors?.length ?? 0}` : '';
     if (trackKey !== this.dungeonTrackKey) {
       this.dungeonTrackKey = trackKey;

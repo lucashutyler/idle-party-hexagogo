@@ -48,7 +48,9 @@ export function dungeonResultView(result: DungeonRunResult): DungeonResultView {
     eyebrow: 'Driven out',
     title: result.name,
     stats,
-    note: 'A defeat ends the run: the next one starts on floor 1. You keep everything you found.',
+    note: result.lostPot
+      ? 'A defeat ends the run, and the pot is lost with it. You keep the XP.'
+      : 'A defeat ends the run: the next one starts on floor 1. You keep everything you found.',
   };
 }
 

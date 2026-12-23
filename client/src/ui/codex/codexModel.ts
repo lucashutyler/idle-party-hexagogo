@@ -12,7 +12,7 @@ import type {
   ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { baseItemId, codexRefKey, codexTableKey, cubeDistance, offsetToCube, questTitle } from '@idle-party-rpg/shared';
+import { baseItemId, codexRefKey, codexTableKey, cubeDistance, offsetToCube, questTitle, floorSources } from '@idle-party-rpg/shared';
 import type { WorldCache } from '../../network/WorldCache';
 import { RARITY_ORDER } from '../ItemIcon';
 
@@ -213,7 +213,7 @@ export function buildCodexIndex(codex: ServerCodexMessage | null, state: ServerS
     for (const monsterId of dungeon.monsters) if (monsters.has(monsterId)) push(dungeonsOfMonster, monsterId, dungeon.id);
     const def = world.getDungeon(dungeon.id);
     if (!def) continue;
-    const rewards = [...def.floors.flatMap(floor => floor.rewards ?? []), ...(def.firstClearRewards ?? [])];
+    const rewards = [...floorSources(def).flatMap(floor => floor.rewards ?? []), ...(def.firstClearRewards ?? [])];
     for (const itemId of new Set(rewards.map(r => r.itemId))) push(dungeonsRewarding, itemId, dungeon.id);
   }
 

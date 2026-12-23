@@ -84,6 +84,8 @@ describe('the run result card', () => {
     expect(dungeonResultView(result())).toMatchObject({ tone: 'cleared', icon: '🏆', eyebrow: 'Dungeon cleared', stats: '4 of 4 floors cleared · 6m 12s' });
     expect(dungeonResultView(result({ firstClear: { xp: 1, gold: 0, items: [] } })).eyebrow).toBe('First clear!');
     const wipe = dungeonResultView(result({ outcome: 'ejected', floorsCleared: 2, durationMs: undefined }));
+    const lost = dungeonResultView(result({ outcome: 'ejected', floorsCleared: 2, lostPot: { gold: 5, items: [] } }));
+    expect(lost.note).toContain('the pot is lost');
     expect(wipe).toMatchObject({ tone: 'ejected', eyebrow: 'Driven out', stats: '2 of 4 floors cleared' });
     expect(wipe.note).toContain('next one starts on floor 1');
     expect(formatRunDuration(45_000)).toBe('45s');

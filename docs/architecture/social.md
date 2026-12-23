@@ -370,7 +370,7 @@ Renames are turned off: `POST /auth/username` refuses a different name on an acc
 2. A won fight in its kill beat is paid and drunk potions are settled, while the session still has the old name.
 3. The session and its sockets move to the new name, then every system on the list, then PlayerManager's own maps (trips, headings, friend invite waits, unsaved leavers).
 4. Every session follows (`PlayerSession.renameUser`): blocks, contacts and message requests, chat history, the open direct message, auto-accept rules and commissions in the craft queue. Friend lists are set again from `FriendsSystem`. What a session holds without a name, such as harvest waits, lore pages and cutscenes seen, moves along with it.
-5. The party's battle entry follows. A fight nobody has won yet starts over; a dungeon run goes on from its floor.
+5. The party's battle entry follows. A fight nobody has won yet starts over; a dungeon run goes on from its floor, its pots and boon votes under the new name.
 6. Everyone online gets a state push, and everyone is saved at once through the save journal, because the account already holds the new name. See `persistence.md` → Save journal for the old save file.
 
 An open connection looks its name up for each message (`liveNameOf` in `server/src/ws/liveNames.ts`), so it acts under the new name from the next one. Limits and spam counts carry over: a new name doesn't reset them.

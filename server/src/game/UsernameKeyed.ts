@@ -24,6 +24,13 @@ export function renameMapKey<V>(map: Map<string, V>, oldUsername: string, newUse
   map.set(newUsername, value);
 }
 
+export function renameRecordKey(record: Record<string, unknown>, oldUsername: string, newUsername: string): void {
+  if (!Object.prototype.hasOwnProperty.call(record, oldUsername)) return;
+  const value = record[oldUsername];
+  delete record[oldUsername];
+  record[newUsername] = value;
+}
+
 /** Keeps the order the names are in. */
 export function renameInSet(names: Set<string>, oldUsername: string, newUsername: string): void {
   if (!names.has(oldUsername)) return;

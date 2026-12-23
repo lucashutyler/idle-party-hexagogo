@@ -26,6 +26,8 @@ export interface PlayerCombatSource {
   gridPosition: PartyGridPosition;
   /** An elixir still running. */
   elixirItemId?: string;
+  /** What a roguelike run's boons add. */
+  extraBonuses?: SetBonuses;
   monsterKills?: Record<string, number>;
   potionBelt?: (string | null)[];
   inventory?: Record<string, number>;
@@ -43,17 +45,18 @@ export interface PlayerBaseStats {
   maxHp: number;
   baseDamage: number;
   playerDamageType: DamageType;
-  /** Set bonuses plus the elixir's. */
+  /** Set bonuses plus the elixir's and the boons'. */
   setBonuses: SetBonuses;
 }
 
 export function playerBaseStats(
-  { className, level, equipment, elixirItemId }: Pick<PlayerCombatSource, 'className' | 'level' | 'equipment' | 'elixirItemId'>,
+  { className, level, equipment, elixirItemId, extraBonuses }: Pick<PlayerCombatSource, 'className' | 'level' | 'equipment' | 'elixirItemId' | 'extraBonuses'>,
   { items, sets }: Pick<PlayerCombatContent, 'items' | 'sets'>,
 ): PlayerBaseStats {
   const worn = computeActiveSetBonuses(equipment, sets, className).bonuses;
   const elixir = elixirItemId ? items[elixirItemId]?.elixir : undefined;
-  const setBonuses = elixir ? addBonuses(worn, elixir.bonuses) : worn;
+  const buffed = elixir ? addBonuses(worn, elixir.bonuses) : worn;
+  const setBonuses = extraBonuses ? addBonuses(buffed, extraBonuses) : buffed;
   return {
     maxHp: Math.max(1, Math.floor((calculateMaxHp(level, className) + (setBonuses.flatHp ?? 0)) * (1 + (setBonuses.percentHp ?? 0) / 100))),
     baseDamage: calculateBaseDamage(level, className),

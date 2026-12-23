@@ -91,6 +91,7 @@ export const ANALYTICS_ACTIONS = {
   set_auto_run: 'Change auto-run',
   enter_dungeon: 'Enter a dungeon',
   leave_dungeon: 'Leave a dungeon',
+  vote_boon: 'Choose a boon in a dungeon',
   join_dungeon_finder: 'Look for a dungeon group',
   answer_dungeon_offer: 'Answer a dungeon group',
   enter_transition: 'Use a door',

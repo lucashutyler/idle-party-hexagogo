@@ -179,6 +179,17 @@ Runtime: shared skill helpers take a `SkillContent` bundle; `reconcileSkillLoado
 
 **Protocol**: `enter_dungeon`/`leave_dungeon`/`ack_dungeon_result` client messages; `ServerStateMessage.dungeon?: DungeonRunInfo` (`{ dungeonId, name, floor, totalFloors, isBossFloor }`) drives the client HUD and `dungeonResult?: DungeonRunResult` the card a finished run leaves. The full dungeon catalog is fetched once via `GET /api/dungeons` and cached in `WorldCache.getDungeon(id)`. **Client UI**: `RoomView` shows an "Enter {name}" button on a linked entrance room; `DungeonEntryPopup` (on `ModalStack`) confirms entry (flavor, floor count, requirements, a win forecast with a per-floor strip, a warning that a defeat ends the run) and previews eligibility with the same shared `validateDungeonEntry`, disabling Enter with the reason shown when the party can't go in (see `client.md` → Dungeons); `CombatScreen`'s header shows the dungeon name, a floor badge and a Leave button in place of Run; Leave always asks for confirmation.
 
+### Roguelike dungeons
+
+A dungeon either has `floors` or a `roguelike` block with `floors: []`. `roguelikeProblems` refuses both, in the routes, the draft editor and `validate_draft`; unknown encounters, items and monsters are draft problems as on a floor.
+
+- **`floorCount`** (1-30) and **`bands`**: a band covers floors `fromFloor` to `toFloor` with a grid, an encounter table, and optional rewards, boss flag and pay factors. The bands cover every floor once. Nothing in the code makes later floors harder: that is the bands' work.
+- **`twists`** on a band: named, weighted lists of room effects without hours. Each floor draws one with `twistChance`.
+- **`boons`** (2-60): `{ id, name, description?, icon, weight, maxPicks?, target, bonuses }`. `bonuses` are set bonuses without skills, for the whole party or one class. `boonBonusMax` caps each field (25 for any percent). Every class that may enter needs two it can use.
+- **`choices`**: 2 or 3 boons offered at a time.
+
+How a run plays is in `combat.md` → Roguelike dungeons. The simulator and `simulate_battle` fight a roguelike floor by drawing from its band, twist included, with the seed given. No roguelike dungeon ships with the game.
+
 ## Shop system
 
 `ShopTypes.ts` defines `ShopDefinition` with `id`, `name`, `inventory: ShopItem[]` (item ID and an optional price, see [Sale prices](#sale-prices); supply is unlimited), `henchmanIds?: string[]` — the henchmen this shop offers for hire (see Henchman system) — and `services?: ShopService[]`, the enhancement work its artisan does for gold (see Crafting and enhancements) — and `cosmetics`, dyes and companions (see [Cosmetics](#cosmetics)) — and `diceTable`, a game for gold (see [Dice tables](#dice-tables)). A shop may vend items, henchmen, services, or any mix. Shops are linked to tiles via `shopId?: string` on `WorldTileDefinition`. Shop definitions stored in `data/shops.json`, managed by `ContentStore`. `GET /api/world` also ships a `shops` map of `ShopSummary` (`{ id, name, sellsItems, hiresHenchmen, sellsCosmetics?, hasDice? }`, built by `toShopSummary`) so the client can label explored rooms' shops without their inventory; the full inventory still arrives only for the current room via `state.shopDefinition`. The client shows a shop button in the room info popup when the current tile has a shop. `ShopPopup` (`client/src/ui/ShopPopup.ts`) provides buy/sell UI — buy mode shows shop inventory with prices, sell mode shows unequipped inventory items only with quantity controls (-/+/Max) and sell prices.

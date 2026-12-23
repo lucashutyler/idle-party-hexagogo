@@ -1,4 +1,4 @@
-import { harvestLoot } from '@idle-party-rpg/shared';
+import { harvestLoot, floorSources } from '@idle-party-rpg/shared';
 import type { QuestDefinition } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
 
@@ -53,7 +53,7 @@ function* otherSourceItemIds(content: QuestKeptContent, quests: readonly QuestDe
   }
   for (const dungeon of Object.values(content.getAllDungeons())) {
     for (const reward of dungeon.firstClearRewards ?? []) yield reward.itemId;
-    for (const floor of dungeon.floors) {
+    for (const floor of floorSources(dungeon)) {
       for (const reward of floor.rewards ?? []) yield reward.itemId;
     }
   }

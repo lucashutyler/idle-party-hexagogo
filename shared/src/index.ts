@@ -782,6 +782,7 @@ export type {
   ClientCraftQueueMessage,
   ClientCraftCancelMessage,
   ClientUseCombatScrollMessage,
+  ClientVoteBoonMessage,
   ClientCraftingState,
   ClientCraftingCatalog,
   ClientCraftingProgress,
@@ -1051,6 +1052,14 @@ export type {
   DungeonEntryItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
+export {
+  BOON_CHOICE_MS, DEFAULT_BOON_CHOICES, MAX_BOON_DESCRIPTION, MAX_BOON_NAME, ROGUELIKE_LIMITS,
+  addToPot, boonBonusMax, boonBonusesFor, boonProblems, describeBoon, dungeonFloors, floorSources, isPotEmpty, potItemCount, potOf,
+  roguelikeProblems, rollFloors, rollOffer, rollTwist, runFloors, sanitizeRoguelikeRun, tallyVotes,
+} from './systems/RoguelikeTypes.js';
+export type {
+  BoonBonuses, BoonOffer, BoonTarget, FloorSource, RoguelikeBand, RoguelikeBoon, RoguelikeRules, RoguelikeRunInfo, RoguelikeRunState, RoguelikeTwist, RolledFloor, RunFloor, RunPot,
+} from './systems/RoguelikeTypes.js';
 
 export { MAX_GRID_SIDE, PARTY_GRID, facingRow, gridCells, gridShapeText, isGridShape, monsterGridOf } from './systems/GridShape.js';
 export type { GridShape } from './systems/GridShape.js';

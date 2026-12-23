@@ -6,7 +6,7 @@ export const REPLACE_TEXT_FIELDS = {
   npcs: ['name', 'greeting'],
   monsters: ['name', 'description'],
   items: ['name'],
-  dungeons: ['name', 'description'],
+  dungeons: ['name', 'description', 'roguelike.boons[].name', 'roguelike.boons[].description', 'roguelike.bands[].twists[].name'],
   recipes: ['name', 'description'],
   henchmen: ['name', 'description'],
   skills: ['name', 'description'],
@@ -73,10 +73,17 @@ interface TextSlot {
   write: (text: string) => void;
 }
 
-/** The strings of a field: the field itself, each string of a list as `field[i]`, for `list[].field` that field of each entry as `list[id].field` (its place when it has no id), or for `part.field` that field of an object. */
+/** The strings of a field: the field itself, each string of a list as `field[i]`, for `list[].field` that field of each entry as `list[id].field` (its place when it has no id), or for `part.field` that field of an object. A part may hold the list. */
 function textSlots(entry: Record<string, unknown>, field: string): TextSlot[] {
-  const [list, inner] = field.split('[].');
-  if (inner) {
+  const at = field.indexOf('[].');
+  const dot = field.indexOf('.');
+  if (at >= 0 && dot < at) {
+    const holder = entry[field.slice(0, dot)];
+    return typeof holder === 'object' && holder !== null ? textSlots(holder as Record<string, unknown>, field.slice(dot + 1)) : [];
+  }
+  if (at >= 0) {
+    const list = field.slice(0, at);
+    const inner = field.slice(at + 3);
     const rows = Array.isArray(entry[list]) ? entry[list] as Record<string, unknown>[] : [];
     return rows.flatMap((row, i) => textSlots(row, inner).map(slot => ({ ...slot, label: `${list}[${String(row.id ?? i)}].${slot.label}` })));
   }

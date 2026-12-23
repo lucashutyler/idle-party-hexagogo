@@ -6,6 +6,7 @@ import type { ItemDefinition } from './ItemTypes.js';
 import type { MonsterDefinition } from './MonsterTypes.js';
 import type { QuestDefinition } from './QuestTypes.js';
 import type { RecipeDefinition } from './CraftingTypes.js';
+import { floorSources } from './RoguelikeTypes.js';
 import { pricedShop } from './ShopTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
 
@@ -24,6 +25,8 @@ export interface ItemSource {
   price?: number;
   /** dungeon: the floor that pays it; absent for a first-clear reward. */
   floor?: number;
+  /** dungeon: the last floor that pays it, when that is more than one. */
+  toFloor?: number;
 }
 
 export interface ItemSourceContent {
@@ -49,10 +52,12 @@ export function indexItemSources(content: ItemSourceContent): Map<string, ItemSo
   for (const { id, name, drops } of content.monsters) {
     for (const drop of drops ?? []) add(drop.itemId, { kind: 'monster', id, name, chance: drop.chance });
   }
-  for (const { id, name, floors, firstClearRewards } of content.dungeons) {
-    for (const floor of floors ?? []) {
+  for (const dungeon of content.dungeons) {
+    const { id, name, firstClearRewards } = dungeon;
+    for (const floor of floorSources(dungeon)) {
+      const at = 'floorNumber' in floor ? { floor: floor.floorNumber } : { floor: floor.fromFloor, ...(floor.toFloor > floor.fromFloor ? { toFloor: floor.toFloor } : {}) };
       for (const { itemId, chance, minQty = 1, maxQty = minQty } of floor.rewards ?? []) {
-        add(itemId, { kind: 'dungeon', id, name, chance, minQty, maxQty, floor: floor.floorNumber });
+        add(itemId, { kind: 'dungeon', id, name, chance, minQty, maxQty, ...at });
       }
     }
     for (const { itemId, chance, minQty = 1, maxQty = minQty } of firstClearRewards ?? []) {

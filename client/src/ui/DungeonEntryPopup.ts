@@ -1,6 +1,6 @@
 import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
 import type { DungeonDefinition, ForecastResult, ServerForecastMessage, ServerStateMessage } from '@idle-party-rpg/shared';
-import { dungeonRecordMetrics } from '@idle-party-rpg/shared';
+import { dungeonRecordMetrics, dungeonFloors } from '@idle-party-rpg/shared';
 import { dungeonRequirementLines, previewDungeonEntry } from './DungeonEntryCheck';
 import { showDungeonGroup } from './DungeonFinderCard';
 import { dungeonSeats, takesGroups } from './DungeonFinderWindow';
@@ -224,7 +224,7 @@ export class DungeonEntryPopup {
   }
 
   private renderShell(dungeon: DungeonDefinition, canEnter: boolean): string {
-    const floors = dungeon.floors.length;
+    const floors = dungeonFloors(dungeon).length;
     const description = dungeon.description?.trim();
     const descHtml = description
       ? `<div class="dungeon-entry-desc">"${escapeHtml(description)}"</div>`
@@ -307,7 +307,7 @@ export class DungeonEntryPopup {
   }
 
   private renderFloorStrip(dungeon: DungeonDefinition, result: ForecastResult | null): string {
-    const pips = dungeon.floors.map((floor, index) => {
+    const pips = dungeonFloors(dungeon).map((floor, index) => {
       const info = result?.floors?.find(f => f.floor === index + 1);
       const boss = floor.isBoss || info?.boss;
       const attrs = [
