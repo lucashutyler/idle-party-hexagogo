@@ -87,6 +87,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'quest_weekly_open', category: 'quest', label: 'Weekly quest available again', defaultChannels: [] },
   { eventKey: 'world_room_gated', category: 'world_event', label: 'Moved because your room was locked, removed or cut off', defaultChannels: ['in_app'] },
   { eventKey: 'world_announcement', category: 'world_event', label: 'News about a world event', defaultChannels: ['in_app'] },
+  { eventKey: 'season_ended', category: 'world_event', label: 'You or your guild won something in a season', defaultChannels: ['in_app'] },
+  { eventKey: 'season_started', category: 'world_event', label: 'A new season started', defaultChannels: [] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
   { eventKey: 'chat_mention', category: 'dm', label: 'Someone said your name in chat', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },

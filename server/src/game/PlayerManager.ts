@@ -27,6 +27,9 @@ import type { ParsedOffer } from './social/TradeSystem.js';
 import type { TradeStore } from './social/TradeStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
 import { CosmeticGrants } from './cosmetics/CosmeticGrants.js';
+import { Seasons } from './seasons/Seasons.js';
+import type { PastSeason, SeasonWinner } from './seasons/SeasonStore.js';
+import type { ServerSeasonMessage } from '@idle-party-rpg/shared';
 import { MailboxSystem, mailboxesAfterRename, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import { CommissionSystem } from './social/CommissionSystem.js';
 import { Market } from './social/Market.js';
@@ -268,6 +271,7 @@ export class PlayerManager {
   private guildLogBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildListBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildLeaderboardBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private seasonBudget = new WeakMap<PlayerSession, TokenBucket>();
   private dungeonRecordsBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildBankBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildAchievementsBudget = new WeakMap<PlayerSession, TokenBucket>();
@@ -362,6 +366,7 @@ export class PlayerManager {
   readonly mailboxes: MailboxSystem;
   readonly commissions = new CommissionSystem();
   readonly cosmeticGrants = new CosmeticGrants();
+  readonly seasons: Seasons;
   readonly market: Market;
   readonly notifications: NotificationSystem;
   readonly notify: NotificationService;
@@ -390,6 +395,22 @@ export class PlayerManager {
     this.chat = new ChatSystem();
     this.guilds = new GuildSystem(guildStore);
     this.guildScores = new GuildScores(guildId => guildStore.get(guildId)?.info);
+    this.seasons = new Seasons({
+      definitions: () => content.seasonList(),
+      prize: (id) => {
+        const cosmetic = content.getCosmetic(id);
+        return cosmetic && { id, kind: cosmetic.kind, name: cosmetic.name, ...(cosmetic.emoji ? { emoji: cosmetic.emoji } : {}) };
+      },
+      isPlayer: (username) => {
+        const account = accountStore.findByUsername(username);
+        return account !== null && !account.deactivated;
+      },
+      isStaff: username => this.isStaff(username),
+      guild: (guildId) => {
+        const guild = guildStore.get(guildId);
+        return guild && { name: guild.info.name, ...(guild.info.tag ? { tag: guild.info.tag } : {}), members: guild.members };
+      },
+    });
     this.guildBanks = new GuildBanks(this.guilds);
     this.guildEvents = new GuildEvents(this.guilds);
     this.guildAlliances = new GuildAlliances(this.guilds, {
@@ -480,7 +501,7 @@ export class PlayerManager {
     this.dungeonFinder = new DungeonFinder(this.finderWorld());
     this.usernameKeyed = [
       this.dungeonFinder, this.dungeonFinderLimits, this.dungeonGroupLimits,
-      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.market, this.dungeonRecords, this.cosmeticGrants,
+      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.market, this.dungeonRecords, this.cosmeticGrants, this.seasons,
       this.notifications, this.notify, this.outbox, this.chatLimits, this.chatSpam,
       this.guildInviteLimits, this.guildApplyLimits, this.guildAllianceLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
       this.guildMemberRankLimits, this.guildBankLimits, this.guildEventLimits, this.guildEventAnswerLimits, this.guildWarReadyLimits, this.guildWarTeamLimits,
@@ -1332,6 +1353,12 @@ export class PlayerManager {
     return { type: 'guild_leaderboard', ...this.guildScores.tables(this.guilds.getPlayerGuild(username)?.info.id ?? null) };
   }
 
+  buildSeason(username: string, now = Date.now()): ServerSeasonMessage | string {
+    const session = this.sessions.get(username);
+    if (!session || !takeToken(this.seasonBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    return { type: 'season', ...this.seasons.view({ username, level: session.getLevel(), guildId: this.guilds.getPlayerGuild(username)?.info.id ?? null }) };
+  }
+
   /** The records of one dungeon the player has found, or the refusal. A dungeon they haven't found is never named. */
   buildDungeonRecords(username: string, dungeonId?: string, now = Date.now()): ServerDungeonRecordsMessage | string {
     const session = this.sessions.get(username);
@@ -1475,6 +1502,46 @@ export class PlayerManager {
     for (const guild of this.guilds.getAll()) this.announceAchievements(guild, this.guildAchievements.award(guild));
   }
 
+  /** Ends and starts seasons on time and hands out prizes. Runs once everyone is restored, or notices would be lost. */
+  async tickSeasons(): Promise<void> {
+    if (this.seasons.tick()) this.announceSeason();
+    await this.seasons.settle(winners => this.giveSeasonPrizes(winners), (season, winners) => this.tellSeasonWinners(season, winners));
+  }
+
+  /** Every prize goes through the list on disk, which keeps it until it is in that player's own save. */
+  private async giveSeasonPrizes(winners: readonly SeasonWinner[]): Promise<void> {
+    for (const { username, cosmeticIds } of winners) for (const id of cosmeticIds) this.cosmeticGrants.add(username, id);
+    await this.cosmeticGrants.flush();
+    for (const { username } of winners) {
+      const session = this.suspending.has(username) ? undefined : this.sessions.get(username);
+      if (!session) continue;
+      this.giveWaitingCosmetics(session);
+      this.sendStateToPlayer(username);
+    }
+  }
+
+  private tellSeasonWinners(season: PastSeason, winners: readonly SeasonWinner[]): void {
+    for (const { username, cosmeticIds, places } of winners) {
+      const entryId = `season-${season.occurrence}`;
+      if (this.notifications.getInbox(username).some(entry => entry.id === entryId)) continue;
+      const placed = places.map(({ ladder, rank, guildName }) => `${guildName ?? 'You'} came #${rank} on ${ladder}.`).join(' ');
+      const prizes = cosmeticIds.flatMap(id => this.content.getCosmetic(id)?.name ?? []).join(', ');
+      this.notify.notify(username, 'season_ended', { title: `${season.name} is over`, body: prizes ? `${placed} You won: ${prizes}.` : placed, entryId });
+    }
+  }
+
+  private announceSeason(): void {
+    const season = this.seasons.status().current;
+    if (!season) return;
+    for (const username of this.sessions.keys()) {
+      this.notify.notify(username, 'season_started', { title: `${season.name} has started`, body: season.description, entryId: `season-start-${season.occurrence}` });
+    }
+  }
+
+  private isStaff(username: string): boolean {
+    return isStaffAccount(this.accountStore.findByUsername(username));
+  }
+
   private sendEventReminders(now: number): void {
     for (const { guild, event, usernames } of this.guildEvents.takeDueReminders()) {
       const minutes = Math.max(1, Math.round((event.startsAt - now) / 60_000));
@@ -1552,12 +1619,17 @@ export class PlayerManager {
     this.notify.notify(username, eventKey, { title, body: body(room ?? 'a room you haven\'t found'), payload: room ? { roomId } : {} });
   }
 
-  private creditGuildXp(session: PlayerSession, xp: number): void {
+  private creditXp(session: PlayerSession, xp: number, levelBefore: number): void {
     const guildId = this.memberGuildId(session);
     if (guildId) this.guildScores.addXp(guildId, xp);
+    const { username } = session;
+    if (this.seasons.isRunning && !this.isStaff(username)) this.seasons.addXp({ username, level: levelBefore, guildId }, xp);
   }
 
   private creditDungeonClear(members: readonly string[], dungeonId: string): void {
+    if (this.seasons.isRunning) {
+      for (const guild of this.guildsAmong(members.filter(name => !this.isStaff(name)))) this.seasons.addClear(guild.info.id);
+    }
     for (const guild of this.guildsAmong(members)) {
       this.guildScores.addClear(guild.info.id);
       this.announceAchievements(guild, this.guildAchievements.addClear(guild, dungeonId));
@@ -2752,7 +2824,7 @@ export class PlayerManager {
   private wireCallbacks(session: PlayerSession): void {
     session.outcomes = this.outcomes;
     session.getSocialState = () => this.getSocialState(session.username, false);
-    session.onXpGained = xp => this.creditGuildXp(session, xp);
+    session.onXpGained = (xp, levelBefore) => this.creditXp(session, xp, levelBefore);
     session.onCommissionEnded = (job, items, outcome) => this.endCommission(session.username, job, items, outcome);
     session.onQuestNotice = (eventKey, quest, text) => this.notify.notify(session.username, eventKey, {
       title: eventKey === 'quest_ready' ? 'Quest ready' : 'Quest updated',

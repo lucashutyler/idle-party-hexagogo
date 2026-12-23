@@ -41,7 +41,11 @@ function makeSnapshot(): ContentSnapshot {
     }],
     mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
     themes: [testTheme()],
-    cosmetics: [{ id: 'moss_dye', kind: 'dye', name: 'Moss', colors: ['#446633'] }],
+    cosmetics: [{ id: 'moss_dye', kind: 'dye', name: 'Moss', colors: ['#446633'] }, { id: 'early', kind: 'title', name: 'the Early' }],
+    seasons: [{
+      id: 'frost', name: 'Frost', description: 'Climb.', schedule: { kind: 'quarterly' },
+      ladders: [{ id: 'all', name: 'All', board: { kind: 'guild_xp' }, rewards: [{ toRank: 1, cosmeticIds: ['early'] }] }],
+    }],
     gameRules: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
     cutscenes: [{
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
@@ -140,7 +144,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'gameRules'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -160,6 +164,7 @@ describe('content problems and broken links', () => {
     snapshot.dungeons![0].floors[0].rewards = [{ itemId: 'gone', chance: 1 }];
     snapshot.dungeons![0].firstClearRewards = [{ itemId: 'gone', chance: 1 }];
     snapshot.bossSchedules![0].rewards!.push({ itemId: 'gone', chance: 1 });
+    snapshot.seasons![0].ladders[0].rewards.push({ toRank: 2, cosmeticIds: ['gone'] });
     snapshot.zones[0].encounterTable.push({ encounterId: 'gone', weight: 1 });
     Object.assign(snapshot.world.tiles[1], { shopId: 'gone', npcId: 'gone', dungeonId: 'gone', transitions: [{ mapId: DEFAULT_MAP_ID, tileId: 'gone' }] });
   }
@@ -176,7 +181,7 @@ describe('content problems and broken links', () => {
     expect(issues.map(i => i.message)).toEqual(findContentProblems(snapshot));
     expect(issues.every(i => i.fixable)).toBe(true);
     expect(new Set(issues.map(i => `${i.type} ${i.id}`))).toEqual(new Set([
-      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade', 'bossSchedules warden',
+      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade', 'bossSchedules warden', 'seasons frost',
     ]));
 
     expect(removeBrokenLinks(snapshot)).toBe(issues.length);

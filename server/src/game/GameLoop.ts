@@ -19,6 +19,8 @@ import type { MarketStore } from './social/MarketStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
 import { JsonCosmeticGrantStore } from './cosmetics/CosmeticGrantStore.js';
+import { JsonSeasonStore } from './seasons/SeasonStore.js';
+import type { SeasonStore } from './seasons/SeasonStore.js';
 import type { CosmeticGrantStore } from './cosmetics/CosmeticGrantStore.js';
 import { JsonSaveJournalStore, replaySaveJournal } from './SaveJournal.js';
 import type { SaveJournalStore } from './SaveJournal.js';
@@ -66,6 +68,7 @@ export class GameLoop {
   private readonly saveJournal: SaveJournalStore = new JsonSaveJournalStore();
   private outboxStore: OutboxStore;
   private readonly cosmeticGrantStore: CosmeticGrantStore = new JsonCosmeticGrantStore();
+  private readonly seasonStore: SeasonStore = new JsonSeasonStore();
   private saveInterval?: ReturnType<typeof setInterval>;
   /** Memory holds only part of the files, so nothing may be saved. Stays set when the start fails. */
   private starting = false;
@@ -197,6 +200,7 @@ export class GameLoop {
     await this.playerManager.outbox.open(this.outboxStore);
     await this.playerManager.cosmeticGrants.open(this.cosmeticGrantStore);
     this.playerManager.guildScores.restore(savedGuildScores);
+    await this.playerManager.seasons.open(this.seasonStore);
     this.playerManager.dungeonRecords.restore(savedDungeonRecords, id => this.contentStore.getDungeon(id) !== undefined);
 
     this.playerManager.tickGuilds();
@@ -242,6 +246,7 @@ export class GameLoop {
     if (orphaned > 0) console.log(`[Startup] Returned ${orphaned} commission(s) whose job was lost`);
 
     this.starting = false;
+    await this.playerManager.tickSeasons();
 
     // Announce new version to all restored sessions if GAME_VERSION changed
     let lastVersion = '';
@@ -269,6 +274,7 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] Timed boss tick failed:', err); }
       try { this.playerManager.tickGuilds(); }
       catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
+      this.playerManager.tickSeasons().catch(err => console.error('[GameLoop] Season tick failed:', err));
       this.tickGuildWar().catch(err => console.error('[GameLoop] Guild room battles failed:', err));
       this.playerManager.notify.flushDigests().catch(err => console.error('[GameLoop] Notification summaries failed:', err));
       this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
@@ -422,6 +428,7 @@ export class GameLoop {
     const started = performance.now();
     await this.playerManager.saveAll(this.store);
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
+    await this.playerManager.seasons.flush().catch(err => console.error('[GameLoop] Failed to save the season:', err));
     await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
     await this.dungeonRecordStore.save(this.playerManager.dungeonRecords.snapshot());
     await this.contentStore.persistIfDirty();

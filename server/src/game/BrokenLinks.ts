@@ -1,8 +1,9 @@
-import { harvestLoot, tileLookProblems } from '@idle-party-rpg/shared';
+import { harvestLoot, seasonProblems, tileLookProblems } from '@idle-party-rpg/shared';
 import type { DefendableRoom, DungeonReward, EncounterTableEntry, HarvestOverride } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
+import { dropUnknownPrizes } from './SeasonContent.js';
 import { withoutUnknownLookTypes } from './TileLookLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -99,6 +100,9 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   }
   for (const boss of snapshot.bossSchedules ?? []) {
     if (wanted('bossSchedules', boss.id)) keep(boss.rewards, reward => items.has(reward.itemId));
+  }
+  for (const season of (cosmetics && snapshot.seasons) ?? []) {
+    if (wanted('seasons', season.id) && seasonProblems(season).length === 0) removed += dropUnknownPrizes(season, cosmetics!);
   }
   for (const npc of snapshot.npcs ?? []) {
     if (wanted('npcs', npc.id)) keep(npc.questIds, id => quests.has(id));

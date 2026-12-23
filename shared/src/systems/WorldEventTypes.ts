@@ -145,7 +145,7 @@ export function fightConditions(active: readonly ActiveWorldEvent[], now: number
 }
 
 /** Without a time zone, each machine would read the time in its own. */
-function zonedTime(value: unknown): number {
+export function zonedTime(value: unknown): number {
   return typeof value === 'string' && ZONED_TIME_PATTERN.test(value) ? Date.parse(value) : NaN;
 }
 

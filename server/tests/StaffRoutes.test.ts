@@ -83,7 +83,7 @@ describe('staff routes', () => {
   });
 
   const GIFT_ROUTES = [['GET', '/gifts'], ['POST', '/gifts/preview'], ['POST', '/gifts'], ['POST', '/gifts/x/continue'], ['GET', '/gift-codes'], ['POST', '/gift-codes'], ['POST', '/gift-codes/x/off']] as const;
-  const VIEW_ROUTES = [['GET', '/views'], ['POST', '/views']] as const;
+  const VIEW_ROUTES = [['GET', '/views'], ['POST', '/views'], ['POST', '/season-status/end']] as const;
   const SESSION_ROUTES = [['GET', '/staff-options'], ['GET', '/broadcasts'], ['POST', '/broadcasts/preview'], ['POST', '/broadcasts'], ['GET', '/players/Admin/state'], ['GET', '/market'], ['POST', '/market/x/return']] as const;
 
   it.each([...GIFT_ROUTES, ...VIEW_ROUTES, ...SESSION_ROUTES])('%s %s refuses an API token, even a super admin\'s', async (method, path) => {
@@ -114,6 +114,18 @@ describe('staff routes', () => {
     expect((await call('super', 'GET', '/gift-codes')).body.sets).toMatchObject([{ label: 'Prizes', status: 'off' }]);
     expect((await call('super', 'POST', '/gift-codes', {})).status).toBe(400);
     expect((await call('super', 'POST', '/gift-codes', { label: 'x', count: '2' })).status).toBe(400);
+  });
+
+  it('ends the running season once for a super admin, and not another one', async () => {
+    const season = { id: 'q', name: 'Frost', description: 'Climb.', schedule: { kind: 'quarterly' }, ladders: [{ id: 'a', name: 'All', board: { kind: 'guild_xp' }, rewards: [] }] };
+    Object.assign(world.content, { seasonList: () => [season] });
+    await world.pm.tickSeasons();
+    const { body: { current: { occurrence } } } = await call('admin', 'GET', '/season-status');
+    expect((await call('super', 'POST', '/season-status/end', { occurrence })).status).toBe(400);
+    expect((await call('super', 'POST', '/season-status/end', { occurrence: 'q@1', award: true })).status).toBe(409);
+    const ended = await call('super', 'POST', '/season-status/end', { occurrence, award: false });
+    expect(ended).toMatchObject({ status: 200, body: { status: { next: { name: 'Frost' }, past: [{ name: 'Frost' }] } } });
+    expect((await call('super', 'POST', '/season-status/end', { occurrence, award: false })).status).toBe(409);
   });
 
   it('opens and lists views for a super admin without telling an email', async () => {

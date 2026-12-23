@@ -2,6 +2,7 @@ import type { ServerReportResultMessage } from './ReportTypes.js';
 import type { ServerGuildLogMessage } from './GuildTypes.js';
 import type { ServerGuildListMessage } from './GuildFinderTypes.js';
 import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
+import type { ClientRequestSeasonMessage, ServerSeasonMessage } from './SeasonTypes.js';
 import type { ClientRequestDungeonRecordsMessage, ServerDungeonRecordsMessage } from './DungeonRecordTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
@@ -521,7 +522,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'season_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -565,6 +566,7 @@ export type ServerMessage =
   | ServerMarketResultMessage
   | ServerGuildLeaderboardMessage
   | ServerDungeonRecordsMessage
+  | ServerSeasonMessage
   | ServerChatRemovedMessage
   | ServerChatReactionMessage
   | ServerMessageRequestsMessage
@@ -923,4 +925,5 @@ export type ClientMessage =
   | ClientPresenceMessage
   | ClientSocialMessage
   | ClientRequestDungeonRecordsMessage
+  | ClientRequestSeasonMessage
   | ClientNotificationMessage;
