@@ -180,6 +180,16 @@ describe('viewing a player', () => {
     expect(buy).not.toHaveBeenCalled();
   });
 
+  it('answers what the Season tab asks, as the player, without using up their requests', async () => {
+    const season = vi.spyOn(world.pm, 'buildSeason').mockReturnValueOnce({ type: 'season', past: [] }).mockReturnValueOnce('Busy.');
+    const { ws } = await open();
+    ws.say({ type: 'request_season' });
+    ws.say({ type: 'request_season' });
+    expect(season).toHaveBeenCalledWith('Anna', { watching: true });
+    expect(ws.of('season')).toHaveLength(1);
+    expect(ws.of('error')).toEqual([{ type: 'error', message: 'Busy.', code: 'season_refused' }]);
+  });
+
   it('answers what the guild room windows ask, as the player, without using up their requests', async () => {
     const war = vi.spyOn(world.pm, 'buildGuildWar').mockReturnValue({ type: 'guild_war' } as never);
     const history = vi.spyOn(world.pm, 'buildGuildWarHistory').mockReturnValue('Not found.');

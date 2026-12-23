@@ -153,6 +153,13 @@ async function busyWorld(): Promise<World> {
   }
 
   pm.cosmeticGrants.add(OLD, 'moss_dye');
+  const row = { rank: 1, score: 5, username: OLD };
+  const run = { startsAt: NOON, endsAt: NOON + 1e9 };
+  const definition = { id: 's', name: 'S', description: 'S', schedule: { kind: 'quarterly' }, ladders: [] };
+  Object.assign(pm.seasons, {
+    current: { ...run, occurrence: 's@2', definition, players: new Map([[OLD, { xp: 5, level: 1 }]]), guilds: new Map() },
+    past: [{ ...run, occurrence: 's@1', name: 'S', ladders: [{ id: 'l', name: 'L', board: { kind: 'guild_xp' }, rows: [row] }], owed: [{ username: OLD, cosmeticIds: [], places: [] }] }],
+  });
   pm['emoteLimits'].take(OLD);
 
   refusal(pm.friends.sendRequest('Bo', OLD) === 'created' ? null : 'request');

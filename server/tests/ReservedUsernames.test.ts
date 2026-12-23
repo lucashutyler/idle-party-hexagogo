@@ -11,7 +11,7 @@ import type { PlayerSaveData } from '../src/game/GameStateStore.js';
 const SERVER_SRC = resolve(__dirname, '../src');
 const JSON_FILE_LITERAL = /['"`]([A-Za-z0-9_-]+)\.json['"`]/g;
 /** These live in folders of their own under data/, so a player can have these names. */
-const NOT_DIRECTLY_IN_DATA = new Set(['reports', 'manifest', 'entries', 'state', 'scores', 'gifts', 'gift-codes', 'broadcasts', 'views', 'schedule', 'journal', 'outbox', 'device-reviews', 'records', 'invites', 'pages', 'submissions', 'cosmetics', 'emotes', 'waiting', 'schedules']);
+const NOT_DIRECTLY_IN_DATA = new Set(['reports', 'manifest', 'entries', 'state', 'scores', 'gifts', 'gift-codes', 'broadcasts', 'views', 'schedule', 'journal', 'outbox', 'device-reviews', 'records', 'invites', 'pages', 'submissions', 'cosmetics', 'emotes', 'waiting', 'schedules', 'seasons', 'standings']);
 
 function jsonFileNamesInSource(): string[] {
   const names = new Set<string>();

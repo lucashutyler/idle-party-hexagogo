@@ -42,6 +42,10 @@ describe('helpHtml', () => {
     expect(HELP_TOPICS.find(t => t.id === 'looks')!.body.join(' ')).not.toMatch(/item set/);
   });
 
+  it('mentions seasons as something a world may lack', () => {
+    expect(HELP_TOPICS.find(t => t.id === 'seasons')!.body[0]).toMatch(/^Where a world has seasons/);
+  });
+
   it('says rooms, never tiles', () => {
     expect(HELP_TOPICS.flatMap(t => [t.title, ...t.body]).join(' ')).not.toMatch(/\btiles?\b/i);
   });

@@ -147,6 +147,14 @@ describe('files', () => {
     expect((await live.loop.versionStore.loadSnapshot(draft.id)).lore).toEqual([page(roomAt(live, theirs).id)]);
   });
 
+  it('puts timed bosses in this server\'s rooms', async () => {
+    const theirs = staging.loop.contentStore.getWorld().tiles[3];
+    const boss = (tileId: string) => ({ id: 'ogre', name: 'Ogre', description: 'Big.', tileId, encounterId: staging.loop.contentStore.toSnapshot().encounters[0].id, schedule: { kind: 'weekly' as const, days: [1], time: '18:00', durationMinutes: 60 } });
+    const { file } = await exported(staging, await staging.version('Bosses', s => { s.bossSchedules = [boss(theirs.id)]; }));
+    const { draft } = (await live.call('POST', '/versions/import', file)).body;
+    expect((await live.loop.versionStore.loadSnapshot(draft.id)).bossSchedules).toEqual([boss(roomAt(live, theirs).id)]);
+  });
+
   it('refuses a bad file, a wrong type and one that is too large, and makes no draft', async () => {
     const drafts = live.loop.versionStore.getAll().length;
     expect((await live.call('POST', '/versions/import', Buffer.from('nope'))).status).toBe(400);

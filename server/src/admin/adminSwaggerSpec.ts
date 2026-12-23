@@ -10,6 +10,7 @@ import {
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   ALL_CLASS_NAMES, EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTE_LINE, MAX_EMOTE_NAME, MAX_EMOTE_ORDER,
   COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS, MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO,
+  MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS, MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MAX_SEASON_DAYS, MIN_SEASON_DAYS, SEASON_BOARD_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
@@ -500,6 +501,57 @@ const sharedComponents = {
         emoji: { type: 'string', description: 'One emoji. Companions and badges only, and needed there' },
       },
     },
+    SeasonDefinition: {
+      type: 'object',
+      description: 'Ladders that start at zero, run for a while and give their top places titles and badges. Unknown fields are refused, and two seasons may never run at the same time.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'schedule', 'ladders'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_season' },
+        name: { type: 'string', maxLength: MAX_SEASON_NAME },
+        description: { type: 'string', maxLength: MAX_SEASON_TEXT },
+        icon: { type: 'string', description: 'One emoji' },
+        schedule: {
+          type: 'object',
+          description: `{ kind: 'quarterly' }, from each 1 January, April, July and October to the next (UTC), or { kind: 'once', startsAt, endsAt } with ISO times, ${MIN_SEASON_DAYS} to ${MAX_SEASON_DAYS} days. A quarterly one starts as soon as it is live. A season never runs twice over the same dates, even when they are edited`,
+          required: ['kind'],
+          properties: { kind: { type: 'string', enum: ['quarterly', 'once'] }, startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' } },
+        },
+        ladders: {
+          type: 'array', minItems: 1, maxItems: MAX_SEASON_LADDERS,
+          items: {
+            type: 'object',
+            required: ['id', 'name', 'board', 'rewards'],
+            properties: {
+              id: { type: 'string', maxLength: 60 },
+              name: { type: 'string', maxLength: MAX_SEASON_LADDER_NAME },
+              board: {
+                type: 'object',
+                description: Object.entries(SEASON_BOARD_INFO).map(([kind, info]) => `${kind}: ${info.description}`).join(' '),
+                required: ['kind'],
+                properties: {
+                  kind: { type: 'string', enum: Object.keys(SEASON_BOARD_INFO) },
+                  minLevel: { type: 'integer', minimum: 1, maximum: MAX_SEASON_LEVEL, description: 'player_xp only, and needed there' },
+                  maxLevel: { type: 'integer', minimum: 1, maximum: MAX_SEASON_LEVEL, description: 'player_xp only, and needed there' },
+                },
+              },
+              rewards: {
+                type: 'array', maxItems: MAX_SEASON_REWARDS,
+                description: 'toRank rises down the list. A place gets the first line that reaches it.',
+                items: {
+                  type: 'object',
+                  required: ['toRank', 'cosmeticIds'],
+                  properties: {
+                    toRank: { type: 'integer', minimum: 1, maximum: MAX_SEASON_RANK },
+                    cosmeticIds: { type: 'array', minItems: 1, maxItems: MAX_SEASON_REWARD_COSMETICS, items: { type: 'string' }, description: 'Titles or badges' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
     BossSchedule: {
       type: 'object',
       description: 'A boss that takes over one room\'s fights while its schedule runs. Each player is paid at most once per appearance.',
@@ -924,6 +976,7 @@ export const adminSwaggerSpec = {
     { name: 'Game rules', description: 'World-wide numbers in one object, one section per feature' },
     { name: 'Sets', description: 'Item sets, their bonuses and looks' },
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
+    { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
     { name: 'Emotes', description: 'Emotes and victory poses' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
@@ -1514,7 +1567,48 @@ export const adminSwaggerSpec = {
         summary: 'Delete a cosmetic',
         description: 'Players who own it keep it in their save, unseen, and have it again if the id comes back.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it' } },
+        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it, or a season gives it or is still running with it as a prize' } },
+      },
+    },
+    // ── Seasons ──
+    '/api/admin/seasons': {
+      get: { tags: ['Seasons'], summary: 'List all seasons', responses: { 200: { description: 'All seasons keyed by ID' } } },
+    },
+    '/api/admin/seasons/{id}': {
+      put: {
+        tags: ['Seasons'],
+        summary: 'Add or update a season',
+        description: 'A season under way takes new texts and prizes at once, and keeps its dates, ladders and what they count.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the prizes and other seasons are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/SeasonDefinition' } } } },
+        responses: { 200: { description: 'Season saved, returns all seasons' }, 400: { description: 'The problems found' } },
+      },
+      delete: {
+        tags: ['Seasons'],
+        summary: 'Delete a season',
+        description: 'One under way still runs to its end and gives its prizes.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Season deleted, returns all seasons' }, 400: { description: 'Season not found' } },
+      },
+    },
+    '/api/admin/season-status': {
+      get: { tags: ['Seasons'], summary: 'The season under way on this server with its standings, the next one and the last few', responses: { 200: { description: 'The status' } } },
+    },
+    '/api/admin/season-status/end': {
+      post: {
+        tags: ['Seasons'], security: [{ sessionCookie: [] }],
+        summary: 'End the season under way now, for super admins. That run never starts again',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object', required: ['occurrence', 'award'],
+            properties: { occurrence: { type: 'string', description: 'From the status' }, award: { type: 'boolean', description: 'Whether to give the prizes' } },
+          } } },
+        },
+        responses: { 200: { description: 'The status now' }, 400: { description: 'A field is missing' }, 409: { description: 'That season is already over' } },
       },
     },
     // ── Themes ──

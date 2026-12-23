@@ -1721,6 +1721,12 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_season') {
+        const reply = playerManager.buildSeason(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? { type: 'error', message: reply, code: 'season_refused' } : reply));
+        return;
+      }
+
       if (msg.type === 'request_dungeon_records') {
         const reply = playerManager.buildDungeonRecords(username, msg.dungeonId);
         ws.send(JSON.stringify(typeof reply === 'string' ? { type: 'error', message: reply, code: 'dungeon_records_refused' } : reply));

@@ -156,6 +156,7 @@ const SCHEMAS = {
     }),
   }),
   request_guild_leaderboard: empty,
+  request_season: empty,
   request_dungeon_records: message({ dungeonId: id.optional() }),
   set_guild_listing: message({ listed: z.boolean(), focus: shortText.nullish() }),
   apply_guild: withGuild,

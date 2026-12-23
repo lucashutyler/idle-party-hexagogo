@@ -1,3 +1,4 @@
+import { SEASON_GUILD_MEMBER_DAYS } from '@idle-party-rpg/shared';
 import { escapeHtml } from './ItemIcon';
 
 export interface HelpTopic {
@@ -155,6 +156,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       'In some worlds a boss takes over a room for a while, at set times. When you have found its room, the Battle screen shows how long it has left, and the Map marks the room. Tap either to see more.',
       'Be in its room and your party fights it instead of the usual monsters. Every party fights a boss of its own, so nobody can take it from you. It pays each player once each time it rises. After that you can still help others beat it, for no pay.',
       'If your party loses or runs, it goes back to the usual monsters. The party\'s owner or a leader can open the room on the Map and choose Fight it again.',
+    ],
+  },
+  {
+    id: 'seasons',
+    title: 'Seasons',
+    body: [
+      'Where a world has seasons, the Leaderboard has a Season tab: ladders that start at zero for everyone and run until a set day. You stay on the first ladder you earn XP on, even when you gain levels.',
+      `When it ends, the top places win titles and badges. They arrive by themselves, even while you are away. If a guild wins, each member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end gets the prize.`,
+      'Only the ladders start again. Your levels, gear, gold and quests stay as they are.',
     ],
   },
   {

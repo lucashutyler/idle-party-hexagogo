@@ -484,6 +484,45 @@ Nothing about a run is saved. `WorldEvents` (`server/src/game/WorldEvents.ts`) w
 
 A version without the `bossSchedules` key keeps the live ones (`bossSchedulesOf`); `[]` clears them. `preserveTileGuids` carries `tileId` over.
 
+## Seasons
+
+`SeasonDefinition` (`shared/src/systems/SeasonTypes.ts`, `data/seasons/seasons.json`, never seeded, at most 50) is a set of ladders that start at zero, run for a while and give their top places titles and badges to keep. **A season resets nothing but its own ladders**: levels, gear, gold, quests, guilds and the lifetime leaderboards are never touched. Without a season in content nothing is counted, saved or shown.
+
+- **Schedule.** `quarterly` runs from each 1 January, April, July and October to the next, 00:00 UTC, over and over. `once` has a start and an end, 7 to 120 days apart. Two seasons may never run at the same time, and a quarterly one is always on, so it is the only one a version can have.
+- **Ladders**, 1 to 10, each with a `board`: `player_xp` with a level range, `guild_xp` or `guild_clears` (`SEASON_BOARD_INFO`). Level ranges of one season never share a level, and each guild board comes at most once.
+- **Prizes** are `rewards: { toRank, cosmeticIds }[]`, with `toRank` rising. A place gets the first line that reaches it and only that one. Titles and badges only, so a season can't give anything that helps in a fight, or anything a shop sells.
+
+**Scoring.** `Seasons` (`server/src/game/seasons/Seasons.ts`) is credited where `GuildScores` is: XP a player keeps (`creditXp`) and dungeon clears.
+
+- A player stays in the first level range they earn XP in. XP earned at a level in no range counts on no player ladder, and is dropped once they reach one. The score is theirs and doesn't move with a guild; the guild they are in at that moment gets the same XP.
+- One dungeon run counts once for each guild with a member in it.
+- Equal scores share a place and the next one skips: 1, 2, 2, 4.
+- Staff score nothing for themselves or their guild. Staff, suspended players and closed guilds take no place, checked whenever a ladder is read and again at the end. So a player suspended at the end wins nothing, also when the suspension is lifted later.
+- A guild's place pays each member who joined at least 14 days before the end.
+
+**It starts as soon as it is live**, if its dates have come: a quarterly one deployed late in a quarter runs for what is left of it and gives its full prizes.
+
+**The running season is a copy.** Its dates, its ladders and what they count stay as they began, whatever is edited, deployed or deleted. Texts and prizes follow the live entry with the same id, ladder by ladder; a ladder whose `board` was changed keeps its old self until the next season. Deleting a season lets the one under way run out. Its prizes have to stay for that: `ContentStore.prizesInPlay` asks `Seasons` which ones the season under way, or one still paying out, would give, and a live delete or change to a dye is refused. A draft or deploy isn't refused; checks list the prizes that would be lost.
+
+**The end.** `PlayerManager.tickSeasons` runs every second and once at boot, after everyone is restored. XP earned after the end but before the tick already counts for the next season. A season that ended while the server was off is closed at boot with the scores it had, and seasons missed completely are skipped. A clock set back does nothing, and a season never starts within the planned dates of a run in the list of past ones, however its dates are edited or early staff ended it. Another run needs a start after that end, or a new id.
+
+**Prizes arrive exactly once**, in this order:
+
+1. The final standings and the winners (`owed`) are written to disk.
+2. Every prize is added to `CosmeticGrants` and that file is written, also for winners who are in the game. The file keeps each one until it is in that player's own save.
+3. Sessions take theirs, and winners get one `season_ended` notification, whose id is made from the run's and which opens that run.
+4. `owed` is dropped and the standings are written again.
+
+A crash or a failed write anywhere repeats from step 2 with the same winners. A cosmetic already owned isn't given twice.
+
+**What players are sent.** `request_season` is answered with `season`: the running season with its ladders (the top 50, the reader's own place, the prizes by name, and `counts` on the ladders their scores go to), else the `next` one, and the last 4 with their top 50 and the reader's own place if it won a prize (every such place is kept). It shares the guild leaderboard's request limit; too many get an `error` with the code `season_refused`. It holds start and end times, never time left, and nothing about seasons is pushed in the state. A past row of a player who is gone or suspended has `name: null`; guilds keep the name they had at the end. The client is `client/src/ui/SeasonPanel.ts` (`client.md` → Leaderboard).
+
+**Checks.** `seasonProblems` checks an entry by itself, everywhere. `SeasonContent.ts` checks it against other content: prizes must exist and be titles or badges, and no other season may run at the same time. A live save refuses these; a draft reports them in `validate_draft` and on publish. "Remove broken links" drops unknown prizes, and tiers left empty. A cosmetic that a season gives can't be deleted or turned into a dye or companion. Advice, which blocks nothing: seasons whose dates have passed, that give no prizes, or that leave levels out of their player ladders. A version without the `seasons` key keeps the live ones; `[]` clears them.
+
+**Staff** see the running season, the next and the past ones at `GET /api/admin/season-status`. `POST /api/admin/season-status/end { occurrence, award }` ends the running one now, with prizes or without. It is for super admins in a signed-in browser session, and that run never starts again. A master reset leaves the running season's scores alone.
+
+An arena ladder can be added as another `board` kind once there are arenas.
+
 ## Map scenery
 
 `MapSceneryDefinition` (`shared/src/systems/MapSceneryTypes.ts`, `data/map-scenery.json`, never seeded) says how one map is drawn. Its id is the map's id, so there is at most one entry per map. The code knows only the kinds of painter; every map id, tile type, color and place is content. How the client draws it: `client.md` → Map scenery.
@@ -571,9 +610,9 @@ A cosmetic changes how a player looks and nothing else. `CosmeticDefinition` (`s
 
 - **Checks.** `cosmeticProblems` is the only check, used by the admin routes, the draft editor, imports, publishing and `validate_draft`. It refuses unknown fields, so no cosmetic can carry a stat, and `colors` or `emoji` on a kind that doesn't use it.
 - **Pictures** are optional: `cosmetic` artwork is drawn over the emoji once it has loaded, for companions and badges.
-- **Shops** sell dyes and companions with `ShopDefinition.cosmetics: { cosmeticId, price }[]`, from 1 to `MAX_GOLD`. There is no computed price, because a cosmetic has no value. A title, a badge or an unknown id is refused, and so is deleting one that a shop sells or changing it into a title or badge (`server/src/game/CosmeticShops.ts`).
+- **Shops** sell dyes and companions with `ShopDefinition.cosmetics: { cosmeticId, price }[]`, from 1 to `MAX_GOLD`. There is no computed price, because a cosmetic has no value. A title, a badge or an unknown id is refused, and so is deleting one that a shop sells or changing it into a title or badge (`server/src/game/CosmeticShops.ts`). The same holds for a title or badge that a season gives.
 - **Buying.** `buy_cosmetic { cosmeticId, seenPrice }` needs the shop in the player's room. It is refused, and nothing moves, when the player has it, can't pay, or it now costs more than `seenPrice`. The gold is counted as `gold_cosmetics`. It can't be traded, given or sold.
-- **Giving.** `PlayerManager.grantCosmetic(username, id)` is the one way for anything else to give one. A player with no session gets it from `CosmeticGrants` at their next one (`persistence.md`).
+- **Giving.** `PlayerManager.grantCosmetic(username, id)` is the way for anything else to give one. Season prizes go through `CosmeticGrants` even for players in the game (Seasons, above). A player with no session gets it from `CosmeticGrants` at their next one (`persistence.md`).
 - **Wearing.** `set_cosmetics { dye?, companion?, title?, badge? }`: an id puts one on, `null` takes it off, a missing key changes nothing. One wrong id refuses all of it.
 - **What the player is told.** `state.cosmetics` (`OwnCosmetics`, absent when content has none) holds what they own and wear, what the shops they have found sell, and which kinds have others. It never names the others or says how many there are.
 - **What others see.** `PlayerListEntry.look` and `player_profile.look` hold the colours, emoji and names already worked out, only when something is worn, so no viewer needs the catalogue. The profile alone adds `wornNames`, the dye and companion in words.
@@ -757,7 +796,7 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, timed bosses, map scenery, cutscenes, lore, themes, game rules). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, timed bosses, map scenery, cutscenes, lore, themes, cosmetics, seasons, game rules). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 

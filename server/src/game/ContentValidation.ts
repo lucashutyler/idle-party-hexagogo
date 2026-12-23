@@ -64,6 +64,7 @@ import {
 import { findEmoteIssues } from './EmoteContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { findBossIssues } from './BossContent.js';
+import { findSeasonIssues } from './SeasonContent.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
@@ -382,6 +383,13 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   });
   const tooManyCosmetics = cosmeticCountProblem(cosmetics.length);
   if (tooManyCosmetics) problems.push(tooManyCosmetics);
+
+  // --- Seasons ---
+  for (const { id, message, fixable } of findSeasonIssues(snapshot)) {
+    problems.about('seasons', id);
+    if (fixable) problems.brokenLink(message);
+    else problems.push(message);
+  }
 
   // --- Emotes ---
   for (const { id, message } of findEmoteIssues(snapshot.emotes ?? [])) {

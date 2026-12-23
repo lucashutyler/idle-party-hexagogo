@@ -342,7 +342,7 @@ export class PlayerSession {
   private bossClaims = new Map<string, number>();
   private foundWaypoints = new Set<string>();
   outcomes?: GameOutcomeSink;
-  onXpGained?: (xp: number) => void;
+  onXpGained?: (xp: number, levelBefore: number) => void;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
@@ -828,9 +828,10 @@ export class PlayerSession {
   /** Every XP gain goes through here; `gained` is what the level limit let the player keep. */
   private gainXp(amount: number): { gained: number; levelsGained: number } {
     if (!this.character || !(amount > 0)) return { gained: 0, levelsGained: 0 };
+    const levelBefore = this.character.level;
     const { gained, levelsGained } = addXp(this.character, amount, this.levelLimit()?.level);
     this.xpRateXpTotal += gained;
-    if (gained > 0) this.onXpGained?.(gained);
+    if (gained > 0) this.onXpGained?.(gained, levelBefore);
     return { gained, levelsGained };
   }
 

@@ -4,7 +4,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
   SellLine, ServerLoadoutAppliedMessage, ClientSetCosmeticsMessage, DiceBet, ServerDiceResultMessage } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerThemeSubmissionsMessage, ThemeDesign,
+  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerSeasonMessage, ServerThemeSubmissionsMessage, ThemeDesign,
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage, MarketQuery, MarketRules, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
 } from '@idle-party-rpg/shared';
 import type {
@@ -39,6 +39,7 @@ type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => voi
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
+type SeasonListener = (message: ServerSeasonMessage) => void;
 type ThemeSubmissionsListener = (message: ServerThemeSubmissionsMessage) => void;
 type FriendInvitesListener = (message: ServerFriendInvitesMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
@@ -126,6 +127,7 @@ export class GameClient {
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
+  private seasonListeners = new Set<SeasonListener>();
   private themeSubmissionsListeners = new Set<ThemeSubmissionsListener>();
   private friendInvitesListeners = new Set<FriendInvitesListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
@@ -559,6 +561,8 @@ export class GameClient {
         }
       } else if (msg.type === 'dungeon_records') {
         for (const listener of this.dungeonRecordsListeners) listener(msg);
+      } else if (msg.type === 'season') {
+        for (const listener of this.seasonListeners) listener(msg);
       } else if (msg.type === 'friend_invites') {
         for (const listener of this.friendInvitesListeners) listener(msg);
       } else if (msg.type === 'loadout_applied') {
@@ -1533,6 +1537,15 @@ export class GameClient {
   onDungeonRecords(listener: DungeonRecordsListener): () => void {
     this.dungeonRecordsListeners.add(listener);
     return () => { this.dungeonRecordsListeners.delete(listener); };
+  }
+
+  sendRequestSeason(): boolean {
+    return this.sendRaw({ type: 'request_season' });
+  }
+
+  onSeason(listener: SeasonListener): () => void {
+    this.seasonListeners.add(listener);
+    return () => { this.seasonListeners.delete(listener); };
   }
 
   sendApplyGuild(guildId: string): boolean {

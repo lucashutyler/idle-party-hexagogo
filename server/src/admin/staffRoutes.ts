@@ -63,6 +63,15 @@ export function registerStaffRoutes(router: Router, { adminAuth, accountStore, p
   });
   router.post('/views', ...superSession, answer(async req => ({ view: await watch.start(actorOf(req), req.body?.username) })));
 
+  router.post('/season-status/end', ...superSession, answer((req) => {
+    const { occurrence, award } = req.body ?? {};
+    if (typeof occurrence !== 'string' || typeof award !== 'boolean') throw new StaffRefusal('Say which season to end and whether to give its prizes.');
+    const { seasons } = playerManager();
+    if (!seasons.endNow(occurrence, award)) throw new StaffRefusal('That season is already over.', 409);
+    console.log(`[Admin] ${actorOf(req).label} ended season ${occurrence} ${award ? 'with' : 'without'} prizes`);
+    return { status: seasons.status() };
+  }));
+
   router.get('/market', session, (req, res) => {
     const { search, sort } = req.query;
     res.json(playerManager().market.staffView(typeof search === 'string' ? search : '', sort === 'price' ? 'price' : 'newest'));
