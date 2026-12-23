@@ -147,7 +147,7 @@ const sharedComponents = {
         },
         furnishing: {
           type: 'object',
-          description: 'Furniture for a player\'s home: how many squares it covers. Not with equipSlot, consumable or any use',
+          description: 'Furniture for a home or a guild hall: how many squares it covers. Not with equipSlot, consumable or any use',
           required: ['width', 'height'],
           additionalProperties: false,
           properties: { width: { type: 'integer', minimum: 1, maximum: MAX_FURNISHING_SIZE }, height: { type: 'integer', minimum: 1, maximum: MAX_FURNISHING_SIZE } },
@@ -1166,7 +1166,7 @@ export const adminSwaggerSpec = {
     { name: 'Sets', description: 'Item sets, their bonuses and looks' },
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
     { name: 'Factions', description: 'Groups players gain and lose standing with' },
-    { name: 'Home plans', description: 'Floors players can have as their home' },
+    { name: 'Home plans', description: 'Floors for player homes and guild halls' },
     { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
     { name: 'Arenas', description: 'Where teams of players fight each other' },
     { name: 'Emotes', description: 'Emotes and victory poses' },

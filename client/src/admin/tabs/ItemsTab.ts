@@ -311,7 +311,7 @@ export class ItemsTab implements Tab {
             <option value="portal" ${useKind === 'portal' ? 'selected' : ''}>Town portal scroll</option>
             <option value="rune" ${useKind === 'rune' ? 'selected' : ''}>Teleport rune (made for one room)</option>
             <option value="scroll" ${useKind === 'scroll' ? 'selected' : ''}>Combat scroll (used by hand in a hard fight)</option>
-            <option value="furniture" ${useKind === 'furniture' ? 'selected' : ''}>Furniture (for a player's home)</option>
+            <option value="furniture" ${useKind === 'furniture' ? 'selected' : ''}>Furniture (for homes and guild halls)</option>
           </select></label>
         </div>
         <div class="admin-form-grid if-use-potion">
@@ -341,7 +341,7 @@ export class ItemsTab implements Tab {
             <label>Squares wide<input type="number" id="if-furniture-width" value="${i.furnishing?.width ?? 1}" min="1" max="${MAX_FURNISHING_SIZE}" step="1"></label>
             <label>Squares deep<input type="number" id="if-furniture-height" value="${i.furnishing?.height ?? 1}" min="1" max="${MAX_FURNISHING_SIZE}" step="1"></label>
           </div>
-          <div class="admin-form-hint">Players put it on the floor of their home, where its artwork is drawn over these squares. It gives no bonus. Untick Consumable.</div>
+          <div class="admin-form-hint">Players put it on the floor of their home or guild hall, where its artwork is drawn over these squares. It gives no bonus. Untick Consumable.</div>
         </div>
       </fieldset>
       <fieldset class="admin-form-fieldset">

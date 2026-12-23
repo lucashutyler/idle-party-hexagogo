@@ -26,6 +26,10 @@ export interface Held {
 
 const isAt = (piece: HomeSpot, spot: HomeSpot | undefined): boolean => !!spot && piece.col === spot.col && piece.row === spot.row;
 
+export function pieceName(itemId: string, defs: ItemDefs): string {
+  return defs[itemId]?.name ?? 'Furniture';
+}
+
 function sizeOf(itemId: string, defs: ItemDefs): { width: number; height: number } {
   return defs[itemId]?.furnishing ?? { width: 1, height: 1 };
 }
@@ -46,6 +50,11 @@ export function clampSpot(floor: FloorPlan, itemId: string, { col, row }: HomeSp
 
 export function placeText({ col, row }: HomeSpot): string {
   return `column ${col + 1}, row ${row + 1}`;
+}
+
+/** Where a piece picked up is, and whether it fits there. */
+export function heldText(floor: FloorPlan, placed: readonly PlacedPiece[], held: Held, defs: ItemDefs): string {
+  return `${pieceName(held.itemId, defs)}, ${placeText(held.at)}. ${fitsHeld(floor, placed, held, defs) ? 'It fits.' : "It doesn't fit there."}`;
 }
 
 function artHtml(itemId: string, defs: ItemDefs): string {
@@ -127,7 +136,7 @@ export function heldToolsHtml(floor: FloorPlan, placed: readonly PlacedPiece[], 
   const fits = fitsHeld(floor, placed, held, defs);
   const arrow = (way: string, icon: string) => `<button type="button" class="social-action-btn home-arrow" data-home="nudge" data-way="${way}" aria-label="One square ${way}">${icon}</button>`;
   return `<div class="home-tools" role="group" aria-label="${escapeHtml(defs[held.itemId]?.name ?? 'Furniture')}">
-      <p class="home-note">Tap a square to put ${escapeHtml(defs[held.itemId]?.name ?? 'it')} there, or use the arrows.${fits ? '' : " It doesn't fit where it is now."}</p>
+      <p class="home-note">Tap a square to put ${escapeHtml(defs[held.itemId]?.name ?? 'it')} there, or use the arrows. It is at ${placeText(held.at)}${fits ? '' : ", where it doesn't fit"}.</p>
       <div class="home-arrows">${arrow('left', '←')}${arrow('up', '↑')}${arrow('down', '↓')}${arrow('right', '→')}</div>
       <div class="home-tool-row">
         <button type="button" class="social-action-btn add-friend" data-home="put" aria-disabled="${!fits}">Put it here</button>

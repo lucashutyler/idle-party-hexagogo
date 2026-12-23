@@ -3161,7 +3161,7 @@ export class PlayerSession {
         : undefined,
       mentor: this.offersMentoring || undefined,
       innNotice: this.getInnNotice(),
-      home: this.home,
+      home: this.home && structuredClone(this.home),
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,

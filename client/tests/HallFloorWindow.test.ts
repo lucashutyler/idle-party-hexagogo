@@ -93,6 +93,35 @@ describe('the guild hall window', () => {
     expect(layProblem(MARBLE, tools({ guildLevel: 3, bankGold: 900, goldLeft: 500 }))).toBeNull();
   });
 
+  it('says what was done and keeps the focus in the window', () => {
+    const w = open({ guildHall: { guildId: 'g' } });
+    const use = (selector: string) => { $(selector).focus(); $(selector).click(); };
+    const focused = () => document.activeElement as HTMLElement;
+    w.answer(hall({ plan: undefined, furnish: tools({ plans: [OAK] }) }));
+    $('[data-plan="oak"]').focus();
+    const stool = { itemId: 'stool', col: 3, row: 2 };
+    w.answer(hall({ placed: [stool], furnish: tools({ laid: true, plans: [OAK] }) }));
+    expect(focused().className).toBe('home-body');
+    use('[data-piece="3,2"]');
+    expect($('.home-status').textContent).toBe('Stool, column 4, row 3. It fits.');
+    use('[data-home="take"]');
+    w.answer(hall({ furnish: tools({ laid: true, bank: [{ itemId: 'stool', quantity: 1 }] }) }));
+    expect($('.home-status').textContent).toBe('Put Stool in the guild bank.');
+    expect(focused().dataset).toMatchObject({ home: 'pick', item: 'stool' });
+    use('[data-home="pick"]');
+    use('[data-home="put"]');
+    w.answer(hall({ placed: [{ ...stool, col: 1, row: 0 }], furnish: tools({ laid: true }) }));
+    expect($('.home-status').textContent).toBe('Placed Stool, column 2, row 1.');
+    expect(focused().dataset.piece).toBe('1,0');
+    w.answer(hall({ furnish: tools({ laid: true, stored: [{ itemId: 'stool', quantity: 2 }] }) }));
+    use('[data-home="unstore"]');
+    w.refuse('The guild bank is full.', 'hall_refused');
+    use('[data-home="unstore"]');
+    w.answer(hall({ furnish: tools({ laid: true, bank: [{ itemId: 'stool', quantity: 2 }] }) }));
+    expect($('.home-status').textContent).toBe('Put Stool in the guild bank.');
+    expect(focused().dataset).toMatchObject({ home: 'pick', item: 'stool' });
+  });
+
   it('says so when the floor is gone, and where to lay another', () => {
     const w = open();
     w.answer(hall({ plan: undefined, furnish: tools({ laid: true, stored: [{ itemId: 'stool', quantity: 1 }] }) }));
