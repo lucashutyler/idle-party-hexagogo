@@ -381,8 +381,12 @@ export class App {
       const result = await setUsername(username, pendingInviteCode());
 
       if (result.error) {
-        if (result.worldFull) this.usernameScreen.showTurnedAway(result.error);
-        else this.usernameScreen.showError(result.error);
+        if (result.worldFull) {
+          this.usernameScreen.showTurnedAway(result.error);
+          this.loginScreen.showWorldFull();
+        } else {
+          this.usernameScreen.showError(result.error);
+        }
         this.usernameScreen.setLoading(false);
         return;
       }

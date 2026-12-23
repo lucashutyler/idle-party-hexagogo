@@ -82,6 +82,7 @@ test('a world that fills up while somebody picks a name turns them away, and the
 
   await screen.getByRole('link', { name: 'Use a different email' }).click();
   await expect(page.locator('#login-email')).toBeVisible();
+  await expect(page.locator('.login-invite')).toContainText('This world is full');
   await page.reload();
   await expect(page.locator('#login-email')).toBeVisible();
   await expect(page.locator('.login-invite')).toContainText('This world is full');
@@ -142,7 +143,7 @@ test('a friend with a link gets in, and a used link says to ask for another', as
   await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   const late = await context.newPage();
   await openWorld(late, INVITED);
-  await expect(late.locator('.login-invite')).toContainText('this world is full. Ask your friend for a new one.');
+  await expect(late.locator('.login-invite')).toContainText('this world is full. If you signed up with it or already have a character, just sign in.');
   await expectNoSidewaysScroll(late);
   await late.screenshot({ path: test.info().outputPath('used-link.png') });
   await context.close();
@@ -164,6 +165,11 @@ test('staff see how full the world is and change the limit', async ({ page }) =>
   await expect(tab.getByRole('heading', { name: /of 1 places taken/ })).toBeVisible();
   await expectNoAxeProblems(page, 'New players', ['#admin-content']);
   await page.screenshot({ path: test.info().outputPath('staff.png') });
+  await tab.getByLabel('Most players').fill('');
+  await tab.getByLabel('Most players').pressSequentially('1000-');
+  await tab.getByRole('button', { name: 'Save limit' }).click();
+  await expect(tab.getByRole('alert')).toContainText('must be a whole number');
+  await expect(tab.getByRole('heading', { name: /of 1 places taken/ })).toBeVisible();
   await tab.getByLabel('Most players').fill('5000');
   await tab.getByRole('button', { name: 'Save limit' }).click();
   await expect(tab.getByText('Saved.')).toBeVisible();

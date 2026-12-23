@@ -77,6 +77,18 @@ describe('New players tab', () => {
     expect(root.querySelector('progress')).toBeNull();
   });
 
+  it.each([['playerCap', 'most players'], ['activeDays', 'number of days']])('refuses text that is not a number in %s instead of reading it as empty', async (name, problem) => {
+    await open();
+    const input = q<HTMLInputElement>(`[name="${name}"]`);
+    input.value = '';
+    Object.defineProperty(input, 'validity', { value: { badInput: true } });
+    q('form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    expect(q('[role="alert"]').textContent).toContain(problem);
+    expect(q('[data-limit] [role="status"]').textContent).toBe('');
+    expect(sent).toEqual([]);
+  });
+
   it('only shows the limit to a plain admin, who can still invite', async () => {
     await open(false);
     expect(q<HTMLInputElement>('[name="playerCap"]').disabled).toBe(true);

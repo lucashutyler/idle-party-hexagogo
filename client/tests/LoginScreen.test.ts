@@ -238,12 +238,12 @@ describe('LoginScreen opened by an invite link', () => {
     t.screen.showWorldFull();
     expect(card().hidden).toBe(false);
     expect(card().textContent).toContain('This world is full');
-    expect(card().textContent).toContain('Already have a character? Sign in as usual.');
+    expect(card().textContent).toContain('Already have a character, or invited by the people who run this world? Sign in as usual.');
     t.screen.showInvite({ valid: true, inviter: 'Alice', inviteOnly: false });
     expect(card().textContent).toContain('Alice invited you to play');
     expect(card().textContent).toContain('Your invite gets you in');
     t.screen.showInvite({ valid: false, inviteOnly: false });
-    expect(card().textContent).toContain('this world is full. Ask your friend for a new one');
+    expect(card().textContent).toContain('this world is full. If you signed up with it or already have a character, just sign in. If not, ask your friend for a new one');
     expect(card().textContent).not.toContain('You can still sign in');
     expect(document.querySelectorAll('[role="status"]:not(.login-sent-status)')).toHaveLength(1);
   });

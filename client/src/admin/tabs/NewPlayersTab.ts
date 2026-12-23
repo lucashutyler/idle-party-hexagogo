@@ -79,8 +79,13 @@ export class NewPlayersTab implements Tab {
   private async saveLimit(root: HTMLElement, form: HTMLFormElement): Promise<void> {
     const error = form.querySelector('[role="alert"]')!;
     const status = form.querySelector('[role="status"]')!;
-    const typed = (name: keyof WorldSettings): string => form.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value.trim();
-    const settings: WorldSettings = { playerCap: typed('playerCap') === '' ? null : Number(typed('playerCap')), activeDays: Number(typed('activeDays')) };
+    // A number field reads as empty when its text isn't a number.
+    const typed = (name: keyof WorldSettings): number | null => {
+      const { validity, value } = form.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+      if (validity.badInput) return NaN;
+      return value.trim() === '' ? null : Number(value);
+    };
+    const settings: WorldSettings = { playerCap: typed('playerCap'), activeDays: typed('activeDays') ?? NaN };
     status.textContent = '';
     error.textContent = worldSettingsProblem(settings) ?? '';
     if (error.textContent) return;
