@@ -14,6 +14,7 @@ import { registerNotesTools } from './tools/notesTools.js';
 import { registerWriteTools } from './tools/writeTools.js';
 import { registerSceneryTools } from './tools/sceneryTools.js';
 import { registerValidateTools } from './tools/validateTools.js';
+import { registerVersionTools } from './tools/versionTools.js';
 import { registerAssetTools } from './tools/assetTools.js';
 import { registerBalanceTools } from './tools/balanceTools.js';
 import { registerSimulateTools } from './tools/simulateTools.js';
@@ -22,7 +23,7 @@ import { SimulationRunner } from './SimulationRunner.js';
 import type { GameOutcomeRecorder } from '../analytics/GameOutcomeRecorder.js';
 
 const MCP_SERVER_INSTRUCTIONS = [
-  'Content-authoring tools for Idle Party RPG. Content writes go into a draft version (create_draft first); a human publishes and deploys. Artwork tools write live.',
+  'Content-authoring tools for Idle Party RPG. Content writes go into a draft version (create_draft first), which publish_version and deploy_version put into the live game. Do those two only when the user asked for it, after compare_versions. Artwork tools write live.',
   `${REST_API_FALLBACK.note} Full live export: ${REST_API_FALLBACK.fullLiveExport}. Full draft/version export: ${REST_API_FALLBACK.fullVersionExport}. OpenAPI docs: ${REST_API_FALLBACK.openApiDocs}.`,
 ].join('\n\n');
 
@@ -30,6 +31,8 @@ export interface McpEndpointOptions {
   contentStore: () => ContentStore;
   versionStore: () => VersionStore;
   assetStore: AssetStore;
+  deploy?: McpToolDeps['deploy'];
+  scheduledDeploy?: McpToolDeps['scheduledDeploy'];
   /** Shared with the REST admin API — MCP tokens are ordinary admin API tokens. */
   adminAuth: AdminAuth;
   outcomes?: Pick<GameOutcomeRecorder, 'report'>;
@@ -58,6 +61,8 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
         versionStore: opts.versionStore,
         draftEditor,
         assetStore: opts.assetStore,
+        ...(opts.deploy ? { deploy: opts.deploy } : {}),
+        ...(opts.scheduledDeploy ? { scheduledDeploy: opts.scheduledDeploy } : {}),
         ...(balance ? { balance } : {}),
         simulations,
         callerLabel: req.mcpCallerLabel ?? 'mcp',
@@ -68,6 +73,7 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
       registerWriteTools(server, deps);
       registerSceneryTools(server, deps);
       registerValidateTools(server, deps);
+      registerVersionTools(server, deps);
       registerAssetTools(server, deps);
       registerBalanceTools(server, deps);
       registerSimulateTools(server, deps);
