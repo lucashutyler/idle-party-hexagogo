@@ -290,6 +290,14 @@ describe('RecapModal', () => {
     modal.destroy();
   });
 
+  it('lists what standing moved', () => {
+    const client = fakeClient();
+    const modal = new RecapModal(client as unknown as GameClient, { now: () => NOW });
+    client.recapListener!(ledger({ standings: [{ factionId: 'owls', name: 'Owls & Co', from: 0, to: 60, tierFrom: 'Mid', tierTo: 'High' }] }));
+    expect(document.querySelector('.recap-standing li')!.textContent).toBe('Owls & Co: +60, up to High');
+    modal.destroy();
+  });
+
   it('waits for a cutscene to end', () => {
     const client = fakeClient();
     const modal = new RecapModal(client as unknown as GameClient, { now: () => NOW });

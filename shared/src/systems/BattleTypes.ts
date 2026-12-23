@@ -5,6 +5,7 @@ import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import type { ClientRequestSeasonMessage, ServerSeasonMessage } from './SeasonTypes.js';
 import type { ClientRequestDungeonRecordsMessage, ServerDungeonRecordsMessage } from './DungeonRecordTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
+import type { FactionUnlock, Standings } from './FactionTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { PricedShop } from './ShopTypes.js';
 import type { HenchmanOffer } from './HenchmanTypes.js';
@@ -161,6 +162,8 @@ export interface ClientCharacterState {
   boundRoomId?: string;
   /** When this player can next return to town (epoch ms). Absent when they can now. */
   recallReadyAt?: number;
+  /** Standing by faction id, for the factions that know this player. Absent when none do. */
+  reputation?: Standings;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -239,6 +242,8 @@ export interface ServerStateMessage {
   cosmetics?: OwnCosmetics;
   /** The victory pose the player picked. Absent: their class's own. */
   victoryPose?: string;
+  /** What the tiers of the factions in `character.reputation` open, by faction id. Absent when nothing this player knows of. */
+  factionUnlocks?: Record<string, FactionUnlock[]>;
   /** Gold staked at dice today, over every table. Absent: none, or no dice table here. */
   diceStakedToday?: number;
   /** What selling pays right here, as a percent of an item's value. Absent: 100. */
@@ -279,6 +284,7 @@ export interface ServerStateMessage {
     dungeons?: Record<string, string>;
     /** Names of recipes given as rewards. */
     recipes?: Record<string, string>;
+    factions?: Record<string, string>;
   };
   /** Active dungeon run state (floor progress) — present only while the party is inside a dungeon. */
   dungeon?: DungeonRunInfo;

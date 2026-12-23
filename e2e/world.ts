@@ -9,10 +9,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'delver', 'caver', 'torch'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'lamplighter', 'delver', 'caver', 'torch'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'delver', 'caver', 'torch'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'lamplighter', 'delver', 'caver', 'torch'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -65,6 +65,24 @@ export const COSMETICS = {
   moss: { id: 'e2e_moss', kind: 'dye', name: 'Moss', colors: ['#3a5f2f'] },
   secret: { id: 'e2e_secret', kind: 'badge', name: 'Nobody Knows This One', emoji: '🗝️' },
 } as const;
+
+/** Known only to the lamplighter, far from everyone else and on the seed map. Fights there move a standing by one a win. */
+const FACTION_ROOM = { col: 27, row: 9 };
+export const FACTION_ROOM_NAME = 'Lamp Steps';
+export const LAMP_SHOP = 'The Wick and Tallow';
+export const FACTIONS = {
+  lamps: {
+    id: 'e2e_lamps', name: 'Keepers of the Long Lamps by the Harbor', description: 'They light the way in, whatever the weather.', icon: '🏮', min: -1_000, max: 30_000, killFloor: -200, killCap: 10_000,
+    tiers: [{ name: 'Hunted', at: -1_000 }, { name: 'Stranger', at: 0 }, { name: 'Friend of the Lamps', at: 5_000 }, { name: 'Honored', at: 15_000, cosmeticId: 'e2e_title' }],
+  },
+  wreckers: {
+    id: 'e2e_wreckers', name: 'The Wreckers', description: 'They would rather it stayed dark.', min: -3_000, max: 1_000, killFloor: -300, killCap: 300,
+    tiers: [{ name: 'Marked', at: -3_000 }, { name: 'Nobody', at: 0 }, { name: 'Shipmate', at: 500 }],
+  },
+};
+/** What the lamplighter starts with, far enough below the next rank that hours of fights don't reach it. The favour's reward does. */
+const FACTION_STANDINGS = { [FACTIONS.lamps.id]: 2_100, [FACTIONS.wreckers.id]: -120 };
+export const FAVOUR = { id: 'e2e_favour', name: 'Wicks for the Winter', reward: 3_000 };
 
 /** Rooms of the timed bosses, too far apart for a win to uncover the next one, and found by nobody but the heroes who fight there: a player only hears of a boss whose room they know. */
 export const BOSSES = {
@@ -153,8 +171,8 @@ export const POSES = {
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM, delver: ROGUELIKES.long.room, caver: ROGUELIKES.short.room, torch: ROGUELIKES.short.room };
-const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM], delver: [ROGUELIKES.long.room], caver: [ROGUELIKES.short.room], torch: [ROGUELIKES.short.room] };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM, lamplighter: FACTION_ROOM, delver: ROGUELIKES.long.room, caver: ROGUELIKES.short.room, torch: ROGUELIKES.short.room };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM], lamplighter: [FACTION_ROOM], delver: [ROGUELIKES.long.room], caver: [ROGUELIKES.short.room], torch: [ROGUELIKES.short.room] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -217,6 +235,7 @@ export function writePlayers(dataDir: string): void {
         ...(role === 'beau' ? { cosmetics: { owned: [COSMETICS.dusk.id, COSMETICS.hedgehog.id, COSMETICS.title.id, COSMETICS.badge.id], dye: COSMETICS.dusk.id, companion: COSMETICS.hedgehog.id, title: COSMETICS.title.id, badge: COSMETICS.badge.id } } : {}),
         ...(role === 'glower' ? { cosmetics: { owned: [COSMETICS.dusk.id, COSMETICS.hedgehog.id], dye: COSMETICS.dusk.id, companion: COSMETICS.hedgehog.id } } : {}),
         ...(role === 'elements' || role === 'scribe' || role === 'patient' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
+        ...(role === 'lamplighter' ? { reputation: FACTION_STANDINGS } : {}),
         character: {
           ...(role === 'scribe' || role === 'patient' ? { skillLoadout: { equippedSkills: [null, LONG_SKILL.id] } } : {}),
           className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : role === 'scribe' || role === 'patient' ? 'Bard' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: role === 'glower' ? { head: 'e2e_rime_helm', chest: 'e2e_rime_mail' } : role === 'scribe' || role === 'patient' ? { chest: SCROLL_ROBE } : { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
@@ -489,6 +508,25 @@ export async function writeContent(): Promise<void> {
   await put('world/tile', { ...EMOTE_ROOM, type: 'plains', zone: 'hatchetmill', name: EMOTE_ROOM_NAME });
   await put('shops/e2e_looks', { id: 'e2e_looks', name: LOOKS_SHOP, inventory: [{ itemId: 'waterskin', price: 5 }], cosmetics: [{ cosmeticId: COSMETICS.dusk.id, price: 9_999 }, { cosmeticId: COSMETICS.hedgehog.id, price: 40 }], diceTable: DICE_TABLE });
   await put('world/tile', { ...LOOKS_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Peddler\'s Bend', shopId: 'e2e_looks' });
+  await put(`factions/${FACTIONS.wreckers.id}`, FACTIONS.wreckers);
+  await put(`factions/${FACTIONS.lamps.id}`, { ...FACTIONS.lamps, opposes: [{ factionId: FACTIONS.wreckers.id, percent: 50 }] });
+  const friend = { factionId: FACTIONS.lamps.id, tier: 2 };
+  const honored = { factionId: FACTIONS.lamps.id, tier: 3 };
+  await put('monsters/e2e_wrecker', {
+    id: 'e2e_wrecker', name: 'Wrecker with a Shuttered Lantern', hp: 20, damage: 1, damageType: 'physical', xp: 0, goldMin: 1, goldMax: 1, level: 1, reputation: [{ factionId: FACTIONS.lamps.id, amount: 1 }],
+  });
+  await put('encounters/e2e_wrecker', { id: 'e2e_wrecker', name: 'Test Wrecker', type: 'random', roomMax: 1, monsterPool: [{ monsterId: 'e2e_wrecker', min: 1, max: 1 }] });
+  await put('shops/e2e_wicks', {
+    id: 'e2e_wicks', name: LAMP_SHOP, inventory: [{ itemId: 'waterskin', price: 5 }, { itemId: 'leather_vest', price: 7, requiredReputation: friend }, { itemId: 'magma_boots', price: 9, requiredReputation: honored }],
+    cosmetics: [{ cosmeticId: COSMETICS.moss.id, price: 12, requiredReputation: friend }], diceTable: { ...DICE_TABLE, requiredReputation: honored },
+  });
+  await put(`quests/${FAVOUR.id}`, {
+    ...quest, id: FAVOUR.id, name: FAVOUR.name, description: 'The nights are long, and pelts burn well enough.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 2 }],
+    rewards: [{ kind: 'reputation', factionId: FACTIONS.lamps.id, amount: FAVOUR.reward }],
+  });
+  await put('quests/e2e_trusted', { ...quest, id: 'e2e_trusted', name: 'The Far Lamp', description: 'Only for friends.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }], requiredReputation: friend });
+  await put('npcs/e2e_keeper', { id: 'e2e_keeper', name: 'Test Keeper', emoji: '🧓', greeting: 'Mind the step.', questIds: [FAVOUR.id, 'e2e_trusted'] });
+  await put('world/tile', { ...FACTION_ROOM, type: 'plains', zone: 'hatchetmill', name: FACTION_ROOM_NAME, shopId: 'e2e_wicks', npcId: 'e2e_keeper', encounterTable: [{ encounterId: 'e2e_wrecker', weight: 1 }] });
   await put('world/tile', { ...SCROLL_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Viper Shallows', encounterTable: [{ encounterId: 'e2e_viper', weight: 1 }] });
   await put('world/tile', { ...NO_XP_ROOM, type: 'plains', zone: 'hatchetmill', name: NO_XP_NAME, encounterTable: [{ encounterId: 'e2e_husk', weight: 1 }], transitions: [doorTo(UNFOUND_CELLAR)] });
   for (const { id, name, room } of FINDER_DUNGEONS) {

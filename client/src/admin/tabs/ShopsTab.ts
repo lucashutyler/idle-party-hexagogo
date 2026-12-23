@@ -1,11 +1,13 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import type { CosmeticDefinition, DiceTable, HenchmanDefinition, ItemDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
+import type { CosmeticDefinition, DiceTable, HenchmanDefinition, ItemDefinition, RecipeDefinition, ReputationRequirement, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
 import { ARTISAN_MAX_UPGRADE, COSMETIC_KIND_INFO, isSoldCosmetic, BUYBACK_PERCENT_RANGE, ENHANCE_ACTION_LABELS, MARKUP_PERCENT_RANGE, markupPrice, shopPriceProblems, MAX_DICE_STAKES, diceLossPer100, diceTableProblems } from '@idle-party-rpg/shared';
 import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+import { byName, gateOptions, readGate } from '../components/FactionFields';
+import { targetOptions } from '../components/TargetOptions';
 
-type FormContent = Pick<NonNullable<ReturnType<AdminContext['getDisplayContent']>>, 'items' | 'recipes' | 'cosmetics'>;
+type FormContent = Pick<NonNullable<ReturnType<AdminContext['getDisplayContent']>>, 'items' | 'recipes' | 'cosmetics' | 'factions'>;
 type ShopPercent = 'markupPercent' | 'buybackPercent';
 
 export const SHOP_PERCENT_FIELDS: Readonly<Record<ShopPercent, { label: string; hint: string; min: number; max: number }>> = {
@@ -78,6 +80,82 @@ function wireDice(root: HTMLElement): void {
   root.querySelector('#shf-dice')!.addEventListener('change', show);
   fields.addEventListener('input', show);
   show();
+}
+
+type GoodsKind = 'item' | 'cosmetic';
+const goodsKey = (kind: GoodsKind, id: string): string => `${kind}:${id}`;
+
+function goodsGateRowHtml(key: string, required: ReputationRequirement | undefined, { items, cosmetics, factions }: FormContent): string {
+  const goods = [
+    ...Object.values(items).sort(byName).map(({ id, name }) => ({ id: goodsKey('item', id), label: name, group: 'Items' })),
+    ...Object.values(cosmetics ?? {}).filter(isSoldCosmetic).sort(byName).map(({ id, name }) => ({ id: goodsKey('cosmetic', id), label: name, group: 'Dyes and companions' })),
+  ];
+  return `
+      <div class="admin-form-row shf-gate-row">
+        <select class="shf-gate-goods" aria-label="Goods">${targetOptions(goods, key)}</select>
+        <select class="shf-gate-tier" aria-label="Needs">${gateOptions(factions, required)}</select>
+        <button type="button" class="admin-btn admin-btn-sm admin-btn-danger shf-gate-remove" aria-label="Remove">×</button>
+      </div>`;
+}
+
+function gatesHtml(shop: ShopDefinition, content: FormContent): string {
+  const lines = [
+    ...shop.inventory.map(({ itemId, requiredReputation }) => ({ key: goodsKey('item', itemId), requiredReputation })),
+    ...(shop.cosmetics ?? []).map(({ cosmeticId, requiredReputation }) => ({ key: goodsKey('cosmetic', cosmeticId), requiredReputation })),
+  ].filter(({ requiredReputation }) => requiredReputation);
+  const gated = shop.requiredReputation ?? shop.diceTable?.requiredReputation ?? lines[0];
+  if (!gated && Object.keys(content.factions ?? {}).length === 0) return '';
+  return `
+      <fieldset class="admin-form-fieldset" id="shf-gates">
+        <legend>Faction standing</legend>
+        <div class="admin-form-hint">Players see what they can't buy yet, and what it needs. Hires and selling are always open.</div>
+        <div class="admin-form-grid">
+          <label>Everything here needs<select id="shf-gate-shop">${gateOptions(content.factions, shop.requiredReputation)}</select></label>
+          <label>The dice table needs<select id="shf-gate-dice">${gateOptions(content.factions, shop.diceTable?.requiredReputation)}</select></label>
+        </div>
+        <div id="shf-gate-list">${lines.map(({ key, requiredReputation }) => goodsGateRowHtml(key, requiredReputation, content)).join('')}</div>
+        <button type="button" class="admin-btn admin-btn-sm" id="shf-add-gate">+ One item, dye or companion</button>
+      </fieldset>`;
+}
+
+function wireGates(root: HTMLElement, content: FormContent): void {
+  root.querySelector('#shf-gates')?.addEventListener('click', ({ target }) => {
+    const button = target as HTMLElement;
+    if (button.id === 'shf-add-gate') root.querySelector('#shf-gate-list')!.insertAdjacentHTML('beforeend', goodsGateRowHtml('', undefined, content));
+    else if (button.closest('.shf-gate-remove')) button.closest('.shf-gate-row')!.remove();
+  });
+}
+
+function readGoodsGates(root: ParentNode): Map<string, ReputationRequirement> {
+  const gates = new Map<string, ReputationRequirement>();
+  for (const row of root.querySelectorAll('.shf-gate-row')) {
+    const required = readGate(row.querySelector<HTMLSelectElement>('.shf-gate-tier')!.value);
+    const key = row.querySelector<HTMLSelectElement>('.shf-gate-goods')!.value;
+    if (key && required) gates.set(key, required);
+  }
+  return gates;
+}
+
+/** Puts the gates read from the form on what the shop sells, and names the goods it doesn't sell. */
+function applyGates(root: ParentNode, shop: ShopDefinition, { items, cosmetics = {} }: FormContent): string[] {
+  const gates = readGoodsGates(root);
+  const gateOf = (selector: string): ReputationRequirement | undefined => readGate(root.querySelector<HTMLSelectElement>(selector)?.value ?? '');
+  const put = (line: { requiredReputation?: ReputationRequirement }, required: ReputationRequirement | undefined): void => {
+    if (required) line.requiredReputation = required;
+  };
+  const take = (key: string): ReputationRequirement | undefined => {
+    const required = gates.get(key);
+    gates.delete(key);
+    return required;
+  };
+  put(shop, gateOf('#shf-gate-shop'));
+  if (shop.diceTable) put(shop.diceTable, gateOf('#shf-gate-dice'));
+  for (const line of shop.inventory) put(line, take(goodsKey('item', line.itemId)));
+  for (const line of shop.cosmetics ?? []) put(line, take(goodsKey('cosmetic', line.cosmeticId)));
+  return [...gates.keys()].map((key) => {
+    const id = key.slice(key.indexOf(':') + 1);
+    return `"${(key.startsWith('item:') ? items : cosmetics)[id]?.name ?? id}" needs standing, but this shop doesn't sell it.`;
+  });
 }
 
 function cosmeticRowHtml({ id, name, kind }: CosmeticDefinition, price: number | undefined): string {
@@ -234,6 +312,7 @@ export class ShopsTab implements Tab {
         <legend>Dice table</legend>
         ${diceFormHtml(s.diceTable)}
       </fieldset>
+      ${gatesHtml(s, content)}
       <fieldset class="admin-form-fieldset">
         <legend>Henchmen for hire <span id="shf-hench-count" class="admin-form-hint"></span></legend>
         <div class="admin-form-hint">Players hire these from this shop's room; the hire lasts until the party leaves the map.</div>
@@ -267,6 +346,7 @@ export class ShopsTab implements Tab {
     this.wireHenchmanFilter(root);
     this.wireComputedPrices(root, content.items);
     wireDice(root);
+    wireGates(root, content);
 
     root.querySelector('#shf-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, content, ctx, modal.close));
@@ -392,7 +472,8 @@ export class ShopsTab implements Tab {
     apply();
   }
 
-  private async saveForm(root: HTMLElement, { items, recipes = {}, cosmetics: allCosmetics = {} }: FormContent, ctx: AdminContext, close: () => void): Promise<void> {
+  private async saveForm(root: HTMLElement, content: FormContent, ctx: AdminContext, close: () => void): Promise<void> {
+    const { items, recipes = {}, cosmetics: allCosmetics = {} } = content;
     const existingId = (root.querySelector('#shf-id') as HTMLInputElement).value.trim();
     const name = (root.querySelector('#shf-name') as HTMLInputElement).value.trim();
     if (!name) { alert('Name is required.'); return; }
@@ -439,11 +520,12 @@ export class ShopsTab implements Tab {
       markupPercent, buybackPercent,
       diceTable: readDice(root),
     };
+    const unsold = applyGates(root, shopDef, content);
     const problems = shopPriceProblems(shopDef);
-    if (problems.length + unreadServices.length > 0) {
+    if (problems.length + unreadServices.length + unsold.length > 0) {
       const inLabels = (text: string): string => SHOP_PERCENTS.reduce((shown, key) => shown.replace(key, `"${SHOP_PERCENT_FIELDS[key].label}"`), text)
         .replace(/^sells (cosmetic )?'(.+)' at/, (_all, isCosmetic: string | undefined, id: string) => `"${(isCosmetic ? allCosmetics : items)[id]?.name ?? id}" is sold at`);
-      alert([...problems.map(problem => inLabels(diceInLabels(problem))), ...unreadServices].join('\n'));
+      alert([...problems.map(problem => inLabels(diceInLabels(problem))), ...unreadServices, ...unsold].join('\n'));
       return;
     }
     try {

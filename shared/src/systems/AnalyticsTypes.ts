@@ -12,6 +12,7 @@ export const ANALYTICS_VIEWS = {
   'items:gear': 'Hero: Gear',
   'items:skills': 'Hero: Skills',
   'items:stats': 'Hero: Stats',
+  'items:factions': 'Hero: Factions',
   'craft:all': 'Craft: All',
   'craft:craftable': 'Craft: Craftable',
   'craft:commissions': 'Craft: Commissions',

@@ -159,6 +159,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'factions',
+    title: 'Factions',
+    body: [
+      'Some worlds have factions, groups with an opinion of you. Quests and fights change your standing with them, and helping one can cost you with its rivals. Hero gets a Factions tab once one of them has heard of you.',
+      'The tab shows your rank, how far the next one is and what it opens: quests, things in shops or a title. A padlock in a shop means it wants a higher rank first. If your standing falls, what a rank opened shuts again, but a title is yours for good.',
+      'In a party everyone gets the full amount. Fights only move your standing within limits, and quests can take it past them.',
+    ],
+  },
+  {
     id: 'seasons',
     title: 'Seasons',
     body: [

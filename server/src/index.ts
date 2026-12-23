@@ -324,6 +324,11 @@ app.get('/api/emotes', requireAuth, (_req, res) => {
   res.json({ emotes: gameLoop.contentStore.getAllEmotes() });
 });
 
+// Faction definitions (full catalog: names aren't secret, but players only see the ones they have dealt with)
+app.get('/api/factions', requireAuth, (_req, res) => {
+  res.json({ factions: gameLoop.contentStore.getAllFactions() });
+});
+
 // Dungeon definitions (full catalog — used by the room popup + entry confirm UI)
 app.get('/api/dungeons', requireAuth, (_req, res) => {
   res.json({ dungeons: gameLoop.contentStore.getAllDungeons() });

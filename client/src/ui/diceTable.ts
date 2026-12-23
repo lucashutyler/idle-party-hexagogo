@@ -12,6 +12,8 @@ export interface DiceView {
 export interface DicePurse {
   gold: number;
   stakedToday: number;
+  /** Why the player can't use the table at all. */
+  locked?: string | null;
 }
 
 const gold = (amount: number): string => `${amount.toLocaleString()} gold`;
@@ -28,7 +30,8 @@ function dayLimitText(table: DiceTable, stake: number, stakedToday: number): str
 }
 
 /** Why this roll can't be made, or null. */
-export function diceBlockedText(table: DiceTable, { stake, bet }: DiceView, { gold: purse, stakedToday }: DicePurse): string | null {
+export function diceBlockedText(table: DiceTable, { stake, bet }: DiceView, { gold: purse, stakedToday, locked }: DicePurse): string | null {
+  if (locked) return locked;
   const overLimit = dayLimitText(table, stake, stakedToday);
   if (overLimit) return overLimit;
   if (stake > purse) return 'Not enough gold for this stake.';

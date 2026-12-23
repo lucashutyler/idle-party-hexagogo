@@ -67,6 +67,7 @@ import { findEmoteIssues } from './EmoteContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { findBossIssues } from './BossContent.js';
 import { findSeasonIssues } from './SeasonContent.js';
+import { findFactionIssues } from './FactionContent.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
@@ -389,6 +390,13 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Seasons ---
   for (const { id, message, fixable } of findSeasonIssues(snapshot)) {
     problems.about('seasons', id);
+    if (fixable) problems.brokenLink(message);
+    else problems.push(message);
+  }
+
+  // --- Factions, and the monsters, quests and shops that name them ---
+  for (const { type, id, message, fixable } of findFactionIssues(snapshot)) {
+    problems.about(type, id);
     if (fixable) problems.brokenLink(message);
     else problems.push(message);
   }

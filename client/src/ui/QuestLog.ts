@@ -300,7 +300,7 @@ export class QuestLog {
         ${def?.description ? `<div class="quest-card-desc">${escapeHtml(def.description)}</div>` : ''}
         ${def ? questStepHtml(def, entry.progress) : ''}
         ${objectives ? `<div class="quest-card-objectives">${objectives}</div>` : ''}
-        ${def ? rewardsLineHtml(def, resolutions, this.paused) : ''}
+        ${def ? rewardsLineHtml(def, resolutions, id => this.worldCache.getFaction(id), this.paused) : ''}
         ${this.renderTurnIn(entry.questId, ready, unlocked)}
         ${this.renderAbandon(entry.questId)}
       </div>

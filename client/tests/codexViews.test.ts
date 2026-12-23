@@ -29,6 +29,25 @@ function ctx(reply: ServerCodexMessage = codexReply(), state: ServerStateMessage
   return { index: buildCodexIndex(reply, state, world), state, world };
 }
 
+it('says what a monster does to standing, and what a shop asks for until the player has it', () => {
+  const owls = { id: 'owls', name: 'Owls & Co', tiers: [{ name: 'Low', at: 0 }, { name: 'High', at: 50 }] };
+  vi.spyOn(world, 'getFaction').mockImplementation(id => (id === 'owls' ? owls as never : id === 'rats' ? { ...owls, id: 'rats', name: 'Rats', opposes: [{ factionId: 'owls', percent: 50 }] } as never : undefined));
+  const reply = codexReply();
+  const [shop] = reply.shops;
+  Object.assign(reply.monsters[0], { reputation: [{ factionId: 'owls', amount: -2 }, { factionId: 'rats', amount: 3 }, { factionId: 'gone', amount: 9 }] });
+  Object.assign(shop.stock[0], { requiredReputation: { factionId: 'owls', tier: 1 } });
+  const page = (kind: 'monster' | 'shop', id: string, standing: number) => {
+    const state = codexState();
+    Object.assign(state.character!, { reputation: { owls: standing } });
+    return text(render(codexEntryHtml({ kind, id }, ctx(reply, state))!));
+  };
+  expect(page('monster', reply.monsters[0].id, 0)).toContain('-2 with Owls & Co');
+  expect(page('monster', reply.monsters[0].id, 0)).toContain('+3 with Rats (you lose 50% of it with Owls & Co)');
+  expect(page('monster', reply.monsters[0].id, 0)).not.toContain('9 with');
+  expect(page('shop', shop.id, 49)).toContain('Needs High with Owls & Co.');
+  expect(page('shop', shop.id, 50)).not.toContain('Needs High');
+});
+
 function render(html: string): HTMLElement {
   const el = document.createElement('div');
   el.innerHTML = html;

@@ -24,7 +24,8 @@
 }
 .charitems-content[data-hero-tab='gear'] > [data-pane='gear'],
 .charitems-content[data-hero-tab='skills'] > [data-pane='skills'],
-.charitems-content[data-hero-tab='stats'] > [data-pane='stats'] {
+.charitems-content[data-hero-tab='stats'] > [data-pane='stats'],
+.charitems-content[data-hero-tab='factions'] > [data-pane='factions'] {
   display: flex;
 }
 

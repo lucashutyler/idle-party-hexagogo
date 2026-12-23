@@ -29,6 +29,7 @@ import type { Toast } from './Toast';
 import { showToast } from './Toast';
 import { pausedLimit, pausedLimitText } from './QuestLogModel';
 import { objectiveText } from './QuestText';
+import { recapStandings } from './factions';
 
 export const RECAP_TIMELINE_MAX = 6;
 export const RECAP_LOSS_NUDGE_FRACTION = 0.25;
@@ -446,6 +447,7 @@ export class RecapModal {
           </div>
           ${timelineHtml}
           ${questsHtml}
+          ${standingHtml(recap)}
           ${lootHtml}
           ${warningsHtml}
         </div>
@@ -539,6 +541,15 @@ export class RecapModal {
       this.overlay = null;
     }
   }
+}
+
+function standingHtml({ standings }: AwayLedger): string {
+  const { lines, more } = recapStandings(standings);
+  if (lines.length === 0) return '';
+  return '<section class="recap-standing"><div class="recap-section-title">Standing</div><ul class="recap-ready-list">'
+    + lines.map(({ name, text }) => `<li>${escapeHtml(name)}: ${escapeHtml(text)}</li>`).join('')
+    + (more > 0 ? `<li class="recap-ready-more">+${fmt(more)} more</li>` : '')
+    + '</ul></section>';
 }
 
 function escapeHtml(s: string): string {

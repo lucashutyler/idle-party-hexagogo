@@ -11,7 +11,7 @@ const number = z.number();
 const content = (fields: z.ZodRawShape = {}) => z.looseObject({ id: id.nullish(), name: text.nullish(), ...fields });
 
 const monster = content({
-  hp: number.nullish(), damage: number.nullish(), xp: number.nullish(), goldMin: number.nullish(), goldMax: number.nullish(), drops: parts,
+  hp: number.nullish(), damage: number.nullish(), xp: number.nullish(), goldMin: number.nullish(), goldMax: number.nullish(), drops: parts, reputation: parts,
 });
 const item = content({ grantedSkillIds: z.array(id).nullish() });
 const room = z.looseObject({ mapId: id.nullish(), col: number.nullish(), row: number.nullish() });
@@ -60,7 +60,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /items/:id': item,
   'POST /items/bulk': z.array(item),
   'PUT /sets/:id': content({ itemIds: z.array(id).nullish(), breakpoints: parts, bonuses: part.nullish() }),
-  'PUT /shops/:id': content({ inventory: parts, henchmanIds: z.array(id).nullish() }),
+  'PUT /shops/:id': content({ inventory: parts, henchmanIds: z.array(id).nullish(), requiredReputation: part.nullish() }),
   'PUT /henchmen/:id': content({ className: text.nullish(), skillIds: z.array(id).nullish() }),
   'PUT /recipes/:id': content({ ingredients: parts, result: part.nullish(), enhance: part.nullish() }),
   'PUT /npcs/:id': content({ emoji: text.nullish(), greeting: longText.nullish(), questIds: z.array(id).nullish() }),
@@ -74,13 +74,16 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /lore/:id': content({ title: text.nullish(), text: longText.nullish(), series: text.nullish(), order: number.nullish(), icon: text.nullish(), triggers: parts }),
   'PUT /cosmetics/:id': content({ kind: text.nullish(), description: text.nullish(), emoji: text.nullish(), colors: z.array(text).nullish() }),
   'PUT /seasons/:id': content({ description: longText.nullish(), icon: text.nullish(), schedule: part.nullish(), ladders: parts }),
+  'PUT /factions/:id': content({
+    description: longText.nullish(), icon: text.nullish(), tiers: parts, min: number.nullish(), max: number.nullish(), killFloor: number.nullish(), killCap: number.nullish(), opposes: parts,
+  }),
   'POST /season-status/end': z.looseObject({ occurrence: text.nullish(), award: z.boolean().nullish() }),
   'PUT /emotes/:id': content({
     icon: text.nullish(), motion: text.nullish(), uses: z.array(text).nullish(), line: text.nullish(), order: number.nullish(),
     defaultFor: z.array(text).nullish(), classArt: z.array(text).nullish(),
   }),
   'PUT /themes/:id': content({ description: text.nullish(), credit: text.nullish(), colors: part.nullish(), corners: text.nullish(), buttons: text.nullish(), chatSide: text.nullish() }),
-  'PUT /quests/:id': content({ scope: text.nullish(), objectives: parts, rewards: parts }),
+  'PUT /quests/:id': content({ scope: text.nullish(), objectives: parts, rewards: parts, requiredReputation: part.nullish() }),
   'PUT /dungeons/:id': content({ floors: parts, roguelike: part.nullish() }),
   'PUT /zones/:id': content({ displayName: text.nullish(), levelRange: z.array(number).nullish(), encounterTable: parts }),
   'PUT /encounters/:id': content({ type: text.nullish(), placements: parts }),
@@ -105,7 +108,7 @@ export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
   'DELETE /api-tokens/:id', 'DELETE /oauth-grants/:id', 'DELETE /invite-list/:email',
   'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue', 'POST /gift-codes/:id/off', 'POST /market/:id/return',
   'DELETE /monsters/:id', 'DELETE /items/:id', 'DELETE /sets/:id', 'DELETE /shops/:id', 'DELETE /henchmen/:id', 'DELETE /recipes/:id',
-  'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /boss-schedules/:id', 'DELETE /map-scenery/:id', 'DELETE /cutscenes/:id', 'DELETE /lore/:id', 'DELETE /themes/:id', 'DELETE /cosmetics/:id', 'DELETE /seasons/:id', 'DELETE /emotes/:id', 'DELETE /theme-submissions/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
+  'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /boss-schedules/:id', 'DELETE /map-scenery/:id', 'DELETE /cutscenes/:id', 'DELETE /lore/:id', 'DELETE /themes/:id', 'DELETE /cosmetics/:id', 'DELETE /seasons/:id', 'DELETE /factions/:id', 'DELETE /emotes/:id', 'DELETE /theme-submissions/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
   'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id', 'DELETE /deploy-schedule/:id',
   'POST /tile-types/seed', 'POST /skills/seed', 'POST /versions/:id/publish', 'POST /versions/:id/deploy',
   'POST /versions/import',

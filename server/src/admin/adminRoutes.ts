@@ -14,11 +14,11 @@ import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
-  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, shopCosmeticProblems, shopPriceProblems,
+  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
   TileTypeDefinition, TileTypeLook, CutsceneDefinition, BossSchedule, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
-  SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, EmoteDefinition,
+  SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, FactionDefinition, EmoteDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -29,6 +29,7 @@ import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
+import { factionProblemsIn, lockedByStandingProblem, monsterFactionProblems, questFactionProblems } from '../game/FactionContent.js';
 import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
@@ -555,6 +556,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       themes: content.getAllThemes(),
       cosmetics: content.getAllCosmetics(),
       seasons: content.getAllSeasons(),
+      factions: content.getAllFactions(),
       emotes: content.getAllEmotes(),
       gameRules: content.getGameRules(),
       world: content.getWorld(),
@@ -614,6 +616,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, world: result.world });
     } else {
       const content = getContentStore();
+      const locked = lockedByStandingProblem({ rooms: [tileInput] }, Object.values(content.getAllQuests()));
+      if (locked) { res.status(400).json({ error: locked }); return; }
       const result = await content.addOrUpdateTile({ id: '', ...tileInput });
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       const relocated = rebuildGrid();
@@ -794,6 +798,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, monsters: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const unknown = monsterFactionProblems(monster, id => content.getFaction(id));
+      if (unknown.length > 0) { res.status(400).json({ error: unknown.join(' ') }); return; }
       await content.addOrUpdateMonster(monster);
       res.json({ success: true, monsters: content.getAllMonsters() });
     }
@@ -1102,7 +1108,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     } else {
       const content = getContentStore();
       const priceProblems = shopPriceProblems(shop);
-      const problems = priceProblems.length > 0 ? priceProblems : shopCosmeticProblems(shop, id => content.getCosmetic(id));
+      const problems = priceProblems.length > 0 ? priceProblems
+        : [...shopCosmeticProblems(shop, id => content.getCosmetic(id)), ...shopGateProblems(shop, id => content.getFaction(id))];
       if (problems.length > 0) { res.status(400).json({ error: `Shop '${shop.id}' ${problems.join(' ')}` }); return; }
       await content.addOrUpdateShop(shop);
       res.json({ success: true, shops: content.getAllShops() });
@@ -1664,6 +1671,45 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     res.json(getPlayerManager().seasons.status());
   });
 
+  // ── Faction endpoints ────────────────────────────────────
+
+  router.get('/factions', (_req, res) => {
+    res.json({ factions: getContentStore().getAllFactions() });
+  });
+
+  /** Add or update a faction. Supports ?versionId= for draft editing. */
+  router.put('/factions/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const faction: FactionDefinition = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertFaction(versionId, faction);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, factions: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const { factions = [], quests, shops } = content.toSnapshot();
+    const problems = factionProblemsIn(faction, id => content.getCosmetic(id), { factions, quests, shops });
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateFaction(faction);
+    res.json({ success: true, factions: content.getAllFactions() });
+  });
+
+  /** Delete a faction. Supports ?versionId= for draft editing. */
+  router.delete('/factions/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteFaction(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, factions: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteFaction(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, factions: content.getAllFactions() });
+  });
+
   // ── Emote endpoints ──────────────────────────────────────
 
   router.get('/emotes', (_req, res) => {
@@ -1724,6 +1770,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, quests: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const places = { rooms: content.getWorld().tiles, tileTypes: Object.values(content.getAllTileTypes()) };
+      const problems = questFactionProblems(quest, Object.values(content.getAllQuests()), id => content.getFaction(id), places);
+      if (problems.length > 0) { res.status(400).json({ error: problems.join(' ') }); return; }
       await content.addOrUpdateQuest(quest);
       res.json({ success: true, quests: content.getAllQuests() });
     }
@@ -1988,6 +2037,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, tileTypes: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const locked = lockedByStandingProblem({ tileTypes: [def] }, Object.values(content.getAllQuests()));
+      if (locked) { res.status(400).json({ error: locked }); return; }
       await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
       res.json({ success: true, tileTypes: content.getAllTileTypes() });
     }
@@ -2248,6 +2299,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const themesRecord = toRecord(draftEditor.getContentArray('themes', snapshot) as ThemeDefinition[]);
     const cosmeticsRecord = toRecord(draftEditor.getContentArray('cosmetics', snapshot) as CosmeticDefinition[]);
     const seasonsRecord = toRecord(draftEditor.getContentArray('seasons', snapshot) as SeasonDefinition[]);
+    const factionsRecord = toRecord(draftEditor.getContentArray('factions', snapshot) as FactionDefinition[]);
     const emotesRecord = toRecord(draftEditor.getContentArray('emotes', snapshot) as EmoteDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
@@ -2260,7 +2312,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, bossSchedules: bossSchedulesRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, seasons: seasonsRecord, emotes: emotesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, bossSchedules: bossSchedulesRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, seasons: seasonsRecord, factions: factionsRecord, emotes: emotesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */

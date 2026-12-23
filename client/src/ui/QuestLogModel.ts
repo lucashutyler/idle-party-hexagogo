@@ -22,6 +22,7 @@ import { currentStage, levelCapBinds, objectiveStage, questStageCount, questTitl
 /** What a quest the player's finished ones opened is called; unnamed until they have found someone who hands it out. */
 export function nextQuestText(next: QuestChainNext, roomName?: string): string {
   if (next.requiredLevel !== undefined) return `A new quest opens at level ${next.requiredLevel}.`;
+  if (next.refusal) return `A new quest opens with better standing. ${next.refusal}`;
   if (!next.name) return 'A new quest is waiting somewhere you haven\'t found yet.';
   const who = [next.npcName, roomName].filter(Boolean).join(', ');
   return `${questTitle({ name: next.name })}: talk to ${who}`;

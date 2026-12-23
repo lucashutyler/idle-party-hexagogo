@@ -7,9 +7,10 @@ import type {
   ServerErrorCode,
   ServerStateMessage,
 } from '@idle-party-rpg/shared';
-import { SOLO_QUEST_IN_PARTY_REASON } from '@idle-party-rpg/shared';
+import { SOLO_QUEST_IN_PARTY_REASON, canAcceptQuest } from '@idle-party-rpg/shared';
 import type { WorldCache } from '../network/WorldCache';
 import { renderTrackedImg } from './assets';
+import { lockProgressText, reputationOf, standingLock } from './factions';
 import { escapeHtml } from './ItemIcon';
 import { objectiveBarHtml } from './QuestLog';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
@@ -81,8 +82,9 @@ export class NpcTalkPopup {
   private pressStartedOnBackdrop = false;
   private level: number | undefined;
   private paused: LevelLimit | null = null;
+  private readonly factionOf = (id: string) => this.rooms?.getFaction(id);
 
-  constructor(gameClient: GameClient, private readonly rooms?: Pick<WorldCache, 'getTileByGuid'>) {
+  constructor(gameClient: GameClient, private readonly rooms?: Pick<WorldCache, 'getTileByGuid' | 'getFaction'>) {
     this.gameClient = gameClient;
     this.overlay = document.createElement('div');
     this.overlay.className = 'npc-talk-overlay';
@@ -332,6 +334,7 @@ export class NpcTalkPopup {
     const progress: string[] = [];
     const available: string[] = [];
     const availableMain: string[] = [];
+    const held: string[] = [];
     const actionable = new Set<string>();
     for (const questId of offered) {
       const def = defs[questId];
@@ -347,17 +350,34 @@ export class NpcTalkPopup {
         const isMain = main.has(questId);
         (isMain ? availableMain : available).push(this.availableCardHtml(def, resolutions, reason, isMain));
         actionable.add(questId);
+      } else {
+        const reason = this.standingReason(def, state);
+        if (reason) held.push(this.availableCardHtml(def, resolutions, reason, false));
       }
     }
 
-    const nothingShown = ready.length + progress.length + availableMain.length + available.length === 0;
+    const nothingShown = held.length + ready.length + progress.length + availableMain.length + available.length === 0;
     return {
       ready: sectionHtml('Ready to Turn In', ready),
       progress: sectionHtml('In Progress', progress),
-      available: sectionHtml('Available', [...availableMain, ...available]),
+      available: sectionHtml('Available', [...availableMain, ...available]) + sectionHtml('Needs higher standing', held),
       empty: offered.length > 0 && nothingShown ? 'Nothing for you right now.' : '',
       actionable,
     };
+  }
+
+  /** What a quest asks of the player's standing, when that alone keeps it from them. */
+  private standingReason(def: QuestDefinition, state: ServerStateMessage): string | null {
+    if (!def.requiredReputation || !this.rooms) return null;
+    const reputation = reputationOf(state, this.rooms);
+    const locked = standingLock(def.requiredReputation, reputation);
+    const otherwise = locked && canAcceptQuest({ ...def, requiredReputation: undefined }, {
+      playerLevel: state.character?.level ?? 0,
+      activeQuestIds: new Set((state.activeQuests ?? []).map(a => a.questId)),
+      completedQuestIds: new Set((state.completedQuests ?? []).map(c => c.questId)),
+      weeklyCompletions: state.weeklyCompletions ?? {},
+    });
+    return locked && otherwise === null ? `${locked} ${lockProgressText(def.requiredReputation, reputation)}` : null;
   }
 
   private headerHtml(npc: NpcDefinition): string {
@@ -396,7 +416,7 @@ export class NpcTalkPopup {
         <div class="quest-card-objectives">
           ${stepObjectives(def, []).map(({ obj }) => `<div class="quest-objective">• ${objectiveText(obj, 0, resolutions)}</div>`).join('')}
         </div>
-        ${rewardsLineHtml(def, resolutions)}
+        ${rewardsLineHtml(def, resolutions, this.factionOf)}
         <div class="quest-card-actions">${action}</div>
       </div>
     `;
@@ -414,7 +434,7 @@ export class NpcTalkPopup {
         <div class="quest-card-objectives">
           ${stepObjectives(def, progress.progress).map(({ obj, index }) => `<div class="quest-objective">• ${objectiveText(obj, progress.progress[index] ?? 0, resolutions)}${objectiveBarHtml(obj, progress.progress[index] ?? 0)}</div>`).join('')}
         </div>
-        ${rewardsLineHtml(def, resolutions, this.paused)}
+        ${rewardsLineHtml(def, resolutions, this.factionOf, this.paused)}
       </div>
     `;
   }
@@ -427,7 +447,7 @@ export class NpcTalkPopup {
           <span class="quest-pill quest-status-ready">Ready</span>
         </div>
         ${levelLimitHtml(def, this.level)}
-        ${rewardsLineHtml(def, resolutions, this.paused)}
+        ${rewardsLineHtml(def, resolutions, this.factionOf, this.paused)}
         <div class="quest-card-actions">${this.refusalHtml(def.id)}${this.requestButtonHtml('turnin', def.id)}</div>
       </div>
     `;

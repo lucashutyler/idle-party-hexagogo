@@ -1997,6 +1997,7 @@ export class PartyBattleManager {
 
     // Mastery and the recap count monsters actually killed; XP/gold/drops/quests still cover every monster.
     const killed = combat.monsters.filter(m => !m.passive && !(m.currentHp > 0));
+    const reputation = combat.monsters.filter(m => !(m.currentHp > 0)).flatMap(m => this.content.getMonster(m.id)?.reputation ?? []);
     const anyoneAway = humans.some(p => this.getSession(p.username)?.isAway());
     const closeCall = anyoneAway ? this.closeCall(entry, combat) : null;
     const topHumanLevel = highestLevel(humans);
@@ -2043,6 +2044,7 @@ export class PartyBattleManager {
         for (const itemId of kept.items) addItem(loot.items, itemId);
       }
       session.recordKills(killed.map(m => ({ id: m.id, name: m.name, tier: m.tier })));
+      if (reputation.length > 0) session.earnReputation(reputation, 'kill');
       if (closeCall) session.recordCloseCall(closeCall);
     }
 
