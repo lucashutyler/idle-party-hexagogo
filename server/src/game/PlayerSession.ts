@@ -204,9 +204,9 @@ import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage
 import { randomUUID } from 'crypto';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
 import { addItemWithParts } from './ItemDefinitions.js';
-import type { PlayerSaveData } from './GameStateStore.js';
+import type { PlayerSaveData, SavedBossNotice } from './GameStateStore.js';
 import type { ContentStore } from './ContentStore.js';
-import { restoreBossClaims, restoreBossNotices } from './BossContent.js';
+import { recentBossNotices, restoreBossClaims, restoreBossNotices } from './BossContent.js';
 import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
@@ -340,8 +340,8 @@ export class PlayerSession {
   private harvestReadyAt = new Map<string, number>();
   /** Timed boss id → the start of the last appearance that paid this player. Kept through a master reset. */
   private bossClaims = new Map<string, number>();
-  /** Boss notice id → when it was sent. */
-  private bossNotices = new Map<string, number>();
+  /** By boss notice id. */
+  private bossNotices = new Map<string, SavedBossNotice>();
   private foundWaypoints = new Set<string>();
   outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number, levelBefore: number) => void;
@@ -2264,13 +2264,26 @@ export class PlayerSession {
     this.bossClaims.set(scheduleId, startsAt);
   }
 
-  /** Records a boss notification to send now. False when it was sent before, or `limit` went out in the last 24 hours. */
-  takeBossNotice(noticeId: string, limit: number): boolean {
-    const now = Date.now();
-    this.bossNotices = restoreBossNotices(Object.fromEntries(this.bossNotices), now);
-    if (this.bossNotices.has(noticeId) || this.bossNotices.size >= limit) return false;
-    this.bossNotices.set(noticeId, now);
+  /**
+   * Records a boss notification to send now. False when it was sent before, or `limit` went out in the 24 hours before it.
+   * Those that quiet hours held back are counted by themselves.
+   */
+  takeBossNotice(noticeId: string, notice: SavedBossNotice, limit: number): boolean {
+    this.bossNotices = recentBossNotices(this.bossNotices, notice.at);
+    const alike = [...this.bossNotices.values()].filter(({ held }) => held === notice.held).length;
+    if (this.bossNotices.has(noticeId) || alike >= limit) return false;
+    this.bossNotices.set(noticeId, notice);
     return true;
+  }
+
+  /** Undoes `takeBossNotice` for one that was never sent. */
+  forgetBossNotice(noticeId: string): void {
+    this.bossNotices.delete(noticeId);
+  }
+
+  private bossNoticesToSave(): PlayerSaveData['bossNotices'] {
+    const recent = recentBossNotices(this.bossNotices, Date.now());
+    return recent.size > 0 ? Object.fromEntries(recent) : undefined;
   }
 
   // ── Kill mastery ──────────────────────────────────────
@@ -2970,7 +2983,7 @@ export class PlayerSession {
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
       bossClaims: this.bossClaims.size > 0 ? Object.fromEntries(this.bossClaims) : undefined,
-      bossNotices: this.bossNotices.size > 0 ? Object.fromEntries(this.bossNotices) : undefined,
+      bossNotices: this.bossNoticesToSave(),
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,

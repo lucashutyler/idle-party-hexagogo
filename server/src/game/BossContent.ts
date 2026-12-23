@@ -3,6 +3,7 @@ import {
 } from '@idle-party-rpg/shared';
 import type { BossSchedule, EncounterDefinition, MonsterDefinition, TileTypeDefinition, WorldData, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
+import type { SavedBossNotice } from './GameStateStore.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 const SHORT_WINDOW_MINUTES = 30;
@@ -119,10 +120,14 @@ export function restoreBossClaims(saved: unknown, bosses: Readonly<Record<string
 /** How long a player's save remembers a boss notification: longer than one can be ahead of its boss. */
 export const BOSS_NOTICE_MEMORY_MS = 24 * 60 * MINUTE_MS;
 
-export function restoreBossNotices(saved: unknown, now: number): Map<string, number> {
+export function restoreBossNotices(saved: unknown, now: number): Map<string, SavedBossNotice> {
   if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return new Map();
-  return new Map(Object.entries(saved as Record<string, unknown>).filter((notice): notice is [string, number] =>
-    typeof notice[1] === 'number' && Number.isFinite(notice[1]) && notice[1] > now - BOSS_NOTICE_MEMORY_MS));
+  return recentBossNotices(Object.entries(saved as Record<string, Partial<SavedBossNotice> | null>).flatMap(([id, notice]) =>
+    (typeof notice?.at === 'number' && Number.isFinite(notice.at) ? [[id, { at: notice.at, ...(notice.held === true ? { held: true as const } : {}) }] as const] : [])), now);
+}
+
+export function recentBossNotices(notices: Iterable<readonly [string, SavedBossNotice]>, now: number): Map<string, SavedBossNotice> {
+  return new Map([...notices].filter(([, { at }]) => at > now - BOSS_NOTICE_MEMORY_MS));
 }
 
 export const bossInRoom = (bosses: Iterable<BossSchedule>, tileId: string) => find(bosses, boss => boss.tileId === tileId);

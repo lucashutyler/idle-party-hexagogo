@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { DIGEST_PERIOD_MS, enabledChannels, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
+import { DIGEST_PERIOD_MS, OUTBOUND_CHANNELS, enabledChannels, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
 import { renameInListKey, renameMapKey, renamed } from '../UsernameKeyed.js';
 import type { DigestCadence, NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences } from '@idle-party-rpg/shared';
@@ -39,7 +39,7 @@ export interface NotifyVars {
   inInbox?: boolean;
   /** See `NotificationDeliveryContext.expiresAt`. */
   expiresAt?: number;
-  /** The body in a summary, which can go out after `body` stopped being true. */
+  /** The body where it is read later, after `body` stopped being true: in a summary, or in the inbox when quiet hours sent it only there. */
   summaryBody?: string;
 }
 
@@ -150,7 +150,7 @@ export class NotificationService {
       category: def.category,
       eventKey,
       title: vars.title,
-      body: vars.body,
+      body: (inboxOnly ? vars.summaryBody : undefined) ?? vars.body,
       payload: vars.payload,
       createdAt: Date.now(),
       readAt: null,
@@ -189,6 +189,12 @@ export class NotificationService {
   reaches(username: string, eventKey: string, channel: NotificationChannel): boolean {
     const def = getNotificationEventDefinition(eventKey);
     return def !== undefined && this.channelsFor(username, def).includes(channel);
+  }
+
+  /** Whether quiet hours now hold back a push or email that `username` gets at once for this event. */
+  isHeldForQuiet(username: string, eventKey: string): boolean {
+    return isQuietAt(this.getPreferences(username)?.quietHours, this.now())
+      && OUTBOUND_CHANNELS.some(channel => this.cadenceOf(username, channel) === 'instant' && this.reaches(username, eventKey, channel));
   }
 
   private driverFor(channel: NotificationChannel): NotificationChannelDriver | undefined {

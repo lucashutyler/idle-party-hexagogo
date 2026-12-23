@@ -34,6 +34,8 @@ describe('where a notification leads', () => {
     expect(bossRoomId({ noticeId: bossNoticeId(WARDEN) }, { bosses: [{ ...WARDEN, id: 'other', tileId: 'r2' }, WARDEN] })).toBe('r1');
     expect(bossRoomId({ noticeId: bossNoticeId({ ...WARDEN, startsAt: 1 }) }, { bosses: [WARDEN] })).toBeUndefined();
     expect(bossRoomId({ noticeId: 'x' }, {})).toBeUndefined();
+    const again = NOW + 30 * MINUTE;
+    expect(bossRoomId({ noticeId: bossNoticeId({ id: 'warden', startsAt: again }) }, { bosses: [{ ...WARDEN, nextAt: again }] })).toBe('r1');
   });
 });
 

@@ -99,7 +99,7 @@ export class BossSchedulesTab implements Tab {
         <label>What players read<textarea id="bsf-description" rows="2" maxlength="${MAX_BOSS_TEXT}">${escapeHtml(String(boss?.description ?? ''))}</textarea></label>
         ${scheduleFieldsHtml(boss?.schedule, 60)}
         <label>Announce this many minutes before<input type="number" id="bsf-announce" min="0" max="${MAX_BOSS_ANNOUNCE_MINUTES}" step="1" value="${boss?.announceMinutes ?? ''}" placeholder="${DEFAULT_BOSS_ANNOUNCE_MINUTES}"></label>
-        <div class="admin-form-hint">One line in server chat that names the room. 0 says nothing until the boss is up.</div>
+        <div class="admin-form-hint">One line in server chat that names the room. Players who turned on notifications for timed bosses and have found the room also get one then, at most 3 a day. 0 sends neither: players hear nothing until the boss is up.</div>
         <fieldset class="admin-form-fieldset">
           <legend>Reward, once per player each time it rises</legend>
           <div class="admin-form-grid">

@@ -96,7 +96,7 @@ describe('timed boss notifications', () => {
     const w = await world([boss('a', START)]);
     const save = vi.spyOn(w.pm, 'saveAll').mockImplementation(async () => {
       expect(w.inbox()).toEqual([]);
-      expect(w.alice.toSaveData().bossNotices).toEqual({ [bossNoticeId({ id: 'a', startsAt: START })]: START - 10 * MINUTE });
+      expect(w.alice.toSaveData().bossNotices).toEqual({ [bossNoticeId({ id: 'a', startsAt: START })]: { at: START - 10 * MINUTE } });
     });
     await w.announce(START);
     expect(save).toHaveBeenCalledTimes(1);
@@ -104,9 +104,20 @@ describe('timed boss notifications', () => {
 
     const saved = JSON.parse(JSON.stringify(w.alice.toSaveData()));
     const again = PlayerSession.fromSaveData(saved, wrapGrids(w.grid), w.content);
-    expect(again.takeBossNotice(bossNoticeId({ id: 'a', startsAt: START }), 3)).toBe(false);
-    expect(again.takeBossNotice(bossNoticeId({ id: 'a', startsAt: START + DAY }), 3)).toBe(true);
-    expect(PlayerSession.fromSaveData({ ...saved, bossNotices: ['x'] }, wrapGrids(w.grid), w.content).toSaveData().bossNotices).toBeUndefined();
+    expect(again.takeBossNotice(bossNoticeId({ id: 'a', startsAt: START }), { at: START }, 3)).toBe(false);
+    expect(again.takeBossNotice(bossNoticeId({ id: 'a', startsAt: START + DAY }), { at: START }, 3)).toBe(true);
+    for (const bossNotices of [['x'], { x: null }, { x: 5 }, { x: { at: 'soon' } }]) {
+      expect(PlayerSession.fromSaveData({ ...saved, bossNotices } as never, wrapGrids(w.grid), w.content).toSaveData().bossNotices).toBeUndefined();
+    }
+  });
+
+  it('leaves the save after a day', async () => {
+    const w = await world([boss('a', START)]);
+    await w.announce(START);
+    vi.setSystemTime(START - 10 * MINUTE + DAY - 1);
+    expect(w.alice.toSaveData().bossNotices).toBeDefined();
+    vi.setSystemTime(START - 10 * MINUTE + DAY);
+    expect(w.alice.toSaveData().bossNotices).toBeUndefined();
   });
 
   it('sends nothing when it can\'t be written down', async () => {
@@ -116,6 +127,31 @@ describe('timed boss notifications', () => {
     await w.announce(START);
     expect(w.inbox()).toEqual([]);
     expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses up no limit when it can\'t be written down', async () => {
+    const starts = [0, 1, 2, 3].map(i => START + i * HOUR);
+    const w = await world(starts.map((at, i) => boss(`b${i}`, at)));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const save = vi.spyOn(w.pm, 'saveAll').mockRejectedValue(new Error('disk full'));
+    for (const at of starts.slice(0, 3)) await w.announce(at);
+    expect(w.alice.toSaveData().bossNotices).toBeUndefined();
+    save.mockResolvedValue(undefined);
+    await w.announce(starts[3]);
+    expect(w.inbox()).toHaveLength(1);
+  });
+
+  it('tells of three daily bosses every day, however the ticks fall', async () => {
+    const daily = (id: string, time: string) => boss(id, 0, { schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time, durationMinutes: 30 } });
+    const w = await world([daily('a', '14:00'), daily('b', '16:00'), daily('c', '18:00')]);
+    for (let day = 0; day < 4; day++) {
+      for (const hour of [2, 4, 6]) {
+        const due = NOW + day * DAY + hour * HOUR - 10 * MINUTE;
+        await w.tickAt(due - 1000);
+        await w.tickAt(due + 900 - 200 * day);
+      }
+      expect(w.inbox()).toHaveLength(3 * (day + 1));
+    }
   });
 
   it('stops at the daily limit, which bosses in rooms not found don\'t use up', async () => {
@@ -154,6 +190,37 @@ describe('timed boss notifications', () => {
     await w.announce(START + HOUR);
     expect(deliver).toHaveBeenCalledTimes(1);
     expect(w.inbox()).toHaveLength(1);
+    expect(w.inbox()[0].body).toBe('Boss b, at Room 2-1 from 1 Jan, 14:00 UTC.');
+  });
+
+  it.each<['push only' | 'also in-app', NotificationPreferences['events'][string]]>([
+    ['push only', ['browser_push']], ['also in-app', ['in_app', 'browser_push']],
+  ])('keeps the daytime pushes when quiet hours held back those of the night (%s)', async (_, channels) => {
+    const everyFourHours = [0, 1, 2, 3, 4, 5].map(i => boss(`b${i}`, 0, {
+      schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: `${String(i * 4).padStart(2, '0')}:30`, durationMinutes: 30 },
+    }));
+    const w = await world(everyFourHours);
+    const [, push] = (w.pm.notify as unknown as { drivers: { canReach: () => boolean; deliver: (ctx: unknown) => void }[] }).drivers;
+    vi.spyOn(push, 'canReach').mockReturnValue(true);
+    const deliver = vi.spyOn(push, 'deliver').mockReturnValue(undefined);
+    w.choose(w.alice, {
+      events: { boss_rising: channels, world_announcement: [] },
+      quietHours: { enabled: true, startMinute: 22 * 60, endMinute: 9 * 60, timeZone: 'UTC' },
+    });
+    const midnight = NOW + 12 * HOUR;
+    for (let i = 0; i < 12; i++) await w.announce(midnight + i * 4 * HOUR + 30 * MINUTE);
+    expect(deliver).toHaveBeenCalledTimes(6);
+  });
+
+  it('stops at the daily limit in quiet hours too', async () => {
+    const starts = [0, 1, 2, 3].map(i => START + i * HOUR);
+    const w = await world(starts.map((at, i) => boss(`b${i}`, at)));
+    w.choose(w.alice, {
+      events: { boss_rising: ['browser_push'], world_announcement: [] },
+      quietHours: { enabled: true, startMinute: 0, endMinute: 1439, timeZone: 'UTC' },
+    });
+    for (const at of starts) await w.announce(at);
+    expect(w.inbox()).toHaveLength(WORLD_EVENTS_PER_DAY);
   });
 
   it('gives the time rather than the minutes left in a summary', async () => {

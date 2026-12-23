@@ -53,7 +53,7 @@ export class BroadcastService {
   private readonly previews: StaffPreviews<BroadcastDraft>;
   private readonly running = new Map<string, Promise<BroadcastView>>();
   private readonly now: () => number;
-  private worldEventsBeingRecorded = 0;
+  private readonly worldEventsBeingRecorded = new Set<BroadcastRecord>();
   private readonly runsHandled = new Set<string>();
   /** Players an announcement has yet to reach, a list for each on its way. */
   private readonly unreached = new Set<string[]>();
@@ -126,9 +126,9 @@ export class BroadcastService {
     }
 
     this.previews.drop(previewId);
-    if (isWorldEvent) this.worldEventsBeingRecorded++;
     this.unreached.add(recipients);
     const record: BroadcastRecord = { ...draft, id: previewId, by: actor.label, createdAt: this.now(), recipientCount: recipients.length };
+    if (isWorldEvent) this.worldEventsBeingRecorded.add(record);
     const done = this.log.add(record).then(() => {
       console.log(`[Broadcast] ${actor.label} sent announcement ${record.id} to ${recipients.length} player(s)`);
       this.deliver(record, recipients);
@@ -136,7 +136,7 @@ export class BroadcastService {
     }).finally(() => {
       this.unreached.delete(recipients);
       this.running.delete(previewId);
-      if (isWorldEvent) this.worldEventsBeingRecorded--;
+      this.worldEventsBeingRecorded.delete(record);
     });
     this.running.set(previewId, done);
     return done;
@@ -185,24 +185,28 @@ export class BroadcastService {
       id, by: 'World event', createdAt: this.now(), audience, audienceLabel: label, text,
       critical: false, topic: 'world_event', channels, recipientCount: recipients.length,
     };
-    this.worldEventsBeingRecorded++;
+    this.worldEventsBeingRecorded.add(record);
     this.unreached.add(recipients);
     try {
       await this.log.add(record);
     } finally {
-      this.worldEventsBeingRecorded--;
+      this.worldEventsBeingRecorded.delete(record);
       this.unreached.delete(recipients);
     }
     this.deliver(record, recipients);
   }
 
-  /** World event news in the last 24 hours. */
-  worldEventsToday(): number {
-    return this.worldEventsSince(this.now() - DAY_MS);
+  /** World event news to everyone in the last 24 hours. A daily event's news from yesterday doesn't count, though it can be a moment late. */
+  worldEventsToEveryoneToday(): number {
+    return this.worldEventsSince(this.now() - DAY_MS + START_NOTICE_GRACE_MS).filter(({ audience }) => audience.kind === 'everyone').length;
   }
 
-  private worldEventsSince(since: number): number {
-    return this.log.all().filter(entry => entry.topic === 'world_event' && entry.createdAt > since).length + this.worldEventsBeingRecorded;
+  private worldEventsToday(): number {
+    return this.worldEventsSince(this.now() - DAY_MS).length;
+  }
+
+  private worldEventsSince(since: number): BroadcastRecord[] {
+    return [...this.log.all().filter(entry => entry.topic === 'world_event' && entry.createdAt > since), ...this.worldEventsBeingRecorded];
   }
 
   private deliver({ id, text, critical, channels, topic = 'general' }: BroadcastRecord, previewed: readonly string[]): void {

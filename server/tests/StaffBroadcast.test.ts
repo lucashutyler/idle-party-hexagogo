@@ -206,6 +206,20 @@ describe('staff broadcasts', () => {
     });
   });
 
+  it('counts only news sent to everyone against timed boss notifications', async () => {
+    const toAnna = parseStaffAudience({ kind: 'players', usernames: ['Anna'] });
+    for (let i = 0; i < WORLD_EVENTS_PER_DAY - 1; i++) await send({ audience: toAnna, text: `Test ${i}`, topic: 'world_event' });
+    await send({ text: 'Down at ten' });
+    expect(broadcasts.worldEventsToEveryoneToday()).toBe(0);
+    const sending = send({ text: 'For all', topic: 'world_event' });
+    expect(broadcasts.worldEventsToEveryoneToday()).toBe(1);
+    await sending;
+    expect(broadcasts.worldEventsToEveryoneToday()).toBe(1);
+    await expect(send({ text: 'More', topic: 'world_event' })).rejects.toMatchObject({ status: 429 });
+    now += 24 * 60 * 60_000 - 1000;
+    expect(broadcasts.worldEventsToEveryoneToday()).toBe(0);
+  });
+
   it('counts world event news that is still being recorded', async () => {
     const ids = Array.from({ length: WORLD_EVENTS_PER_DAY + 1 }, () => broadcasts.preview(BOSS, { audience: EVERYONE, text: 'x', topic: 'world_event' }).previewId);
     const results = await Promise.allSettled(ids.map(id => broadcasts.send(BOSS, id)));

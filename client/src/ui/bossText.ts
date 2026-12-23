@@ -32,7 +32,8 @@ export function currentBosses(state: Pick<ServerStateMessage, 'bosses'> | null, 
 
 /** The room a notification about a boss leads to. A push names only its notice, so its room is known until the boss is gone. */
 export function bossRoomId({ roomId, noticeId }: { roomId?: string; noticeId?: string }, state: Pick<ServerStateMessage, 'bosses'> | null): string | undefined {
-  return roomId ?? state?.bosses?.find(boss => bossNoticeId(boss) === noticeId)?.tileId;
+  const isAbout = (boss: ClientBoss): boolean => [boss.startsAt, boss.nextAt].some(startsAt => startsAt !== undefined && bossNoticeId({ id: boss.id, startsAt }) === noticeId);
+  return roomId ?? state?.bosses?.find(isAbout)?.tileId;
 }
 
 export function isBossUp({ startsAt }: Pick<ClientBoss, 'startsAt'>, now = Date.now()): boolean {

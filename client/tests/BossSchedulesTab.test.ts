@@ -50,6 +50,11 @@ describe('BossSchedulesTab', () => {
     expect(page.textContent).toContain('needs a tileId');
   });
 
+  it('says that the announcement also sends notifications', () => {
+    open(WARDEN);
+    expect(document.body.textContent).toContain('0 sends neither');
+  });
+
   it('gives back from the form what it opened with', () => {
     for (const boss of [WARDEN, BARE]) {
       open(boss);
