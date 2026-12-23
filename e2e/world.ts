@@ -67,8 +67,8 @@ export const COSMETICS = {
   secret: { id: 'e2e_secret', kind: 'badge', name: 'Nobody Knows This One', emoji: '🗝️' },
 } as const;
 
-/** Known only to the lamplighter, far from everyone else. Fights there move a standing by one a win. */
-const FACTION_ROOM = { col: 22, row: 3 };
+/** Known only to the lamplighter, far from everyone else and on the seed map. Fights there move a standing by one a win. */
+const FACTION_ROOM = { col: 27, row: 9 };
 export const FACTION_ROOM_NAME = 'Lamp Steps';
 export const LAMP_SHOP = 'The Wick and Tallow';
 export const FACTIONS = {
