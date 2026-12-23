@@ -193,6 +193,11 @@ async function busyWorld(): Promise<World> {
   refusal(pm.handleGuildAlliance(OLD, { type: 'offer_guild_alliance', target: 'Owls' }));
   w.session('Dee').blockUser(OLD, 'all');
   w.session('Bo').setChatFocus({ channelType: 'dm', channelId: OLD });
+  pm.homes['visits'].set('Bo', { owner: OLD, inside: OLD }).set(OLD, { owner: 'Gil', inside: '' });
+  pm.homes['watching'].add(OLD);
+  pm.hallFloors['viewers'].set(OLD, { guildId: 'g', sent: '' });
+  pm.hallFloors['editLimits'].take(OLD);
+  for (const limits of ['editLimits', 'visitLimits', 'inviteLimits'] as const) pm.homes[limits].take(OLD);
   w.session(OLD).postInnNotice(['level']);
   w.session('Bo').setPartyAutoAccept({ invites: { users: [OLD] }, requests: { users: [OLD] } });
   pm.notify.notify(OLD, 'friend_request_received', { fromUsername: 'Fay' });

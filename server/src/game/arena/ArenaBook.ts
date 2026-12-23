@@ -42,6 +42,8 @@ export interface ArenaWorld {
   fighter(username: string): ArenaFighterInfo | undefined;
   lastSeenAt(username: string): number;
   tellTeam(news: ArenaTeamNews): void;
+  /** The team no longer waits for anyone's yes. */
+  proposalOver(teamId: string, members: readonly string[]): void;
 }
 
 /** What a team is held to: an arena as content has it, or as a tournament copied it. */
@@ -117,9 +119,10 @@ export class ArenaBook implements UsernameKeyed {
 
   /** Teams and ratings go; prizes that are still owed stay. */
   clear(): void {
-    const { tournaments, resets } = this.state;
+    const { teams, tournaments, resets } = this.state;
     this.state = { ...emptyState(), resets, tournaments: tournaments.filter(({ owed }) => owed) };
     this.changed();
+    for (const team of teams) if (team.status === 'proposed') this.tellProposalOver(team);
   }
 
   team(id: string): ArenaTeam | undefined {
@@ -262,12 +265,18 @@ export class ArenaBook implements UsernameKeyed {
   }
 
   private setStatus(team: ArenaTeam, status: ArenaTeam['status']): void {
+    const isAnswered = team.status === 'proposed' && status !== 'proposed';
     team.status = status;
     team.since = this.now();
     if (status === 'withdrawn') {
       for (const run of this.state.tournaments) if (run.state === 'open') run.entrants = run.entrants.filter(id => id !== team.id);
     }
     this.changed();
+    if (isAnswered) this.tellProposalOver(team);
+  }
+
+  private tellProposalOver({ id, members }: ArenaTeam): void {
+    this.world.proposalOver(id, members.map(({ username }) => username));
   }
 
   private isReferenced(team: ArenaTeam): boolean {

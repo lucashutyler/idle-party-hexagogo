@@ -285,6 +285,25 @@ describe('auto-retreat in the overworld', () => {
     expect(w.entry().retreatHold).toEqual({ tileId: start.id });
   });
 
+  it('never retreats into a guild hall, however safe', async () => {
+    const w = await forecastWorld();
+    w.pm.partyBattles.setForecaster(w.svc);
+    w.stub.fallback.verdict = DEADLY;
+    const start = w.tileAt(START.col, START.row);
+    const next = w.grid.getAllNeighbors(start.coord).find(t => t.id !== start.id)!;
+    w.stub.verdicts.set(start.id, SAFE);
+    const party = w.entry().serverParty;
+    party.setDestination(next);
+    party.moveToNextTile();
+    const hall = { id: 'hall', name: 'Hall', icon: '', color: '#888888', traversable: true, guildHall: true } as const;
+    w.grid.addTile(new HexTile(start.coord, 'hall', 'z', start.id, undefined, hall));
+
+    w.entry().battleTimer.restartBattle();
+    vi.advanceTimersByTime(3 * RETREAT_CYCLE_MS);
+    expect(w.journal().filter(l => l.startsWith('Auto-retreat moved'))).toEqual([]);
+    expect(party.tile.id).toBe(next.id);
+  });
+
   it('says lost-cause fights kept coming up when repeated skips move the party', async () => {
     const w = await forecastWorld();
     w.pm.partyBattles.setForecaster(w.svc);

@@ -16,7 +16,7 @@ import {
   sortShops,
   travelBlock,
 } from '../src/ui/codex/codexModel';
-import { codexReply, codexState, loadCodexWorld } from './codexFixture';
+import { CODEX_WORLD, codexReply, codexState, loadCodexWorld } from './codexFixture';
 
 let world: WorldCache;
 
@@ -39,6 +39,19 @@ describe('buildCodexIndex', () => {
     expect(index.roomsOfMonster.get('goblin')).toEqual(['g_dock', 'g_field', 'g_wood']);
     expect(index.roomsOfMonster.get('wolf')).toEqual(['g_wood', 'g_far']);
     expect(index.roomsOfMonster.has('wall')).toBe(false);
+  });
+
+  it('never sends a hunter to a guild hall, but keeps its room and fights', async () => {
+    const hall = { id: 'hall', name: 'Hall', icon: '', color: '#888888', traversable: true, guildHall: true };
+    world = await loadCodexWorld({
+      ...CODEX_WORLD,
+      tiles: CODEX_WORLD.tiles.map(tile => (tile.id === 'g_field' ? { ...tile, type: 'hall' } : tile)),
+      tileTypes: { ...CODEX_WORLD.tileTypes, hall },
+    });
+    const index = buildCodexIndex(codexReply(), codexState(), world);
+    expect(index.roomsOfMonster.get('goblin')).toEqual(['g_dock', 'g_wood']);
+    expect(index.rooms.has('g_field')).toBe(true);
+    expect(index.fightsOfRoom('g_field')).toEqual({ fights: [['goblin']], others: [] });
   });
 
   it('gives each room its known fights and the other met monsters that live there', () => {

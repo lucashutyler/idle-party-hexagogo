@@ -26,10 +26,14 @@ export const DEFAULT_GUILD_BANK_LIMITS: Readonly<Record<AssignableGuildRank, Rea
 export const GUILD_BANK_LOG_CAP = 300;
 export const GUILD_BANK_LOG_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 
+/** The last two are furniture for the guild hall, and gold for its floor. */
+export const GUILD_BANK_LOG_KINDS = ['deposit', 'withdraw', 'to_hall', 'from_hall'] as const;
+export type GuildBankLogKind = typeof GUILD_BANK_LOG_KINDS[number];
+
 /** One member's moves of one thing on one day; repeats are added up. Without an `itemId` it is gold. */
 export interface GuildBankLogEntry {
   at: number;
-  kind: 'deposit' | 'withdraw';
+  kind: GuildBankLogKind;
   actor: string;
   itemId?: string;
   itemName?: string;

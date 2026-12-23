@@ -68,7 +68,7 @@ export interface FinderWorld {
   entryProblem(partyId: string, dungeonId: string): string | null;
   enter(partyId: string, dungeonId: string): string | null;
   tell(username: string, line: string): void;
-  notify(username: string, eventKey: 'dungeon_group_found' | 'dungeon_group_ready', body: string, groupId: string): void;
+  notify(username: string, eventKey: 'dungeon_group_found' | 'dungeon_group_ready', body: string, groupId: string, expiresAt: number): void;
   clearNotices(username: string, groupId: string): void;
   changed(username: string): void;
 }
@@ -297,6 +297,11 @@ export class DungeonFinder {
     return group ? this.missingFrom(group).filter(name => name !== username).length : 0;
   }
 
+  /** Has a group to answer or to meet. Waiting in line is no commitment. */
+  isCommitted(username: string): boolean {
+    return !!this.entryOf(username)?.offerId || this.groups.some(group => group.gatherUntil !== undefined && group.origins.has(username));
+  }
+
   stateOf(username: string, waiting?: ReadonlyMap<string, Entry>): DungeonFinderState | undefined {
     const group = this.groupShownTo(username);
     if (group) return this.groupState(group);
@@ -500,7 +505,7 @@ export class DungeonFinder {
     this.offers.set(offer.id, offer);
     for (const entry of entries) entry.offerId = offer.id;
     for (const name of this.playersIn(offer)) {
-      this.world.notify(name, 'dungeon_group_found', `There is a group for ${dungeon.name}. Say yes within ${OFFER_MS / 1000} seconds.`, offer.id);
+      this.world.notify(name, 'dungeon_group_found', `There is a group for ${dungeon.name}. Say yes within ${OFFER_MS / 1000} seconds.`, offer.id, offer.expiresAt);
     }
   }
 
@@ -640,7 +645,7 @@ export class DungeonFinder {
     group.missed = [];
     const name = this.world.dungeon(group.dungeonId)?.name ?? 'the dungeon';
     for (const member of this.world.membersOf(group.partyId)) {
-      this.world.notify(member, 'dungeon_group_ready', `Press Ready within ${READY_MS / 1000} seconds to go into ${name}.`, group.id);
+      this.world.notify(member, 'dungeon_group_ready', `Press Ready within ${READY_MS / 1000} seconds to go into ${name}.`, group.id, group.check.until);
     }
     return null;
   }

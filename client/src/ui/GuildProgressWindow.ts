@@ -1,7 +1,8 @@
 import type { GuildPerkView, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
-import { GUILD_PERK_EFFECTS } from '@idle-party-rpg/shared';
+import { guildPerkEffectText } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
+import { renderAssetImg } from './assets';
 import { confirmDialog } from './ConfirmDialog';
 import { ownGuildRank } from './guildPanel';
 import { escapeHtml } from './ItemIcon';
@@ -56,7 +57,8 @@ function perkHtml(perk: GuildPerkView, buyer: PerkBuyer): string {
     <li class="guild-achievement guild-perk${perk.owned ? ' earned' : ''}">
       <div class="guild-achievement-name">${perk.icon ? `<span aria-hidden="true">${escapeHtml(perk.icon)}</span> ` : ''}${escapeHtml(perk.name)}</div>
       <div class="social-user-sub">${escapeHtml(perk.description)}</div>
-      <div class="guild-perk-effect">${GUILD_PERK_EFFECTS[perk.effect.kind].label}: +${perk.effect.amount.toLocaleString()}</div>
+      <div class="guild-perk-effect">${guildPerkEffectText(perk.effect)}</div>
+      ${perk.effect.kind === 'hall_style' ? renderAssetImg('guild-hall', perk.id, { className: 'guild-perk-art', label: perk.name, alt: '', width: 320, height: 120 }) : ''}
       <div class="guild-perk-state">${perkStateHtml(perk, buyer)}</div>
     </li>`;
 }
@@ -128,7 +130,7 @@ export function openGuildProgress(gameClient: GameClient): void {
     if (message.guildId !== guildId) return;
     progress = message;
     const bought = message.perks.find(perk => perk.id === buying && perk.owned);
-    if (bought) news.textContent = `Your guild now has ${bought.name}.`;
+    if (bought) news.textContent = `Your guild now has ${bought.name}.${bought.effect.kind === 'hall_style' ? ' Put it to use under Manage guild, Guild hall look.' : ''}`;
     settle();
     paint();
   });

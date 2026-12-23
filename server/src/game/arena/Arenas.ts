@@ -22,6 +22,9 @@ export const NO_ARENA = 'There is no arena like that.';
 export const NO_ARENA_TEAM = 'You aren\'t in that team.';
 export const NO_ARENA_MATCH = 'That match can\'t be read any more.';
 
+/** Never says who. */
+const BLOCKED_PARTY = 'This party can\'t sign up together.';
+
 export interface ArenaParty {
   /** The sender may lead it. */
   canLead: boolean;
@@ -97,11 +100,10 @@ export class Arenas implements UsernameKeyed {
   propose(username: string, arenaId: string, party: ArenaParty | null): ArenaTeam | string {
     const arena = this.openArena(arenaId);
     if (typeof arena === 'string') return arena;
-    const { world } = this.book;
     if (!party?.canLead) return 'Only your party\'s owner or a leader can sign it up.';
     const members = party.members.map(({ username: name, gridPosition }): ArenaMember => ({ username: name, gridPosition }));
     if (members.length !== arena.teamSize) return `This arena is for parties of exactly ${arena.teamSize} players. Hired helpers don't count.`;
-    if (members.some(a => members.some(b => a !== b && world.isBlocked(a.username, b.username)))) return 'This party can\'t sign up together.';
+    if (this.hasBlock(members)) return BLOCKED_PARTY;
     const taken = members.find(member => this.book.activeTeamOf(arenaId, member.username));
     if (taken) return taken.username === username ? 'You are already in a team here. Withdraw it first.' : `${taken.username} is already in a team here.`;
     const [reason] = this.book.sitOutReasons({ members }, arena);
@@ -124,6 +126,7 @@ export class Arenas implements UsernameKeyed {
     }
     const arena = this.openArena(team.arenaId);
     if (typeof arena === 'string') return arena;
+    if (this.hasBlock(team.members)) return BLOCKED_PARTY;
     const taken = team.members.find(member => this.book.activeTeamOf(arena.id, member.username));
     return taken ? `${taken.username} is already in a team here.` : this.agree(username, team);
   }
@@ -218,6 +221,10 @@ export class Arenas implements UsernameKeyed {
     }
     this.book.state.resets[arenaId] = run;
     this.book.changed();
+  }
+
+  private hasBlock(members: readonly ArenaMember[]): boolean {
+    return members.some(a => members.some(b => a !== b && this.book.world.isBlocked(a.username, b.username)));
   }
 
   private agree(username: string, team: ArenaTeam): ArenaTeam | string {

@@ -54,6 +54,7 @@ function makeSnapshot(): ContentSnapshot {
       id: 'owls', name: 'Owls', description: 'Hoot.', min: -10, max: 10, killFloor: -5, killCap: 5,
       tiers: [{ name: 'Low', at: -10 }, { name: 'High', at: 5, cosmeticId: 'early' }],
     }],
+    homePlans: [{ id: 'loft', name: 'Loft', description: 'High up.', kind: 'player', cols: 4, rows: 3, price: 0 }],
     emotes: [{ id: 'wave', name: 'Wave', icon: '👋', motion: 'wave', uses: ['emote'], line: 'waves.' }],
     gameRules: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
     cutscenes: [{
@@ -66,7 +67,7 @@ function makeSnapshot(): ContentSnapshot {
       tiles: [
         tile('a', 0, { shopId: 'stall', npcId: 'bob', dungeonId: 'den', transitions: [{ mapId: DEFAULT_MAP_ID, tileId: 'c' }] }),
         tile('b', 1),
-        tile('c', 5),
+        tile('c', 5, { homePlanIds: ['loft'] }),
       ],
       ...fakeWorldMeta(),
     },
@@ -153,7 +154,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'arenas', 'factions', 'emotes', 'gameRules'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'arenas', 'factions', 'homePlans', 'emotes', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -180,7 +181,7 @@ describe('content problems and broken links', () => {
     snapshot.monsters[0].reputation = [{ factionId: 'gone', amount: 1 }];
     snapshot.quests![0].rewards.push({ kind: 'reputation', factionId: 'gone', amount: 1 });
     snapshot.zones[0].encounterTable.push({ encounterId: 'gone', weight: 1 });
-    Object.assign(snapshot.world.tiles[1], { shopId: 'gone', npcId: 'gone', dungeonId: 'gone', transitions: [{ mapId: DEFAULT_MAP_ID, tileId: 'gone' }] });
+    Object.assign(snapshot.world.tiles[1], { homePlanIds: ['gone'], shopId: 'gone', npcId: 'gone', dungeonId: 'gone', transitions: [{ mapId: DEFAULT_MAP_ID, tileId: 'gone' }] });
   }
 
   it('starts from a clean snapshot', () => {
@@ -294,6 +295,7 @@ describe('content advice', () => {
       'henchman-unhired': ['sam'],
       'recipe-untaught': ['secret'],
       'room-cut-off': ['c'],
+      'home-cut-off': ['c'],
       'cutscene-unreachable': ['arrival'],
       'lore-unreachable': ['tale'],
       'cosmetic-unsold': ['moss_dye'],

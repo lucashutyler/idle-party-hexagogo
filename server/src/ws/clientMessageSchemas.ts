@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { INN_AIMS, MAX_FINDER_DUNGEONS, MAX_INN_AIMS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
+import { HOME_COLS, HOME_ROWS, HOME_VISITORS, MAX_HOME_PRICE, INN_AIMS, MAX_FINDER_DUNGEONS, MAX_INN_AIMS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
 import { MAX_ACTION_ORDER_LENGTH, MAX_SELL_LINES, MAX_WAR_FIGHTERS } from '@idle-party-rpg/shared';
 import type { ClientMessage } from '@idle-party-rpg/shared';
 
@@ -32,6 +32,14 @@ function isPublicHttpsUrl(value: string): boolean {
 
 const message = z.looseObject;
 const empty = message({});
+const homeCol = z.int().min(0).max(HOME_COLS.max - 1);
+const homeRow = z.int().min(0).max(HOME_ROWS.max - 1);
+const floorEdit = <T extends z.ZodRawShape>(more: T) => z.union([
+  message({ ...more, op: z.literal('place'), itemId: id, col: homeCol, row: homeRow }),
+  message({ ...more, op: z.literal('move'), col: homeCol, row: homeRow, toCol: homeCol, toRow: homeRow }),
+  message({ ...more, op: z.literal('take'), col: homeCol, row: homeRow }),
+  message({ ...more, op: z.literal('unstore'), itemId: id }),
+]);
 const withId = message({ id });
 const worn = id.nullable().optional();
 const withItem = message({ itemId: id });
@@ -183,6 +191,7 @@ const SCHEMAS = {
   request_guild_achievements: empty,
   request_guild_progress: withGuild,
   buy_guild_perk: message({ guildId: id, perkId: id, cost: whole }),
+  set_guild_hall_style: message({ guildId: id, perkId: id.nullable() }),
   offer_guild_alliance: message({ target: shortText }),
   answer_guild_alliance: message({ guildId: id, accept: z.boolean() }),
   withdraw_guild_alliance: withGuild,
@@ -214,6 +223,17 @@ const SCHEMAS = {
   request_inn_board: empty,
   post_inn_notice: message({ aims: z.array(z.enum(INN_AIMS)).min(1).max(MAX_INN_AIMS).refine(aims => new Set(aims).size === aims.length, 'repeated aim') }),
   remove_inn_notice: empty,
+  request_homes: empty,
+  leave_home: empty,
+  claim_home: message({ planId: id, seenPrice: z.int().min(0).max(MAX_HOME_PRICE) }),
+  edit_home: floorEdit({}),
+  request_guild_hall_floor: withGuild,
+  lay_guild_hall_floor: message({ guildId: id, planId: id, seenPrice: z.int().min(0).max(MAX_HOME_PRICE) }),
+  edit_guild_hall: floorEdit({ guildId: id }),
+  leave_guild_hall_floor: empty,
+  set_home_visitors: message({ visitors: z.enum(HOME_VISITORS) }),
+  visit_home: message({ owner: playerName }),
+  invite_to_home: withPlayer,
   answer_dungeon_offer: message({ groupId: id, accept: z.boolean() }),
   ready_dungeon_group: message({ groupId: id, ready: z.boolean() }),
   withdraw_party_join_request: empty,

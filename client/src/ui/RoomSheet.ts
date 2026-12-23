@@ -23,6 +23,8 @@ import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { WANTS_PARTY_TEXT, playerBadgesHtml, taggedNameHtml } from './guildTag';
 import { lookBadgeHtml, lookTitleHtml } from './look';
+import { HALL_ICON, hallArtUrls } from './guildHall';
+import type { HallNote } from './guildHall';
 import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
 
@@ -44,6 +46,8 @@ export interface RoomSheetModel {
   inDungeon: boolean;
   /** No pack this room can roll pays anyone XP. */
   paysNoXp: boolean;
+  /** Set for a guild hall, where fights pay nothing at all. */
+  hall?: HallNote;
   /** The monsters' levels ("Lv 16–17"); null when the world sends none for the room. */
   levels: LevelNote | null;
   /** Main-story quest the map marks the room in gold for; shown while the room is unexplored. */
@@ -432,7 +436,7 @@ export class RoomSheet {
     const first = known ? `<span class="room-sheet-sub-action">${escapeHtml(actionLabel(known))}</span>` : '';
     const note = this.lock ? null : routeNote(model);
     const route = note ? `<span class="room-sheet-sub-route">${escapeHtml(note)}</span>` : '';
-    const noXp = paysNoXp ? '<span class="room-sheet-sub-noxp">Fights here pay no XP</span>' : '';
+    const noXp = model.hall ? `<span class="room-sheet-sub-noxp">${HALL_ICON} Training, pays nothing</span>` : paysNoXp ? '<span class="room-sheet-sub-noxp">Fights here pay no XP</span>' : '';
     const partyFog = model.partyFog
       ? `<span class="room-sheet-sub-party-fog" title="${escapeHtml(PARTY_FOG_NOTE)}">${PARTY_FOG_ICON} ${PARTY_FOG_DETAIL}</span>`
       : '';
@@ -452,13 +456,14 @@ export class RoomSheet {
         + `<span class="room-sheet-player-name">${taggedNameHtml(p.username, p.guildTag)}${lookBadgeHtml(p.look)}${lookTitleHtml(p.look)}</span>${playerBadgesHtml(p)}${p.wantsParty ? `<span class="wants-party-tag">${WANTS_PARTY_TEXT}</span>` : ''}</button>`).join('');
   }
 
-  private paintArt({ info, roomId, typeId }: RoomSheetModel, explored: boolean): void {
+  private paintArt({ info, roomId, typeId, hall }: RoomSheetModel, explored: boolean): void {
     if (!explored) {
       this.artEl.style.backgroundImage = '';
       return;
     }
     const url = (href: string) => `url("${href}")`;
     const layers = [
+      ...hallArtUrls(hall?.styleId).map(url),
       ...roomBackdropUrls(roomId, info.zoneId, info.col, info.row).map(url),
       roomId ? url(artworkUrl('tile', roomId)) : '',
       typeId ? url(artworkUrl('tile-type', typeId)) : '',

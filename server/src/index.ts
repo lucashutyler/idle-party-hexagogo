@@ -73,7 +73,9 @@ import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js
 import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
-import type { ClientDungeonFinderMessage } from '@idle-party-rpg/shared';
+import type { ClientDungeonFinderMessage, ClientGuildHallFloorMessage, ClientHomeMessage } from '@idle-party-rpg/shared';
+import type { GuildHallFloors } from './game/social/GuildHallFloors.js';
+import type { Homes } from './game/social/Homes.js';
 import type { PlayerManager } from './game/PlayerManager.js';
 import type { ClassName, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
 import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice, parseNotificationPreferences } from '@idle-party-rpg/shared';
@@ -104,6 +106,7 @@ function toMoveBlockedMessage(failure: RoomEntryFailure, lock: RoomLockInfo | nu
     ...(failure.itemId !== undefined ? { itemId: failure.itemId, itemName: failure.itemName } : {}),
     ...(failure.questId !== undefined ? { questId: failure.questId, questName: failure.questName } : {}),
     ...(failure.minLevel !== undefined ? { minLevel: failure.minLevel } : {}),
+    ...(failure.minGuildLevel !== undefined ? { minGuildLevel: failure.minGuildLevel } : {}),
     ...(failure.roomId !== undefined ? { roomId: failure.roomId } : {}),
     ...(failure.onRoute ? { onRoute: true as const } : {}),
     ...(failure.door ? { door: true as const, doorTileId: failure.doorTileId } : {}),
@@ -125,6 +128,24 @@ function handleDungeonFinderMessage(playerManager: PlayerManager, username: stri
     case 'leave_dungeon_finder': return playerManager.leaveDungeonFinder(username);
     case 'answer_dungeon_offer': return playerManager.answerDungeonOffer(username, msg.groupId, msg.accept);
     case 'ready_dungeon_group': return playerManager.readyDungeonGroup(username, msg.groupId, msg.ready);
+  }
+}
+
+function handleHomeMessage(homes: Homes, username: string, msg: Exclude<ClientHomeMessage, { type: 'request_homes' | 'leave_home' }>): string | null {
+  switch (msg.type) {
+    case 'claim_home': return homes.claim(username, msg.planId, msg.seenPrice);
+    case 'edit_home': return homes.edit(username, msg);
+    case 'set_home_visitors': return homes.setVisitors(username, msg.visitors);
+    case 'visit_home': return homes.visit(username, msg.owner);
+    case 'invite_to_home': return homes.invite(username, msg.username);
+  }
+}
+
+function handleHallFloorMessage(floors: GuildHallFloors, username: string, msg: Exclude<ClientGuildHallFloorMessage, { type: 'leave_guild_hall_floor' }>): string | null {
+  switch (msg.type) {
+    case 'request_guild_hall_floor': return floors.open(username, msg.guildId);
+    case 'lay_guild_hall_floor': return floors.lay(username, msg.guildId, msg.planId, msg.seenPrice);
+    case 'edit_guild_hall': return floors.edit(username, msg.guildId, msg);
   }
 }
 
@@ -1266,6 +1287,7 @@ wss.on('connection', (ws, req) => {
           partyMembers,
           goTo: playerManager.goToView(username, msg.username),
           place: playerManager.playerPlace(username, msg.username),
+          home: playerManager.homes.profileOf(username, msg.username),
           look: targetSession.getLook(),
           wornNames: targetSession.getWornNames(),
           ...(targetSession.isMentor() ? { mentor: true } : {}),
@@ -1842,6 +1864,12 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'set_guild_hall_style') {
+        const refusal = playerManager.setGuildHallStyle(username, msg.guildId, msg.perkId);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
       if (msg.type === 'offer_guild_alliance' || msg.type === 'answer_guild_alliance' || msg.type === 'withdraw_guild_alliance' || msg.type === 'end_guild_alliance') {
         if (!playerManager.getSessionByUsername(username)) return;
         const refusal = playerManager.handleGuildAlliance(username, msg);
@@ -1966,6 +1994,33 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify(partyRefusal(error)));
           playerManager.sendStateToPlayer(username);
         }
+        return;
+      }
+
+      if (msg.type === 'leave_guild_hall_floor') {
+        playerManager.hallFloors.leave(username);
+        return;
+      }
+
+      if (msg.type === 'request_guild_hall_floor' || msg.type === 'lay_guild_hall_floor' || msg.type === 'edit_guild_hall') {
+        const error = handleHallFloorMessage(playerManager.hallFloors, username, msg);
+        if (error) ws.send(JSON.stringify({ type: 'error', message: error, code: 'hall_refused' } satisfies ServerErrorMessage));
+        return;
+      }
+
+      if (msg.type === 'request_homes') {
+        ws.send(JSON.stringify(playerManager.homes.open(username)));
+        return;
+      }
+
+      if (msg.type === 'leave_home') {
+        playerManager.homes.leave(username);
+        return;
+      }
+
+      if (msg.type === 'claim_home' || msg.type === 'edit_home' || msg.type === 'set_home_visitors' || msg.type === 'visit_home' || msg.type === 'invite_to_home') {
+        const error = handleHomeMessage(playerManager.homes, username, msg);
+        if (error) ws.send(JSON.stringify({ type: 'error', message: error, code: 'home_refused' } satisfies ServerErrorMessage));
         return;
       }
 

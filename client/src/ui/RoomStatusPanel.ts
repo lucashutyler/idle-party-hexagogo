@@ -1,7 +1,9 @@
 import type { DungeonRunInfo } from '@idle-party-rpg/shared';
 import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, actionShortLabel, questPipClass } from './RoomActions';
 import type { RoomAction } from './RoomActions';
+import { TRAINING_LABEL } from './guildHall';
 import { deferWhilePressed } from './render';
+import { keepFocus } from './sameControl';
 
 export interface RoomStatus {
   zoneName: string;
@@ -9,6 +11,8 @@ export interface RoomStatus {
   actions: RoomAction[];
   /** Players outside the viewer's party standing in the same room. */
   othersHere: number;
+  /** The party is in a guild hall, where fights pay nothing. */
+  training?: boolean;
   dungeonRun?: Pick<DungeonRunInfo, 'name' | 'floor' | 'totalFloors'>;
 }
 
@@ -34,13 +38,13 @@ interface Chip {
 export class RoomStatusPanel {
   private el: HTMLElement;
   private onAction: (action: RoomAction) => void;
-  private onShowPlayers: () => void;
+  private onShowRoom: () => void;
   private chips: Chip[] = [];
   private renderedKey: string | null = null;
 
-  constructor(parent: HTMLElement, onAction: (action: RoomAction) => void, onShowPlayers: () => void) {
+  constructor(parent: HTMLElement, onAction: (action: RoomAction) => void, onShowRoom: () => void) {
     this.onAction = onAction;
-    this.onShowPlayers = onShowPlayers;
+    this.onShowRoom = onShowRoom;
 
     this.el = document.createElement('div');
     this.el.className = 'room-status';
@@ -88,7 +92,7 @@ export class RoomStatusPanel {
     list.className = 'room-status-chips';
     this.chips.forEach((chip, i) => list.appendChild(this.renderChip(chip, i)));
 
-    this.el.replaceChildren(header, list);
+    keepFocus(this.el, () => this.el.replaceChildren(header, list));
   }
 
   private buildChips(status: RoomStatus): Chip[] {
@@ -105,6 +109,9 @@ export class RoomStatusPanel {
       waiting: action.blocked !== undefined,
       onClick: () => this.onAction(action),
     }));
+    if (status.training) {
+      chips.push({ icon: ROOM_ICONS.hall, label: TRAINING_LABEL, short: TRAINING_LABEL, detail: 'Fights here pay nothing', onClick: () => this.onShowRoom() });
+    }
     if (status.othersHere > 0) {
       const n = status.othersHere;
       chips.push({
@@ -112,7 +119,7 @@ export class RoomStatusPanel {
         label: `${n} ${n === 1 ? 'player' : 'players'} here`,
         short: 'Players',
         badge: String(n),
-        onClick: () => this.onShowPlayers(),
+        onClick: () => this.onShowRoom(),
       });
     }
     if (status.dungeonRun) {

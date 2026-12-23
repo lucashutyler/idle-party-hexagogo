@@ -33,6 +33,8 @@ export const ASSET_KINDS = [
   'lore',
   'cosmetic',
   'class-pose',
+  'guild-hall',
+  'home-bg',
   'class-icon',
   'slot-icon',
   'nav-icon',
@@ -60,6 +62,9 @@ export type AssetIdSource =
   | 'cosmetics'
   /** A class and a pose, for the classes that pose lists in `classArt`. */
   | 'classPoses'
+  /** Guild perks that are looks for the guild hall. */
+  | 'hallStyles'
+  | 'homePlans'
   | 'maps'
   /** Sheets that map scenery names. */
   | 'mapSheets'
@@ -310,6 +315,28 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
     idSource: 'classPoses',
     idFormat: 'Class name in lowercase, a hyphen and EmoteDefinition.id (Knight and flex → knight-flex.png)',
     shape: 'square',
+  },
+  'guild-hall': {
+    label: 'Guild hall look',
+    description:
+      'Backdrop of a guild hall for guilds that chose this look, in place of the room backdrop: behind the room view and the room sheet, under the furniture on the hall\'s floor, and small in the list the leader picks from. '
+      + 'Without a picture the hall keeps its room backdrop, so upload one for each look.',
+    dir: 'data/guild-hall-artwork',
+    mount: '/guild-hall-artwork',
+    idSource: 'hallStyles',
+    idFormat: "Id of a guild perk with effect {kind: 'hall_style'} (gameRules.guildLevels.perks)",
+    shape: 'any',
+  },
+  'home-bg': {
+    label: 'Home floor',
+    description:
+      'The floor of a home or of a guild hall, seen from above, under the furniture. It is stretched over the plan\'s squares, so give it the shape cols by rows (6 by 4 for a 6 x 4 plan). '
+      + 'Without a picture the floor is drawn plain.',
+    dir: 'data/home-artwork',
+    mount: '/home-artwork',
+    idSource: 'homePlans',
+    idFormat: 'HomePlanDefinition.id',
+    shape: 'any',
   },
   'class-icon': {
     label: 'Class icon',

@@ -5,7 +5,7 @@ import { escapeHtml } from './ItemIcon';
 import { bringToFront, release } from './ModalStack';
 import { deferWhilePressed, setHtml } from './render';
 import { removableMembers } from './moveBlockText';
-import { lockPreviewKey } from './RoomEntryCheck';
+import { guildLockText, lockPreviewKey } from './RoomEntryCheck';
 import type { LevelNote } from './roomLevels';
 
 export const LOCK_SPOILER_TEXT = 'Opens later in the main story';
@@ -89,6 +89,10 @@ function needText(req: RoomLockRequirement, solo: boolean, ctx: LockCardContext)
       if (!name) return LOCK_SPOILER_TEXT;
       return solo ? `You need to complete "${name}"` : `Needs "${name}" completed`;
     }
+    case 'guild': {
+      const guild = solo ? 'Your guild needs' : "The owner's guild needs";
+      return req.minGuildLevel !== undefined ? `${guild} level ${req.minGuildLevel}` : guildLockText(solo);
+    }
   }
 }
 
@@ -158,6 +162,7 @@ function gateQuestName(req: RoomLockRequirement, ctx: LockCardContext): string |
 function missingMembers(lock: RoomLockInfo, viewer: string): string[] {
   const names = new Set<string>();
   for (const req of lock.requirements) {
+    if (req.minGuildLevel !== undefined) continue;
     for (const member of req.members) if (!member.met && member.username !== viewer) names.add(member.username);
   }
   return [...names];

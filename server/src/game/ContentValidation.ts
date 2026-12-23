@@ -8,6 +8,11 @@ import {
   runeProblems,
   combatScrollProblems,
   worldEventProblems,
+  furnishingProblems,
+  guildHallRoomProblems,
+  homePlanKindProblems,
+  guildHallTypeProblems,
+  isGuildHallType,
   themeCountProblem,
   themeProblems,
   ENHANCE_ACTIONS,
@@ -35,6 +40,7 @@ import {
   isQuestScreen,
   isTileTraversable,
   innProblems,
+  roomHomePlansProblems,
   isWaypointCost,
   suggestTierFromHp,
   migrateLegacySet,
@@ -70,6 +76,7 @@ import { findBossIssues } from './BossContent.js';
 import { findSeasonIssues } from './SeasonContent.js';
 import { findArenaIssues } from './ArenaContent.js';
 import { findFactionIssues } from './FactionContent.js';
+import { findHomePlanIssues, unknownHomePlans } from './HomeContent.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
@@ -314,6 +321,9 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (reqs.minLevel !== undefined && (!Number.isFinite(reqs.minLevel) || reqs.minLevel < 1)) {
       problems.push(`${label} entryRequirements.minLevel must be at least 1.`);
     }
+    if (reqs.minGuildLevel !== undefined && (!Number.isInteger(reqs.minGuildLevel) || reqs.minGuildLevel < 1)) {
+      problems.push(`${label} entryRequirements.minGuildLevel must be a whole number of at least 1.`);
+    }
   };
 
   const checkEffects = (effects: RoomEffectsOverride | undefined, label: string): void => {
@@ -410,6 +420,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     else problems.push(message);
   }
 
+  // --- Home plans ---
+  for (const { id, message } of findHomePlanIssues(snapshot.homePlans)) {
+    problems.about('homePlans', id);
+    problems.push(message);
+  }
+
   // --- Emotes ---
   for (const { id, message } of findEmoteIssues(snapshot.emotes ?? [])) {
     problems.about('emotes', id);
@@ -439,13 +455,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   for (const zone of snapshot.zones) {
     problems.about('zones', zone.id);
     problems.push(...zoneProblems(zone));
-    zone.encounterTable.forEach((entry, index) => {
+    if (!Array.isArray(zone.encounterTable)) problems.push(`Zone '${zone.id}' has no encounterTable.`);
+    (zone.encounterTable ?? []).forEach((entry, index) => {
       if (!encounterIds.has(entry.encounterId)) {
         problems.brokenLink(`Zone '${zone.id}' encounter table references unknown encounter '${entry.encounterId}' (index ${index}).`, !stuckTables.has(zone.encounterTable));
       }
     });
   }
 
+  const homePlanOf = new Map((snapshot.homePlans ?? []).map(plan => [plan?.id, plan]));
+  const homePlanIds = new Set(homePlanOf.keys());
   // --- Tiles: encounter table, zone/type/shop/npc/dungeon, entry gates, mapId ---
   for (const tile of snapshot.world.tiles) {
     problems.about('rooms', tile.id);
@@ -491,7 +510,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`Room '${tile.name}' (${tile.id}) is an inn but can't be walked into.`);
       }
     }
+    if (tile.homePlanIds !== undefined) {
+      problems.push(...roomHomePlansProblems(tile.homePlanIds).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));
+      for (const id of unknownHomePlans(tile, homePlanIds)) problems.brokenLink(`Room '${tile.name}' (${tile.id}) references unknown home plan '${id}'.`);
+      if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) problems.push(`Room '${tile.name}' (${tile.id}) has home plans but can't be walked into.`);
+      problems.push(...homePlanKindProblems(tile, isGuildHallType(tileTypes.get(tile.type)), id => homePlanOf.get(id)).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));
+    }
     if (tile.defendable) checkDefendable(tile, tile.defendable);
+    if (isGuildHallType(tileTypes.get(tile.type))) {
+      problems.push(...guildHallRoomProblems(tile, snapshot.world).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));
+    }
     (tile.transitions ?? []).forEach((transition, index) => {
       const target = tileById.get(transition.tileId);
       if (!target || target.mapId !== transition.mapId) {
@@ -571,6 +599,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       const label = 'floorNumber' in floor
         ? `Dungeon '${dungeon.id}' floor ${index} (floorNumber ${floor.floorNumber})`
         : `Dungeon '${dungeon.id}' roguelike band for floors ${floor.fromFloor} to ${floor.toFloor}`;
+      if ('floorNumber' in floor && !Array.isArray(floor.encounterTable)) problems.push(`${label} has no encounterTable.`);
       (floor.encounterTable ?? []).forEach((entry, entryIndex) => {
         if (!encounterIds.has(entry.encounterId)) {
           problems.brokenLink(`${label} encounter table references unknown encounter '${entry.encounterId}' (index ${entryIndex}).`, !stuckTables.has(floor.encounterTable));
@@ -603,6 +632,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     checkRoomRequirements(tileType.entryRequirements, `Tile type '${tileType.id}'`);
     checkEffects(tileType.effects, `Tile type '${tileType.id}'`);
     checkHarvest(tileType.harvest, `Tile type '${tileType.id}'`);
+    problems.push(...guildHallTypeProblems(tileType).map(problem => `Tile type '${tileType.id}' ${problem}`));
     if (tileType.look === undefined) continue;
     const wrong = tileLookProblems(tileType.id, tileType.look);
     problems.push(...wrong.map(problem => `Tile type '${tileType.id}' ${problem}`));
@@ -828,7 +858,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     const uses = [item.potion, item.elixir, item.teachesRecipeId, item.portal].filter(Boolean).length;
     if (uses > 1 && !(item.potion && item.elixir && uses === 2)) problems.push(`Item '${item.id}' can have only one use: a potion, an elixir, a recipe scroll or a town portal.`);
-    for (const problem of [...runeProblems(item), ...combatScrollProblems(item)]) problems.push(`Item '${item.id}' ${problem}`);
+    for (const problem of [...runeProblems(item), ...combatScrollProblems(item), ...furnishingProblems(item)]) problems.push(`Item '${item.id}' ${problem}`);
     if (item.equipSlot && (item.teachesRecipeId || item.portal)) problems.push(`Item '${item.id}' can't be both gear and a scroll.`);
   }
 

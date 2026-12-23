@@ -122,13 +122,13 @@ describe('guild forms', () => {
     field('[name="joinRank"][value="member"]').checked = false;
     field('[name="joinRank"][value="recruit"]').checked = true;
     save();
-    const sent = { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'], member: ['invite', 'kick'], recruit: [] };
+    const sent = { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war', 'hall'], member: ['invite', 'kick'], recruit: [] };
     expect(t.client.sendSetGuildPermissions).toHaveBeenCalledWith(sent, 'recruit');
     t.push(guild({ permissions: sent as unknown as GuildInfo['permissions'], joinRank: 'recruit' }));
     expect(dialog()).toBeNull();
   });
 
-  it('hides the guild room permission in a world without guild rooms, and keeps it', () => {
+  it('hides the permissions for guild rooms and hall floors in a world without them, and keeps them', () => {
     const t = fakeClient(guild());
     openGuildRankSettings(t.game);
     expect(document.querySelector('[value="war"]')).toBeNull();
@@ -136,6 +136,11 @@ describe('guild forms', () => {
     t.client.lastState.social!.guildWarRev = '1';
     openGuildRankSettings(t.game);
     expect(field('[name="officer"][value="war"]').checked).toBe(true);
+    expect(document.querySelector('[value="hall"]')).toBeNull();
+    dismissTop();
+    t.client.lastState.social!.guildHallFloors = true;
+    openGuildRankSettings(t.game);
+    expect(field('[name="officer"][value="hall"]').checked).toBe(true);
   });
 
   it('offers guild rooms only in a world that has them', () => {

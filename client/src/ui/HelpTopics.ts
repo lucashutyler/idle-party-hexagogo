@@ -141,12 +141,30 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'homes',
+    title: 'Homes',
+    body: [
+      'A house on the Map marks a room with homes. Stand there and choose Homes to move into one, or to visit a friend who lives there. You can have one home at a time.',
+      'Tap a piece of furniture and then the square to put it on. You can rearrange your home from any room: Hero, then Stats, then Home.',
+      'You choose who may come in. Your party fights on while you look around, and a home makes nobody stronger.',
+    ],
+  },
+  {
     id: 'guilds',
     title: 'Guilds',
     body: [
       'A guild is a bigger group that lasts, with its own chat, shared bank and planned events. Find one or start one under Guild, on the Party screen.',
       'Where guilds have levels, members earn XP for theirs when they win fights and clear dungeons, up to a limit each day. Your own XP stays yours.',
       'New levels can bring points, which the leader spends on perks such as more room in the bank. Perks make nobody stronger in a fight.',
+    ],
+  },
+  {
+    id: 'guild-halls',
+    title: 'Guild halls',
+    body: [
+      'Some worlds have a guild hall: one place on the map where every guild has a room of its own. Which hall your party enters depends on the guild of the party\'s owner, and an allied guild can visit. Fights in there are training and pay nothing, so don\'t leave your party in it.',
+      'Guild hall in the Guild panel shows the way once you have found one. Where a perk gives the hall a new look, the leader picks it under Manage guild.',
+      'Some halls can have a floor with furniture on it. Members whose rank allows it lay the floor there with gold from the guild bank, and place furniture that is in the bank. Everyone in the hall can choose Look around.',
     ],
   },
   {
@@ -180,9 +198,9 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'seasons',
     title: 'Seasons',
     body: [
-      'Where a world has seasons, the Leaderboard has a Season tab: ladders that start at zero for everyone and run until a set day. You stay on the first ladder you earn XP on, even when you gain levels.',
+      'Where a world has seasons, the Leaderboard has a Season tab: ladders that start afresh for everyone and run until a set day. On an XP ladder you stay on the first one you earn XP on, even when you gain levels.',
       `When it ends, the top places win titles and badges. They arrive by themselves, even while you are away. If a guild wins, each member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end gets the prize.`,
-      'Only the ladders start again. Your levels, gear, gold and quests stay as they are.',
+      'Only the ladders start again, arena ratings among them. Your levels, gear, gold and quests stay as they are.',
     ],
   },
   {
@@ -247,9 +265,9 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
-/** Topics for this world: dice are only mentioned where a shop has a table, and inns once the player has found one. */
-export function helpTopics(hasDice: boolean, hasInn: boolean): readonly HelpTopic[] {
-  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn));
+/** Topics for this world: dice are only mentioned where a shop has a table, and inns and homes once the player has found one. */
+export function helpTopics(hasDice: boolean, hasInn: boolean, hasHomes: boolean): readonly HelpTopic[] {
+  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn) && (id !== 'homes' || hasHomes));
 }
 
 /** One closed-by-default section per topic; the first starts open. */

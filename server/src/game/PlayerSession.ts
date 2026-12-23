@@ -113,6 +113,7 @@ import {
   AWAY_MAX_RETREATS,
   AWAY_MOMENT_PRIORITY,
   acceptableQuestIds,
+  reputationRefusal,
   shopStandingRefusal,
   standingWith,
   titlesEarned,
@@ -206,10 +207,13 @@ import type {
   NotificationPreferences,
   WebPushSubscription,
   GateRef,
+  RoomEntryGuild,
   RoomEntryMemberInfo,
   WorldMapMeta,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
+import { readHome } from './HomeKeeping.js';
+import type { HomeState } from '@idle-party-rpg/shared';
 import { INN_NOTICE_MS, isTownLike, knowsRecipe, planSalvage, rollSalvage, sanitizeInnNotice, townNameOf } from '@idle-party-rpg/shared';
 import type { InnAim, InnNotice } from '@idle-party-rpg/shared';
 import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
@@ -228,6 +232,7 @@ import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
 import { portalDestination } from './TownPortal.js';
+import { isGuildHall } from './GuildHalls.js';
 import { innRoomIds } from './Inns.js';
 import { waypointsOf } from './Waypoints.js';
 import { harvestWaitsToSave, restoreHarvestWaits } from './HarvestWaits.js';
@@ -341,6 +346,9 @@ export class PlayerSession {
   private partyAutoAccept: PartyAutoAccept = sanitizePartyAutoAccept(undefined);
   private offersMentoring = false;
   private innNotice: InnNotice | undefined;
+  private home: HomeState | undefined;
+  /** Set by the player manager: what their home is called. */
+  getOwnHome?: () => ServerStateMessage['home'];
   private autoRetreatNotified = false;
   private awayLedger: AwayLedger | null = null;
   private pendingRecap: AwayLedger | null = null;
@@ -417,6 +425,7 @@ export class PlayerSession {
 
   /** Callback to get the current tile — set by PlayerManager. */
   getCurrentTile?: () => HexTile | null;
+  getRoomGuild?: () => RoomEntryGuild | undefined;
 
   /** Callback to get the remaining movement path — set by PlayerManager. */
   getCurrentPath?: () => HexTile[];
@@ -692,7 +701,7 @@ export class PlayerSession {
     if (this.getDungeonState?.()) return itemRefusal('Leave the dungeon first.');
     const roomId = this.getCurrentTile?.()?.id;
     const room = roomId ? this.content.getTileById(roomId) : undefined;
-    if (!room || !isTownLike(room)) return itemRefusal('Only a town or an inn can be your town.');
+    if (!room || !isTownLike(room) || isGuildHall(this.content, room)) return itemRefusal('Only a town or an inn can be your town.');
     this.boundRoomId = room.id;
     this.addLogEntry(`${townNameOf(room)} is now your town. Returning to town and town portals bring you here.`, 'unlock');
     return null;
@@ -731,7 +740,7 @@ export class PlayerSession {
     if (!this.character || this.getDungeonState?.()) return null;
     const roomId = this.getCurrentTile?.()?.id;
     const room = roomId ? this.content.getTileById(roomId) : undefined;
-    return room ? harvestSpotOf(room, this.content.getTileType(room.type)) : null;
+    return room && !isGuildHall(this.content, room) ? harvestSpotOf(room, this.content.getTileType(room.type)) : null;
   }
 
   /** A shorter wait authored since, or a clock set back, never leaves more than one whole wait. */
@@ -870,6 +879,17 @@ export class PlayerSession {
     return { gold: goldAdded, items: stored, xp: gained };
   }
 
+  /** A won fight in a guild hall pays and counts nothing. It opens only more of the hall, so training never explores the world. */
+  noteTrainingWin(tile: HexTile): void {
+    if (!this.character) return;
+    this.addLogEntry('Training win', 'victory');
+    this.syncLore();
+    const found = this.unlockSystem.unlockAdjacentTiles(tile, neighbor => neighbor.isGuildHall);
+    if (found.length === 0) return;
+    this.addLogEntry(`${found.length} new room${found.length > 1 ? 's' : ''} discovered`, 'discover');
+    this.noteRoomsFound(found);
+  }
+
   /** The level this player can't pass until they turn a quest in. See docs/architecture/content.md → Level limits. */
   private levelLimit(): LevelLimit | null {
     if (!this.character) return null;
@@ -982,7 +1002,7 @@ export class PlayerSession {
         return reopensAt > sinceMs && reopensAt <= nowMs;
       })
       .map(([questId]) => catalog[questId])
-      .filter((quest): quest is QuestDefinition => !!quest);
+      .filter((quest): quest is QuestDefinition => !!quest && reputationRefusal(quest.requiredReputation, this.reputationContext) === null);
   }
 
   private gateProgress(): GateProgress {
@@ -1007,6 +1027,7 @@ export class PlayerSession {
       level: this.character.level,
       equippedItemIds: this.getEquippedBaseIds(),
       completedQuestIds: completed,
+      guild: this.getRoomGuild?.(),
     };
     const was: RoomEntryMemberInfo = { ...now, level: before.level, completedQuestIds: before.completed };
     const opened = new Map<string, GateRef>();
@@ -1198,7 +1219,7 @@ export class PlayerSession {
     const tileId = this.getCurrentTile?.()?.id;
     if (!tileId) return undefined;
     const tileDef = this.content.getTileById(tileId);
-    if (!tileDef?.shopId) return undefined;
+    if (!tileDef?.shopId || isGuildHall(this.content, tileDef)) return undefined;
     return this.content.getShop(tileDef.shopId);
   }
 
@@ -1378,7 +1399,7 @@ export class PlayerSession {
     const tileId = this.getCurrentTile?.()?.id;
     if (!tileId) return undefined;
     const tileDef = this.content.getTileById(tileId);
-    if (!tileDef?.npcId) return undefined;
+    if (!tileDef?.npcId || isGuildHall(this.content, tileDef)) return undefined;
     return this.content.getNpc(tileDef.npcId);
   }
 
@@ -1770,6 +1791,7 @@ export class PlayerSession {
       partyFog: this.getPartyFog?.() ?? undefined,
       waypoints: this.character ? this.getWaypoints?.() ?? undefined : undefined,
       innNotice: this.shownInnNotice(),
+      home: this.home && this.getOwnHome?.(),
       harvest: this.harvestState(Date.now()),
       dungeonResult: this.dungeonResult ?? undefined,
       cutscenes,
@@ -1955,7 +1977,7 @@ export class PlayerSession {
 
   private canLeadTo(roomId: string | undefined): boolean {
     const room = roomId && this.isTileIdUnlocked(roomId) ? this.content.getTileById(roomId) : undefined;
-    return !!room && isTileTraversable(room.type, this.content.getTileType(room.type));
+    return !!room && !isGuildHall(this.content, room) && isTileTraversable(room.type, this.content.getTileType(room.type));
   }
 
   /** Hire the current shop's artisan: the job runs in this player's queue, paid up front. */
@@ -2352,6 +2374,11 @@ export class PlayerSession {
     }
     this.refreshCollectQuests();
     return true;
+  }
+
+  /** Reward items that went to the mailbox because the bags were full. */
+  noteRewardMailed(itemId: string, count: number): void {
+    this.noteItem(itemId, 'reward', count);
   }
 
   getLevel(): number { return this.character?.level ?? 0; }
@@ -3018,6 +3045,7 @@ export class PlayerSession {
     this.boundRoomId = null;
     this.recallReadyAt = 0;
     this.innNotice = undefined;
+    this.home = undefined;
     this.harvestReadyAt.clear();
     this.weekStats.clear();
     this.foundWaypoints.clear();
@@ -3139,6 +3167,7 @@ export class PlayerSession {
         : undefined,
       mentor: this.offersMentoring || undefined,
       innNotice: this.getInnNotice(),
+      home: this.home && structuredClone(this.home),
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
@@ -3265,6 +3294,7 @@ export class PlayerSession {
     session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
     session['offersMentoring'] = data.mentor === true;
     session['innNotice'] = sanitizeInnNotice(data.innNotice, Date.now());
+    session['home'] = readHome(data.home, data.username);
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;
     const level = data.character?.level ?? 0;
     session['awayLedger'] = sanitizeLedger(data.awayLedger, level);
@@ -3653,6 +3683,24 @@ export class PlayerSession {
     return true;
   }
 
+  getHome(): HomeState | undefined {
+    return this.home;
+  }
+
+  setHome(home: HomeState): void {
+    this.home = home;
+  }
+
+  /** One piece of furniture out of the bags. Returns why not, or null. */
+  giveToHome(itemId: string): string | null {
+    if (!this.character || !hasOwn(this.character.inventory, itemId) || this.getInventoryCount(itemId) < 1) return "You don't have that in your bags.";
+    const kept = this.protectedItemRefusal(itemId);
+    if (kept) return kept.message;
+    this.removeFromInventory(itemId, 1);
+    this.refreshCollectQuests();
+    return null;
+  }
+
   /** Items an unfinished one-time quest collects that nothing repeatable hands out. See docs/architecture/content.md → Quest items. */
   questKeptItemIds(): string[] {
     const questOnly = questOnlyCollectItems(this.content);
@@ -3710,7 +3758,7 @@ function noXpTileIds(content: ContentStore): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const wt of content.getWorld().tiles) {
     const table = wt.encounterTable?.length ? wt.encounterTable : zones[wt.zone]?.encounterTable ?? [];
-    if (!paysXp(table)) ids.add(wt.id);
+    if (!paysXp(table) || isGuildHall(content, wt)) ids.add(wt.id);
   }
   noXpTiles.set(content, { epoch: content.contentEpoch, ids });
   return ids;
@@ -3895,5 +3943,8 @@ function sanitizeLedger(raw: unknown, level: number): AwayLedger | null {
   }
   const standings = recordsOf(raw.standings, sanitizeStanding).slice(0, MAX_FACTIONS);
   if (standings.length > 0) ledger.standings = standings;
+  if (isRecord(raw.arena) && isFiniteNumber(raw.arena.change)) {
+    ledger.arena = { wins: count(raw.arena.wins), losses: count(raw.arena.losses), draws: count(raw.arena.draws), change: raw.arena.change };
+  }
   return ledger;
 }

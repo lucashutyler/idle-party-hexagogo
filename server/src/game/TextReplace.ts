@@ -25,6 +25,7 @@ export const REPLACE_TEXT_FIELDS = {
   seasons: ['name', 'description', 'ladders[].name'],
   arenas: ['name', 'description', 'tournaments[].name'],
   factions: ['name', 'description', 'tiers[].name'],
+  homePlans: ['name', 'description'],
   emotes: ['name', 'line'],
   guildPerks: ['name', 'description'],
 } as const;

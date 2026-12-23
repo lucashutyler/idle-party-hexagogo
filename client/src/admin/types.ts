@@ -27,6 +27,7 @@ import type {
   SeasonDefinition,
   ArenaDefinition,
   FactionDefinition,
+  HomePlanDefinition,
   EmoteDefinition,
   GameRules,
   WorldPlacesCount,
@@ -144,6 +145,7 @@ export interface ContentData {
   seasons: Record<string, SeasonDefinition>;
   arenas: Record<string, ArenaDefinition>;
   factions: Record<string, FactionDefinition>;
+  homePlans: Record<string, HomePlanDefinition>;
   emotes: Record<string, EmoteDefinition>;
   gameRules: GameRules;
   world: WorldData;
@@ -193,6 +195,7 @@ export type TabId =
   | 'seasons'
   | 'arenas'
   | 'factions'
+  | 'home-plans'
   | 'emotes'
   | 'simulator'
   | 'maps'
@@ -242,6 +245,7 @@ export const TABS: TabDef[] = [
   { id: 'seasons',    label: 'Seasons',    icon: '⌛' },
   { id: 'arenas',     label: 'Arenas',     icon: '⚔' },
   { id: 'factions',   label: 'Factions',   icon: '🏳️' },
+  { id: 'home-plans', label: 'Homes',      icon: '⌂' },
   { id: 'emotes',     label: 'Emotes',     icon: '☻' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },

@@ -1,4 +1,4 @@
-import { DEFAULT_MAP_ID, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, buildRouteIndex, emotesFor, getSlotSchedule, innOf, isTileTraversable } from '@idle-party-rpg/shared';
+import { DEFAULT_MAP_ID, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, buildRouteIndex, emotesFor, getSlotSchedule, hasHomes, innOf, isTileTraversable } from '@idle-party-rpg/shared';
 import type { WorldTileDefinition, WorldMapMeta, TileTypeDefinition, NpcDefinition, DungeonDefinition, ShopSummary, SkillDefinition, SkillSlot, SkillContent, ClassName, TileType, RouteIndex, EmoteDefinition, EmoteUse, FactionDefinition } from '@idle-party-rpg/shared';
 import type { LevelBand } from '../ui/roomLevels';
 
@@ -353,6 +353,24 @@ export class WorldCache {
   /** Whether the player has found an inn, on any map. */
   hasFoundInn(): boolean {
     return [...this.foundRoomIds].some(id => innOf(this.tilesByGuid.get(id)));
+  }
+
+  /** Whether the player has found a room with homes, on any map. */
+  hasFoundHomes(): boolean {
+    return [...this.foundRoomIds].some((id) => {
+      const room = this.tilesByGuid.get(id);
+      return room !== undefined && hasHomes(room, this.tileTypeDefs.get(room.type));
+    });
+  }
+
+  hasGuildHall(): boolean {
+    return [...this.tilesByGuid.values()].some(room => this.tileTypeDefs.get(room.type)?.guildHall);
+  }
+
+  /** A guild hall among the rooms the player has found, one on their own map if there is any. */
+  foundGuildHall(unlockedIds: readonly string[], ownMapId: string | undefined): WorldTileDefinition | undefined {
+    const halls = unlockedIds.flatMap(id => this.tilesByGuid.get(id) ?? []).filter(room => this.tileTypeDefs.get(room.type)?.guildHall);
+    return halls.find(room => room.mapId === ownMapId) ?? halls[0];
   }
 
   hasDice(): boolean {

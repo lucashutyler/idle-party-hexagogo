@@ -1,5 +1,5 @@
 import {
-  MAX_WORLD_EVENT_MINUTES, bossCountProblem, bossScheduleProblems, effectiveMonsterLevel, encounterMonsterIds, isBossEncounter, isTileTraversable, schedulesOverlap, xpForNextLevel,
+  MAX_WORLD_EVENT_MINUTES, bossCountProblem, bossScheduleProblems, effectiveMonsterLevel, encounterMonsterIds, isBossEncounter, isGuildHallType, isTileTraversable, schedulesOverlap, xpForNextLevel,
 } from '@idle-party-rpg/shared';
 import type { BossSchedule, EncounterDefinition, MonsterDefinition, TileTypeDefinition, WorldData, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
@@ -49,6 +49,7 @@ function bossWorldIn(snapshot: ContentSnapshot): BossWorld {
 /** Why no timed boss may rise in this room, or null. Rooms that must stay safe belong here. */
 function bossRoomProblem(room: WorldTileDefinition, { world, tileType }: BossWorld): string | null {
   if (!isTileTraversable(room.type, tileType(room.type))) return `names room '${room.name}', which can't be walked into.`;
+  if (isGuildHallType(tileType(room.type))) return `names room '${room.name}', which is a guild hall.`;
   const isStart = room.mapId === world.defaultMapId && room.col === world.startTile.col && room.row === world.startTile.row;
   return isStart ? `names room '${room.name}', where new players start.` : null;
 }

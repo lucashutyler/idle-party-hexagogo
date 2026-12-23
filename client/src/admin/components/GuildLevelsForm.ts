@@ -1,9 +1,10 @@
 import {
-  GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME,
+  GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_EFFECT_KINDS, HALL_STYLE_LABEL, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME,
   MONSTER_TIERS, guildLevelsProblems, guildPointsAt,
 } from '@idle-party-rpg/shared';
-import type { GuildLevelRules, GuildLevelStep, GuildPerkDefinition, GuildPerkEffectKind } from '@idle-party-rpg/shared';
+import type { GuildLevelRules, GuildLevelStep, GuildPerkDefinition, GuildPerkEffect, GuildPerkEffectKind } from '@idle-party-rpg/shared';
 import { escapeHtml, escapeValue } from '../api';
+import { renderArtworkSection, wireArtworkSection } from './ArtworkSection';
 
 export interface GuildLevelsFormOptions {
   rules: GuildLevelRules | null;
@@ -14,12 +15,12 @@ export interface GuildLevelsFormOptions {
 
 type NumberKey = keyof typeof GUILD_LEVEL_NUMBERS;
 
-const EFFECT_KINDS = Object.keys(GUILD_PERK_EFFECTS) as GuildPerkEffectKind[];
 const NEW_RULES: GuildLevelRules = { killXp: {}, clearXp: NaN, memberDailyCap: NaN, levels: [{ xp: NaN }], perks: [] };
 
 /** The guild levels section of the Game Rules tab: what members earn, the level curve and the perks. */
 export function mountGuildLevelsForm(host: HTMLElement, { rules, readOnly, save }: GuildLevelsFormOptions): void {
   const disabled = readOnly ? ' disabled' : '';
+  const saved = new Set(rules?.perks.map(perk => perk.id));
   const shown = rules ?? NEW_RULES;
   host.innerHTML = `
     <form id="gr-guild-levels" novalidate>
@@ -65,6 +66,13 @@ export function mountGuildLevelsForm(host: HTMLElement, { rules, readOnly, save 
   };
   const drawPerks = (list: readonly GuildPerkDefinition[], open: ReadonlySet<string>): void => {
     perks.innerHTML = list.map(perk => perkHtml(perk, list, open.has(perk.id), disabled)).join('');
+    for (const el of perks.querySelectorAll<HTMLElement>('.gl-perk')) {
+      const id = saved.has(el.dataset.perkId!) ? el.dataset.perkId! : '';
+      const slot = el.querySelector<HTMLElement>('.gl-art-upload');
+      if (!slot) continue;
+      slot.innerHTML = renderArtworkSection({ kind: 'guild-hall', id });
+      wireArtworkSection(slot, { kind: 'guild-hall', id });
+    }
     showPoints();
   };
   const openPerks = (): Set<string> => new Set([...perks.querySelectorAll<HTMLElement>('.gl-perk[open]')].map(el => el.dataset.perkId!));
@@ -81,6 +89,10 @@ export function mountGuildLevelsForm(host: HTMLElement, { rules, readOnly, save 
     }
     showPoints();
   });
+  perks.addEventListener('change', (e) => {
+    const target = e.target as HTMLSelectElement;
+    if (target.matches('.gl-effect')) showEffectFields(target.closest<HTMLElement>('.gl-perk')!, target.value === 'hall_style');
+  });
   form.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     if (target.closest('#gl-add-level')) {
@@ -93,7 +105,7 @@ export function mountGuildLevelsForm(host: HTMLElement, { rules, readOnly, save 
       const list = readPerks(perks);
       if (list.length >= MAX_GUILD_PERKS) return;
       const id = crypto.randomUUID();
-      drawPerks([...list, { id, name: '', description: '', level: NaN, cost: NaN, effect: { kind: EFFECT_KINDS[0], amount: NaN } }], openPerks().add(id));
+      drawPerks([...list, { id, name: '', description: '', level: NaN, cost: NaN, effect: { kind: 'bank_slots', amount: NaN } }], openPerks().add(id));
       perks.lastElementChild!.querySelector<HTMLElement>('.gl-name')!.focus();
     } else if (target.closest('.gl-remove-perk')) {
       const { perkId } = target.closest<HTMLElement>('.gl-perk')!.dataset;
@@ -122,6 +134,15 @@ export function openPerkFields(root: ParentNode, perkId: string): void {
   perk.scrollIntoView({ block: 'center' });
 }
 
+function showEffectFields(perk: HTMLElement, isHallLook: boolean): void {
+  perk.querySelector<HTMLElement>('.gl-amount-field')!.hidden = isHallLook;
+  perk.querySelector<HTMLElement>('.gl-art')!.hidden = !isHallLook;
+}
+
+function effectLabel(kind: GuildPerkEffectKind): string {
+  return kind === 'hall_style' ? HALL_STYLE_LABEL : `${GUILD_PERK_EFFECTS[kind].label} (up to +${GUILD_PERK_EFFECTS[kind].max})`;
+}
+
 function withoutPerk(perks: readonly GuildPerkDefinition[], id: string): GuildPerkDefinition[] {
   return perks.filter(perk => perk.id !== id).map(({ requires, ...perk }) => {
     const left = requires?.filter(other => other !== id) ?? [];
@@ -147,6 +168,7 @@ function levelHtml({ xp, points }: GuildLevelStep, index: number, disabled: stri
 function perkHtml(perk: GuildPerkDefinition, all: readonly GuildPerkDefinition[], open: boolean, disabled: string): string {
   const id = escapeHtml(perk.id);
   const name = (p: GuildPerkDefinition): string => `<span data-name-of="${escapeHtml(p.id)}">${escapeHtml(p.name || 'Unnamed perk')}</span>`;
+  const isHallLook = perk.effect.kind === 'hall_style';
   const others = all.filter(other => other.id !== perk.id);
   return `
     <details class="gl-perk" data-perk-id="${id}"${open ? ' open' : ''}>
@@ -156,9 +178,13 @@ function perkHtml(perk: GuildPerkDefinition, all: readonly GuildPerkDefinition[]
         <label>Icon (one emoji, optional)<input type="text" class="gl-icon" maxlength="${MAX_GUILD_PERK_ICON}" value="${escapeValue(perk.icon)}"${disabled}></label>
         <label>Guild level needed<input type="number" class="gl-perk-level" min="1" step="1" value="${numberValue(perk.level)}"${disabled}></label>
         ${numberHtml('perkCost', 'Cost in points', perk.cost, 'class="gl-cost"', disabled)}
-        <label>What it does<select class="gl-effect"${disabled}>${EFFECT_KINDS.map(kind => `<option value="${kind}"${kind === perk.effect.kind ? ' selected' : ''}>${escapeHtml(GUILD_PERK_EFFECTS[kind].label)} (up to +${GUILD_PERK_EFFECTS[kind].max})</option>`).join('')}</select></label>
-        <label>How many more<input type="number" class="gl-amount" min="1" step="1" value="${numberValue(perk.effect.amount)}"${disabled}></label>
+        <label>What it does<select class="gl-effect"${disabled}>${GUILD_PERK_EFFECT_KINDS.map(kind => `<option value="${kind}"${kind === perk.effect.kind ? ' selected' : ''}>${escapeHtml(effectLabel(kind))}</option>`).join('')}</select></label>
+        <label class="gl-amount-field"${isHallLook ? ' hidden' : ''}>How many more<input type="number" class="gl-amount" min="1" step="1" value="${numberValue(perk.effect.kind === 'hall_style' ? undefined : perk.effect.amount)}"${disabled}></label>
       </div>
+      <fieldset class="admin-form-fieldset gl-art"${isHallLook ? '' : ' hidden'}><legend>Picture of the hall</legend>
+        <span class="admin-form-hint">Shown behind the guild hall in place of the room's own backdrop, for guilds whose leader picks this look. Uploads are live at once.</span>
+        ${disabled ? '' : '<div class="gl-art-upload"></div>'}
+      </fieldset>
       <label class="admin-form-fullrow">Description<textarea class="gl-description" rows="2" maxlength="${MAX_GUILD_PERK_DESCRIPTION}"${disabled}>${escapeHtml(perk.description)}</textarea></label>
       ${others.length === 0 ? '' : `<fieldset class="admin-form-fieldset"><legend>Needs these perks first</legend>${others.map(other => `
         <label class="admin-form-checkbox gl-need"><input type="checkbox" class="gl-requires" value="${escapeHtml(other.id)}"${perk.requires?.includes(other.id) ? ' checked' : ''}${disabled}> ${name(other)}</label>`).join('')}</fieldset>`}
@@ -183,6 +209,11 @@ function readLevels(root: ParentNode): GuildLevelStep[] {
   });
 }
 
+function readEffect(root: ParentNode): GuildPerkEffect {
+  const kind = text(root, '.gl-effect') as GuildPerkEffectKind;
+  return kind === 'hall_style' ? { kind } : { kind, amount: number(root, '.gl-amount') };
+}
+
 function readPerks(root: ParentNode): GuildPerkDefinition[] {
   return [...root.querySelectorAll<HTMLElement>('.gl-perk')].map((el) => {
     const icon = text(el, '.gl-icon');
@@ -195,7 +226,7 @@ function readPerks(root: ParentNode): GuildPerkDefinition[] {
       level: number(el, '.gl-perk-level'),
       cost: number(el, '.gl-cost'),
       ...(requires.length > 0 ? { requires } : {}),
-      effect: { kind: text(el, '.gl-effect') as GuildPerkEffectKind, amount: number(el, '.gl-amount') },
+      effect: readEffect(el),
     };
   });
 }

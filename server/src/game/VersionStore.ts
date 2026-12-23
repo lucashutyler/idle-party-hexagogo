@@ -1,7 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
-import type { ArenaDefinition, FactionDefinition, SeasonDefinition, BossSchedule, ContentNeeds, CosmeticDefinition, EmoteDefinition, MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, EncounterDefinition, EncounterTableEntry, SetDefinition, ShopDefinition, HenchmanDefinition, TileTypeDefinition, RecipeDefinition, NpcDefinition, QuestDefinition, DungeonDefinition, SkillDefinition, SkillSlot, DesignNote, WorldEventDefinition, MapSceneryDefinition, CutsceneDefinition, LoreDefinition, ThemeDefinition, GameRules } from '@idle-party-rpg/shared';
+import type { ArenaDefinition, FactionDefinition, HomePlanDefinition, SeasonDefinition, BossSchedule, ContentNeeds, CosmeticDefinition, EmoteDefinition, MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, EncounterDefinition, EncounterTableEntry, SetDefinition, ShopDefinition, HenchmanDefinition, TileTypeDefinition, RecipeDefinition, NpcDefinition, QuestDefinition, DungeonDefinition, SkillDefinition, SkillSlot, DesignNote, WorldEventDefinition, MapSceneryDefinition, CutsceneDefinition, LoreDefinition, ThemeDefinition, GameRules } from '@idle-party-rpg/shared';
 import { migrateWorldData, migrateLegacySkill } from '@idle-party-rpg/shared';
 import { needsProblem } from './ContentNeeds.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, readJsonFile, writeFileAtomic } from './JsonFiles.js';
@@ -34,6 +34,7 @@ export interface ContentSnapshot {
   seasons?: SeasonDefinition[];
   arenas?: ArenaDefinition[];
   factions?: FactionDefinition[];
+  homePlans?: HomePlanDefinition[];
   emotes?: EmoteDefinition[];
   gameRules?: GameRules;
   world: WorldData;
@@ -300,7 +301,7 @@ function migrateSnapshotEncounterTables(snapshot: ContentSnapshot): boolean {
   };
 
   for (const zone of snapshot.zones) {
-    if (zone.encounterTable.length > 0 && isOldFormat(zone.encounterTable[0] as unknown as Record<string, unknown>)) {
+    if (zone.encounterTable?.length > 0 && isOldFormat(zone.encounterTable[0] as unknown as Record<string, unknown>)) {
       const oldTable = zone.encounterTable as unknown as { monsterId: string; weight: number; minCount: number; maxCount: number }[];
       const newTable: EncounterTableEntry[] = oldTable.map(entry => ({
         encounterId: getOrCreateEncounter(entry),

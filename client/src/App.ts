@@ -43,6 +43,7 @@ import { openDungeonFinder } from './ui/DungeonFinderWindow';
 import { DungeonResultModal } from './ui/DungeonResultModal';
 import { DungeonRunBanner } from './ui/DungeonRunBanner';
 import { ArrivalToasts } from './ui/ArrivalToasts';
+import { GuildHallToasts } from './ui/guildHall';
 import { WorldEventToasts } from './ui/WorldEventToasts';
 import { BestiaryModal, MasteryToasts } from './ui/BestiaryModal';
 import { OPEN_OPTIONS_ATTR } from './ui/ForecastChip';
@@ -117,6 +118,7 @@ export class App {
   private dungeonFinderCard?: DungeonFinderCard;
   private masteryToasts?: MasteryToasts;
   private arrivalToasts?: ArrivalToasts;
+  private guildHallToasts?: GuildHallToasts;
   private worldEventToasts?: WorldEventToasts;
   private titleFlasher?: TitleFlasher;
   private codexModal?: CodexModal;
@@ -515,7 +517,7 @@ export class App {
     const charItemsScreen = new CharItemsScreen('screen-items', this.gameClient, this.worldCache);
     const socialScreen = new SocialScreen('screen-social', this.gameClient, this.worldCache);
     const craftingScreen = new CraftingScreen('screen-craft', this.gameClient, this.worldCache);
-    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn());
+    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn(), () => this.worldCache.hasFoundHomes());
 
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
     settingsScreen.setArena({ exists: () => this.worldCache.hasArenas(), open: () => socialScreen.openArena() });
@@ -574,13 +576,14 @@ export class App {
       mapScreen.goToRoomById(roomId);
     };
     const questLog = new QuestLog(this.gameClient, this.worldCache, showRoom);
-    socialScreen.setShowRoom(showRoom);
     craftingScreen.setShowRoom(showRoom);
+    charItemsScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
     const openRoom = (roomId: string): void => {
       navigate('map');
       mapScreen.openRoom(roomId);
     };
+    socialScreen.setShowRoom(showRoom, openRoom);
     combatScreen.setOnShowBoss(openRoom);
     mapScreen.setOpenQuestLog(() => questLog.open());
 
@@ -679,6 +682,9 @@ export class App {
           else navigate('map');
           break;
         }
+        case 'room':
+          openRoom(target.roomId);
+          break;
         case 'arena':
           socialScreen.openArena(target.arenaId);
           break;
@@ -763,6 +769,9 @@ export class App {
 
     this.arrivalToasts?.destroy();
     this.arrivalToasts = new ArrivalToasts(this.gameClient);
+
+    this.guildHallToasts?.destroy();
+    this.guildHallToasts = new GuildHallToasts(this.gameClient);
 
     this.worldEventToasts?.destroy();
     this.worldEventToasts = new WorldEventToasts(this.gameClient);

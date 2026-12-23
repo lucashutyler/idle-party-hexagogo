@@ -44,6 +44,8 @@ export interface RoomLockMember {
 export interface RoomLockRequirement {
   kind: RoomEntryFailureKind;
   minLevel?: number;
+  /** A guild requirement only the guild's level fails. */
+  minGuildLevel?: number;
   questId?: string;
   /** Left out for a quest far above the viewer's level. */
   questName?: string;

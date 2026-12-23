@@ -9,6 +9,8 @@ import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
 import { allianceOffersCardHtml, allyHtml } from '../ui/guildAlliance';
 import { openGuildAlliance } from '../ui/GuildAllianceWindow';
+import { HALL_NOT_FOUND_TEXT } from '../ui/guildHall';
+import { showToast } from '../ui/Toast';
 import { openGuildAchievements } from '../ui/GuildAchievementsWindow';
 import { openGuildBank } from '../ui/GuildBankWindow';
 import { openGuildManage } from '../ui/GuildManageWindow';
@@ -36,6 +38,8 @@ import { deferWhilePressed, setHtml } from '../ui/render';
 import { showDungeonGroup } from '../ui/DungeonFinderCard';
 import { finderDungeons, openDungeonFinder } from '../ui/DungeonFinderWindow';
 import { finderLine, finderPromptKey, groupInvite } from '../ui/dungeonFinderText';
+import { openHallFloor } from '../ui/openHallFloor';
+import { openHomes } from '../ui/openHomes';
 import { ownNoticeText } from '../ui/innNoticeText';
 import { ROOM_ICONS } from '../ui/RoomActions';
 import { renderSegments, wireSegments } from '../ui/Segments';
@@ -129,6 +133,12 @@ function friendInviteWaitText({ username, waitingFor, quest }: FriendInviteWait)
 function goldFrom(text: string, available: number): number {
   const digits = text.replace(/\D/g, '');
   return digits === '' ? 0 : Math.min(Number(digits), available);
+}
+
+function profileHomeHtml({ home, username }: PlayerProfileMessage): string {
+  if (!home) return '';
+  const label = home.here ? `Visit ${username}'s home` : `Show ${username}'s home on the map`;
+  return `<div class="profile-goto"><button type="button" class="social-action-btn add-friend profile-goto-btn profile-home-btn">${escapeHtml(label)}</button></div>`;
 }
 
 export class SocialScreen implements Screen {
@@ -230,6 +240,7 @@ export class SocialScreen implements Screen {
   private playerIndexSource: PlayerListEntry[] | undefined;
 
   private showRoom?: (roomId: string) => void;
+  private openRoom?: (roomId: string) => void;
 
   private readonly onDocumentDragMove = (e: MouseEvent | TouchEvent): void => this.onGridDragMove(e);
   private readonly onDocumentDragEnd = (e: MouseEvent | TouchEvent): void => this.onGridDragEnd(e);
@@ -268,8 +279,10 @@ export class SocialScreen implements Screen {
   }
 
   /** Brings the map to a room; set by the app. */
-  setShowRoom(showRoom: (roomId: string) => void): void {
+  /** `openRoom` also opens the card of the room the party is in. */
+  setShowRoom(showRoom: (roomId: string) => void, openRoom = showRoom): void {
     this.showRoom = showRoom;
+    this.openRoom = openRoom;
   }
 
   onActivate(): void {
@@ -541,6 +554,8 @@ export class SocialScreen implements Screen {
           case 'bank': openGuildBank(this.gameClient); break;
           case 'achievements': openGuildAchievements(this.gameClient); break;
           case 'rooms': openGuildWar(this.gameClient, { showRoom: this.showRoom }); break;
+          case 'hall': this.showGuildHall(); break;
+          case 'furnish': if (this.lastSocial?.guild) void openHallFloor(this.gameClient, this.lastSocial.guild.id); break;
         }
         return;
       }
@@ -707,12 +722,20 @@ export class SocialScreen implements Screen {
     }
   }
 
+  private showGuildHall(): void {
+    const hall = this.worldCache.foundGuildHall(this.lastState?.unlocked ?? [], this.lastState?.currentMapId);
+    if (hall) this.openRoom?.(hall.id);
+    else showToast({ kind: 'map', key: 'guild-hall', text: HALL_NOT_FOUND_TEXT });
+  }
+
   private guildPanelKey(social: ClientSocialState): string {
     const found = this.foundDungeonIds(social);
     const onlineSet = new Set(social.onlinePlayers ?? []);
     return JSON.stringify({
       guild: social.guild ?? null,
       rooms: social.guildWarRev !== undefined,
+      hall: this.worldCache.hasGuildHall(),
+      furnish: social.guildHallFurnish,
       level: social.guildLevel,
       self: this.lastState?.username ?? null,
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}:${JSON.stringify(rosterLookOf(social, m.username)) ?? ''}`),
@@ -1474,7 +1497,7 @@ export class SocialScreen implements Screen {
 
     const muted = new Set((social.guildMutes ?? []).map(m => m.username));
     setHtml(this.panelContainer, `
-      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined, social.guildLevel)}
+      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined, social.guildLevel, this.worldCache.hasGuildHall(), social.guildHallFurnish)}
       ${allianceOffersCardHtml(social)}
       ${this.guildApplicationsHtml(social)}
       ${this.guildEventsHtml(guild, own, social)}
@@ -3107,6 +3130,7 @@ export class SocialScreen implements Screen {
         ${this.profileApplyHtml(profile)}
         ${this.profilePlaceHtml(profile)}
         ${this.profileGoToHtml(profile)}
+        ${profileHomeHtml(profile)}
         <div class="profile-section-label">Equipment</div>
         ${equipHtml}
         <div class="profile-section-label">Skills</div>
@@ -3118,9 +3142,15 @@ export class SocialScreen implements Screen {
 
     modal.querySelector('.profile-close-btn')!.addEventListener('click', dismiss);
     this.stopProfileApply = this.wireProfileApply(modal, profile);
-    modal.querySelector('.profile-goto-btn:not(.profile-apply-btn)')?.addEventListener('click', () => {
+    modal.querySelector('.profile-goto-btn:not(.profile-apply-btn, .profile-home-btn)')?.addEventListener('click', () => {
       const sent = profile.goTo?.heading ? this.gameClient.sendStopTravel() : this.gameClient.sendGoToPlayer(profile.username);
       if (sent) dismiss();
+    });
+
+    modal.querySelector('.profile-home-btn')?.addEventListener('click', () => {
+      dismiss();
+      if (profile.home?.here) void openHomes(this.gameClient, { visit: profile.username, showRoom: this.openRoom });
+      else if (profile.home?.roomId) this.openRoom?.(profile.home.roomId);
     });
 
     // Wire equipment square clicks to show read-only item popup

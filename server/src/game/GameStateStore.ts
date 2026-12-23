@@ -1,4 +1,4 @@
-import type { DiceDay, PlayerCosmetics, PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout, InnNotice, SavedWeekStats } from '@idle-party-rpg/shared';
+import type { DiceDay, PlayerCosmetics, PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout, HomeState, InnNotice, SavedWeekStats } from '@idle-party-rpg/shared';
 import type { SavedContacts } from './social/ContactBook.js';
 
 /** A party invite this player received. Restored onto the inviter's party as it is after the restart. */
@@ -162,6 +162,8 @@ export interface PlayerSaveData {
   mentor?: true;
   /** Their notice on the inn board. Absent → none. */
   innNotice?: InnNotice;
+  /** Their home and the furniture in it. Absent → none. */
+  home?: HomeState;
   /** Capped notification inbox (most recent last). */
   notifications?: NotificationEntry[];
   /** Per-category/channel notification opt-ins. Absent → registry defaults apply. */

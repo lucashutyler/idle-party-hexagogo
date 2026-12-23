@@ -1,5 +1,5 @@
 import type { TileClickInfo } from './ThreeWorldMap';
-import type { EmoteDefinition, ForecastResult, PartyAutoRetreatInfo, AutoRetreatPct, PlayerLook } from '@idle-party-rpg/shared';
+import type { EmoteDefinition, ForecastResult, ClientGuildHall, PartyAutoRetreatInfo, AutoRetreatPct, PlayerLook } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
 import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, questPipClass } from './RoomActions';
 import type { RoomAction } from './RoomActions';
@@ -18,6 +18,7 @@ import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
 import { bossCardHtml, usualForecastText } from './bossText';
 import type { BossCard } from './bossText';
+import { HALL_ICON, TRAINING_TEXT, hallArtUrls, hallCardHtml } from './guildHall';
 import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
 
@@ -56,6 +57,10 @@ export class RoomView {
   station: string | null = null;
   /** Who holds the room, when guilds fight over it. Set externally before showing. */
   guildRoom: GuildRoomSummary | null = null;
+  /** Whose hall the party stands in. Set externally before showing. */
+  guildHall: ClientGuildHall | null = null;
+  /** The remote room is a guild hall. */
+  remoteHall = false;
   onGuildRoom: (roomId: string) => void = () => {};
   /** The timed boss that is up here or about to be. Set externally before showing. */
   boss: BossCard | null = null;
@@ -288,7 +293,7 @@ export class RoomView {
   private renderCurrentRoom(info: TileClickInfo): void {
     this.modal.className = 'room-view room-view-current';
 
-    const bgLayers = roomBackdropUrls(this.roomId, info.zoneId, info.col, info.row).map(u => `url('${u}')`).join(', ');
+    const bgLayers = [...hallArtUrls(this.guildHall?.style?.id), ...roomBackdropUrls(this.roomId, info.zoneId, info.col, info.row)].map(u => `url('${u}')`).join(', ');
     const bgStyle = `background-image: ${bgLayers}; background-size: cover; background-position: center;`;
 
     const grouped = this.groupPlayersByParty(info.playersHere, info.partyMemberUsernames);
@@ -334,6 +339,7 @@ export class RoomView {
           <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unnamed Room')}</div>
         </div>
         ${this.infoHtml(`
+          ${this.guildHall ? hallCardHtml(this.guildHall) : ''}
           <div class="room-view-boss" hidden></div>
           ${this.forecastSlotHtml()}
           ${this.metMonstersHtml()}
@@ -423,6 +429,7 @@ export class RoomView {
       </div>
       ${this.infoHtml(`
         ${lockBlock}
+        ${this.remoteHall ? `<div class="room-view-meta">${HALL_ICON} Guild hall. ${TRAINING_TEXT}</div>` : ''}
         ${info.isUnlocked ? '<div class="room-view-boss" hidden></div>' : ''}
         ${this.forecastSlotHtml()}
         ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.stationHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}

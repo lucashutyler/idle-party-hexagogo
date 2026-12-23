@@ -305,7 +305,7 @@
 }
 
 /* ── Loadouts ────────────────────────────────────────────── */
-:is(.hero-loadouts-btn, .hero-look-btn) {
+:is(.hero-loadouts-btn, .hero-look-btn, .hero-home-btn) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -322,12 +322,12 @@
   text-align: left;
   cursor: pointer;
 }
-:is(.hero-loadouts-btn, .hero-look-btn)::after {
+:is(.hero-loadouts-btn, .hero-look-btn, .hero-home-btn)::after {
   content: '›';
   flex: none;
   color: var(--text-2);
 }
-:is(.hero-loadouts-btn, .hero-look-btn):focus-visible {
+:is(.hero-loadouts-btn, .hero-look-btn, .hero-home-btn):focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 1px;
 }

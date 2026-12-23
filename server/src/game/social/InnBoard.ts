@@ -7,6 +7,8 @@ export interface InnParty {
   /** Places hired fighters take, or that are kept for someone on their way. */
   seatsTaken: number;
   inDungeon: boolean;
+  /** Someone in it has a dungeon group to answer or to meet. */
+  isCommitted: boolean;
 }
 
 /** What the board asks of the game. */
@@ -61,7 +63,8 @@ function freeSeats(party: InnParty): number {
 
 /** A notice that isn't shown is kept: it shows again once this holds. */
 function isLooking(world: InnWorld, username: string, party: InnParty | null): boolean {
-  if (!party || isAlone(party)) return true;
+  if (!party) return true;
+  if (isAlone(party)) return !party.isCommitted;
   return world.canInvite(username) && !party.inDungeon && freeSeats(party) > 0;
 }
 

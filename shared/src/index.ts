@@ -41,6 +41,7 @@ export { MAX_WAYPOINT_COST, isWaypointCost, waypointOf } from './hex/Waypoint.js
 export type { ClientWaypoint, RoomWaypoint } from './hex/Waypoint.js';
 export { MAX_INN_NAME, cleanInn, innOf, innProblems, isTownLike, townNameOf } from './hex/Inn.js';
 export type { RoomInn } from './hex/Inn.js';
+export { guildHallRoomProblems, guildHallTypeProblems, hasHomes, homePlanKindProblems, isGuildHallType } from './hex/GuildHall.js';
 export { INN_AIMS, INN_AIM_LABELS, INN_NOTICE_MS, MAX_INN_AIMS, MAX_INN_BOARD_ROWS, isInnAim, readInnAims, sanitizeInnNotice } from './systems/InnTypes.js';
 export type {
   ClientInnMessage, ClientPostInnNoticeMessage, ClientRemoveInnNoticeMessage, ClientRequestInnBoardMessage, InnAim, InnBoardRow, InnNotice, ServerInnBoardMessage,
@@ -81,6 +82,7 @@ export {
   resolveTileRequirements,
   validateRoomEntry,
   validateRoomEntryAll,
+  hostGuildOf,
 } from './systems/RoomRequirements.js';
 export { collectGates, gateMinLevel, gateQuestIds, passesGate } from './systems/GateIndex.js';
 export type { GateRef } from './systems/GateIndex.js';
@@ -98,6 +100,8 @@ export { QUEST_CHAIN_DEPTH_CAP, nextQuestStep } from './systems/QuestChain.js';
 export type { QuestChainProgress } from './systems/QuestChain.js';
 export type {
   RoomGateSource,
+  RoomGate,
+  RoomEntryGuild,
   RoomEntryRequirements,
   RoomEntryMemberInfo,
   RoomEntryLabels,
@@ -457,6 +461,18 @@ export {
 export type {
   FactionDefinition, FactionOf, FactionOpponent, FactionTier, FactionUnlock, ReputationChange, ReputationContext, ReputationRequirement, ReputationSource, StandingChange, Standings,
 } from './systems/FactionTypes.js';
+
+// Homes
+export {
+  DEFAULT_HOME_VISITORS, HOME_COLS, HOME_PLAN_KINDS, HOME_ROWS, HOME_VISITORS, HOME_VISITOR_LABELS, MAX_FURNISHING_SIZE, MAX_HOME_PIECES, MAX_HOME_PLANS, MAX_HOME_PLAN_DESCRIPTION,
+  MAX_HOME_PLAN_NAME, MAX_HOME_PRICE, MAX_ROOM_HOME_PLANS, countPieces, firstFreeSpot, fitsInHome, furnishingProblems, homePlanCountProblem, homePlanProblems,
+  roomHomePlansProblems, spotKey, squaresOf,
+} from './systems/HomeTypes.js';
+export type {
+  ClientClaimHomeMessage, ClientEditHomeMessage, ClientHomeMessage, ClientInviteToHomeMessage, ClientLeaveHomeMessage, ClientRequestHomesMessage,
+  ClientSetHomeVisitorsMessage, ClientVisitHomeMessage, FloorPlan, FurnishedFloor, Furnishing, HomeEdit, HomeHereRow, HomePlanDefinition, HomePlanKind, HomeSpot, HomeState, HomeView, HomeVisitors, OwnHome,
+  PlacedPiece, ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage, SizedPiece,
+} from './systems/HomeTypes.js';
 
 // Seasons
 export {
@@ -1146,9 +1162,9 @@ export type { ChatRefusalCount, CurrentGuildText } from './systems/ReportTypes.j
 
 // Guild bank, events and achievements
 export {
-  DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_LOG_CAP, GUILD_BANK_LOG_KEEP_MS, GUILD_BANK_MAX_STACK, GUILD_BANK_SLOTS, NO_GUILD_BANK_LIMIT, guildBankDay, parseGuildBankLimits,
+  DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_LOG_CAP, GUILD_BANK_LOG_KEEP_MS, GUILD_BANK_LOG_KINDS, GUILD_BANK_MAX_STACK, GUILD_BANK_SLOTS, NO_GUILD_BANK_LIMIT, guildBankDay, parseGuildBankLimits,
 } from './systems/GuildBankTypes.js';
-export type { GuildBankLimit, GuildBankLimits, GuildBankLogEntry, ServerGuildBankMessage } from './systems/GuildBankTypes.js';
+export type { GuildBankLimit, GuildBankLimits, GuildBankLogEntry, GuildBankLogKind, ServerGuildBankMessage } from './systems/GuildBankTypes.js';
 export {
   GUILD_EVENT_ANSWERS, GUILD_EVENT_ANSWER_LABELS, GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, MAX_GUILD_EVENTS,
   MAX_GUILD_EVENT_TITLE, cleanGuildEventTitle, isGuildEventAnswer,
@@ -1162,8 +1178,14 @@ export {
   BASE_GUILD_LIMITS, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON,
   MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES, guildLevelAt, guildLevelsProblems, guildLimits, guildPerkNeeds, guildPointsAt, guildPointsLeft,
 } from './systems/GuildLevels.js';
+export { GUILD_PERK_AMOUNT_KINDS, GUILD_PERK_EFFECT_KINDS, HALL_STYLE_LABEL, guildPerkAmount, guildPerkEffectText, hallStylePerks } from './systems/GuildLevels.js';
+export { GUILD_HALL_ACHIEVEMENTS } from './systems/GuildHallTypes.js';
 export type {
-  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkDefinition, GuildPerkEffect,
+  ClientEditGuildHallMessage, ClientGuildHall, ClientGuildHallFloorMessage, ClientLayGuildHallFloorMessage, ClientLeaveGuildHallFloorMessage, ClientRequestGuildHallFloorMessage,
+  ClientSetGuildHallStyleMessage, GuildHallFloor, GuildHallFurnishing, GuildHallStyle, GuildHallStyles, ServerGuildHallFloorMessage,
+} from './systems/GuildHallTypes.js';
+export type {
+  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkAmountKind, GuildPerkDefinition, GuildPerkEffect,
   GuildPerkEffectKind, GuildPerkStanding, GuildPerkView, ServerGuildProgressMessage,
 } from './systems/GuildLevels.js';
 

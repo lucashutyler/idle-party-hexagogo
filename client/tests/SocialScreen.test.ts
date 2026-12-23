@@ -78,6 +78,7 @@ function setup() {
 
   const worldCache = {
     hasArenas: () => false,
+    hasGuildHall: () => false,
     getSkillContent: () => ({ skills: {} }),
     getTileOn: () => ({ zone: 'zone_key' }),
     getSlotSchedule: () => [],
@@ -106,6 +107,33 @@ function setup() {
 function press(target: Element): void {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
 }
+
+describe('SocialScreen guild hall', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('shows the hall the player has found, before the map was ever opened, and says when there is none yet', () => {
+    const t = setup();
+    const showRoom = vi.fn();
+    const openRoom = vi.fn();
+    t.screen.setShowRoom(showRoom, openRoom);
+    const social = { guild: { id: 'g', name: 'Guild', leaderUsername: 'bob' }, guildMembers: [{ username: 'alice', role: 'member' }] };
+    const button = () => document.querySelector<HTMLElement>('[data-guild-tool="hall"]');
+    t.push([], social);
+    t.screen.setSubTab('guild');
+    t.screen.onActivate();
+    expect(button()).toBeNull();
+    Object.assign((t.screen as unknown as { worldCache: object }).worldCache, {
+      hasGuildHall: () => true, foundGuildHall: (unlocked: string[], mapId: string) => (unlocked.includes('hall') && mapId === 'isle' ? { id: 'hall' } : undefined),
+    });
+    t.push([], social, { unlocked: [], currentMapId: 'isle' });
+    button()!.click();
+    expect(openRoom).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('haven\'t found a guild hall yet');
+    t.push([], social, { unlocked: ['hall'], currentMapId: 'isle' });
+    button()!.click();
+    expect(openRoom).toHaveBeenCalledWith('hall');
+  });
+});
 
 describe('SocialScreen guild events', () => {
   afterEach(() => { sessionStorage.clear(); document.body.innerHTML = ''; });

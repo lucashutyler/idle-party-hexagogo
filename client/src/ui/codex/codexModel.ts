@@ -194,7 +194,9 @@ export function buildCodexIndex(codex: ServerCodexMessage | null, state: ServerS
     const table = tables.get(codexTableKey(tile));
     if (table) {
       tableOfRoom.set(id, table);
-      for (const monsterId of table.monsters) if (monsters.has(monsterId)) push(roomsOfMonster, monsterId, id);
+      // Training there gives no drops, kills or quest progress, so it is no place to hunt.
+      const isHall = world.getTileTypeDef(tile.type)?.guildHall === true;
+      if (!isHall) for (const monsterId of table.monsters) if (monsters.has(monsterId)) push(roomsOfMonster, monsterId, id);
     }
     if (tile.shopId && shops.has(tile.shopId)) push(roomsOfShop, tile.shopId, id);
     if (tile.dungeonId) push(entrancesOfDungeon, tile.dungeonId, id);

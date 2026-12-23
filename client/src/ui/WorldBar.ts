@@ -77,8 +77,8 @@ function showBossList(bosses: readonly ClientBoss[], showRoom: (roomId: string) 
 }
 
 function barHtml({ title, detail }: WorldStatus): string {
-  return `<button type="button" class="world-bar" aria-label="${escapeHtml(`${title}. ${detail}`)}">`
-    + `<span class="world-bar-title">${escapeHtml(title)}</span>`
+  return `<button type="button" class="world-bar">`
+    + `<span class="world-bar-title">${escapeHtml(title)}</span><span class="visually-hidden">. </span>`
     + `<span class="world-bar-detail">${escapeHtml(detail)}</span></button>`;
 }
 

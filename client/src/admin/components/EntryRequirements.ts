@@ -47,6 +47,9 @@ export function entryRequirementsHtml(opts: EntryRequirementsOptions): string {
         <label>Min Level
           <input type="number" id="${idPrefix}-min-level" min="1" step="1" placeholder="(none)" value="${current?.minLevel ?? ''}"${disabled}>
         </label>
+        <label title="Everyone must be in the party owner's guild or its ally, and that guild must have this level.">Min Guild Level
+          <input type="number" id="${idPrefix}-min-guild-level" min="1" step="1" placeholder="(none)" value="${current?.minGuildLevel ?? ''}"${disabled}>
+        </label>
       </div>
       <div class="admin-form-label-text">Required Quests (all must be completed)</div>
       <div class="admin-checklist">${questRows}</div>
@@ -67,6 +70,10 @@ export function readEntryRequirements(idPrefix: string, root: ParentNode = docum
   const levelInput = root.querySelector(`#${idPrefix}-min-level`) as HTMLInputElement | null;
   const minLevel = Number(levelInput?.value);
   if (levelInput?.value && Number.isFinite(minLevel) && minLevel >= 1) out.minLevel = Math.floor(minLevel);
+
+  const guildInput = root.querySelector(`#${idPrefix}-min-guild-level`) as HTMLInputElement | null;
+  const minGuildLevel = Number(guildInput?.value);
+  if (guildInput?.value && Number.isFinite(minGuildLevel) && minGuildLevel >= 1) out.minGuildLevel = Math.floor(minGuildLevel);
 
   const questIds: string[] = [];
   for (const el of root.querySelectorAll(`[data-${idPrefix}-quest]`)) {
@@ -89,5 +96,6 @@ export function summarizeEntryRequirements(
   if (reqs.requiredItemId) parts.push(`item:${itemName(reqs.requiredItemId)}`);
   if (reqs.minLevel !== undefined) parts.push(`lvl:${reqs.minLevel}`);
   for (const q of reqs.requiredQuestIds ?? []) parts.push(`quest:${questName(q)}`);
+  if (reqs.minGuildLevel !== undefined) parts.push(`guild lvl:${reqs.minGuildLevel}`);
   return parts.join(', ');
 }

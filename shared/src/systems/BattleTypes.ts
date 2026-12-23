@@ -316,8 +316,12 @@ export interface ServerStateMessage {
   dungeonFinder?: import('./DungeonFinderTypes.js').DungeonFinderState;
   /** What the finder last told the player, such as why a search ended. */
   dungeonFinderNote?: string;
+  /** Present only while the party stands in a guild hall, where fights pay nothing. */
+  guildHall?: import('./GuildHallTypes.js').ClientGuildHall;
   /** The player's notice on the inn board. Absent without one, and in a world that has no inn. */
   innNotice?: InnNotice;
+  /** The player's own home, for getting to it from anywhere. Absent without one. */
+  home?: { name?: string };
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */
@@ -498,6 +502,8 @@ export interface ServerMoveBlockedMessage {
   questName?: string;
   /** Level gates only. */
   minLevel?: number;
+  /** Guild gates only, when the guild's level is too low. */
+  minGuildLevel?: number;
   /** The room whose gate failed; for a door, the room the door is in. */
   roomId?: string;
   onRoute?: true;
@@ -541,8 +547,11 @@ export interface ClientSetActionOrderMessage {
  * Machine-readable tag on an `error` message, for the cases a screen needs to react
  * to rather than just log. Most errors carry no code.
  */
-export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'season_refused' | 'arena_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
+import type { ServerGuildHallFloorMessage } from './GuildHallTypes.js';
+import type { ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage } from './HomeTypes.js';
+
+export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'home_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'hall_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'season_refused' | 'arena_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -583,6 +592,10 @@ export type ServerMessage =
   | ServerGuildLogMessage
   | ServerGuildListMessage
   | ServerInnBoardMessage
+  | ServerGuildHallFloorMessage
+  | ServerHomesMessage
+  | ServerHomeViewMessage
+  | ServerHomeInvitedMessage
   | ServerMarketPageMessage
   | ServerMarketResultMessage
   | ServerDiceResultMessage
@@ -637,6 +650,8 @@ export interface PlayerProfileMessage {
   place?: PlayerPlace;
   /** They offer to help new players. */
   mentor?: true;
+  /** Their home lets the viewer in. `here`: both are where it is. `roomId`: where to go, when the viewer has found it. */
+  home?: { here?: true; roomId?: string };
   look?: PlayerLook;
   wornNames?: WornNames;
 }

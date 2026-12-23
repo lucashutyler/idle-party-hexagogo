@@ -21,6 +21,11 @@ describe('metMonsterNames', () => {
     expect(metMonsterNames({ id: 'field', zone: 'vale' }, next)).toEqual(['Rat', 'Bat']);
   });
 
+  it('says nothing about a guild hall without known monsters, as training never makes one known', () => {
+    expect(metMonsterNames({ id: 'lair', zone: 'vale', encounterTable: TABLE }, CODEX, true)).toBeNull();
+    expect(metMonsterNames({ id: 'den', zone: 'vale', encounterTable: TABLE }, CODEX, true)).toEqual(['Bat']);
+  });
+
   it('shortens a long list and never counts the unmet', () => {
     expect(metMonstersText(['A', 'B', 'C', 'D', 'E'], 3)).toBe('A, B, C +2 more');
     expect(metMonstersText(['A'], 3)).toBe('A');

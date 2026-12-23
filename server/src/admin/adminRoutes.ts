@@ -13,13 +13,13 @@ import type { WorldPlaces } from '../auth/WorldPlaces.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
-  ALL_CLASS_NAMES, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
-  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
+  ALL_CLASS_NAMES, furnishingProblems, homePlanCountProblem, homePlanProblems, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
+  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, guildHallRoomProblems, guildHallTypeProblems, homePlanKindProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
   TileTypeDefinition, TileTypeLook, CutsceneDefinition, BossSchedule, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
-  SkillSlotType, GuildWarAdminStatus, WorldPlacesReport, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, ArenaDefinition, FactionDefinition, EmoteDefinition,
+  SkillSlotType, GuildWarAdminStatus, WorldPlacesReport, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, ArenaDefinition, FactionDefinition, HomePlanDefinition, EmoteDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -28,6 +28,8 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
+import { hallTypeRoomProblems, isGuildHall } from '../game/GuildHalls.js';
+import { changedHomePlanKindProblems } from '../game/HomeContent.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
 import { arenaProblemsIn } from '../game/ArenaContent.js';
@@ -51,7 +53,7 @@ import { serverInfo } from '../serverInfo.js';
 import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, dungeonRoguelikeProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
-import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseInn, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseHomePlanIds, parseInn, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -578,6 +580,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       seasons: content.getAllSeasons(),
       arenas: content.getAllArenas(),
       factions: content.getAllFactions(),
+      homePlans: content.getAllHomePlans(),
       emotes: content.getAllEmotes(),
       gameRules: content.getGameRules(),
       world: content.getWorld(),
@@ -613,6 +616,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: roomInn.error });
       return;
     }
+    const roomHomes = parseHomePlanIds(req.body.homePlanIds);
+    if ('error' in roomHomes) {
+      res.status(400).json({ error: roomHomes.error });
+      return;
+    }
     const roomEffects = parseRoomEffects(req.body.effects);
     if ('error' in roomEffects) {
       res.status(400).json({ error: roomEffects.error });
@@ -634,7 +642,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, inn: roomInn.inn, effects: roomEffects.effects, harvest: roomHarvest.harvest, defendable: guildBattle.defendable };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, inn: roomInn.inn, homePlanIds: roomHomes.homePlanIds, effects: roomEffects.effects, harvest: roomHarvest.harvest, defendable: guildBattle.defendable };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -644,6 +652,12 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const content = getContentStore();
       const locked = lockedByStandingProblem({ rooms: [tileInput] }, Object.values(content.getAllQuests()));
       if (locked) { res.status(400).json({ error: locked }); return; }
+      const hall = isGuildHall(content, tileInput) ? guildHallRoomProblems(tileInput, content.getWorld()) : [];
+      if (hall.length > 0) { res.status(400).json({ error: `${name} ${hall.join(' ')}` }); return; }
+      const noPlan = roomHomes.homePlanIds?.find(id => !content.getHomePlan(id));
+      if (noPlan) { res.status(400).json({ error: `There is no home plan '${noPlan}'.` }); return; }
+      const wrongKind = homePlanKindProblems(tileInput, isGuildHall(content, tileInput), id => content.getHomePlan(id));
+      if (wrongKind.length > 0) { res.status(400).json({ error: `${name} ${wrongKind.join(' ')}` }); return; }
       const result = await content.addOrUpdateTile({ id: '', ...tileInput });
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       const relocated = rebuildGrid();
@@ -911,7 +925,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         errors.push(`Item at index ${i}: missing required fields (id, name, rarity)`);
         continue;
       }
-      errors.push(...[...runeProblems(item), ...combatScrollProblems(item)].map(problem => `Item at index ${i}: ${problem}`));
+      errors.push(...[...runeProblems(item), ...combatScrollProblems(item), ...furnishingProblems(item)].map(problem => `Item at index ${i}: ${problem}`));
       for (const problem of itemElementResistProblems(item)) errors.push(`Item at index ${i}: ${problem}`);
     }
     if (errors.length > 0) {
@@ -940,7 +954,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: 'Missing required fields: id, name, rarity' });
       return;
     }
-    const wrongUse = [...runeProblems(item), ...combatScrollProblems(item)];
+    const wrongUse = [...runeProblems(item), ...combatScrollProblems(item), ...furnishingProblems(item)];
     if (wrongUse.length > 0) {
       res.status(400).json({ error: `Item '${item.id}' ${wrongUse.join(' ')}` });
       return;
@@ -1778,6 +1792,47 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     res.json({ success: true, factions: content.getAllFactions() });
   });
 
+  // ── Home plan endpoints ──────────────────────────────────
+
+  router.get('/home-plans', (_req, res) => {
+    res.json({ homePlans: getContentStore().getAllHomePlans() });
+  });
+
+  /** Add or update a home plan. Supports ?versionId= for draft editing. */
+  router.put('/home-plans/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const plan: HomePlanDefinition = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertHomePlan(versionId, plan);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, homePlans: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const plans = content.getAllHomePlans();
+    const tooMany = content.getHomePlan(plan.id) ? null : homePlanCountProblem(Object.keys(plans).length + 1);
+    const problems = [...homePlanProblems(plan), ...(tooMany ? [tooMany] : [])];
+    if (problems.length === 0) problems.push(...changedHomePlanKindProblems(content, plan));
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateHomePlan(plan);
+    res.json({ success: true, homePlans: content.getAllHomePlans() });
+  });
+
+  /** Delete a home plan. Supports ?versionId= for draft editing. */
+  router.delete('/home-plans/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteHomePlan(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, homePlans: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteHomePlan(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, homePlans: content.getAllHomePlans() });
+  });
+
   // ── Emote endpoints ──────────────────────────────────────
 
   router.get('/emotes', (_req, res) => {
@@ -2097,7 +2152,13 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       effects: typeEffects.effects,
       look: look ?? undefined,
       harvest: typeHarvest.harvest,
+      guildHall: req.body.guildHall === true ? true : undefined,
     };
+    const hallProblems = guildHallTypeProblems(def);
+    if (hallProblems.length > 0) {
+      res.status(400).json({ error: `Tile type '${tileTypeId}' ${hallProblems.join(' ')}` });
+      return;
+    }
 
     if (versionId) {
       const result = await draftEditor.upsertTileType(versionId, def, keepsLook);
@@ -2107,7 +2168,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const content = getContentStore();
       const locked = lockedByStandingProblem({ tileTypes: [def] }, Object.values(content.getAllQuests()));
       if (locked) { res.status(400).json({ error: locked }); return; }
+      const roomProblems = hallTypeRoomProblems(content, tileTypeId, def.guildHall === true);
+      if (roomProblems.length > 0) { res.status(400).json({ error: roomProblems.join(' ') }); return; }
+      const wasHall = isGuildHall(content, { type: tileTypeId });
       await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
+      if (wasHall !== isGuildHall(content, { type: tileTypeId })) rebuildGrid();
       res.json({ success: true, tileTypes: content.getAllTileTypes() });
     }
   });
@@ -2369,6 +2434,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const seasonsRecord = toRecord(draftEditor.getContentArray('seasons', snapshot) as SeasonDefinition[]);
     const arenasRecord = toRecord(draftEditor.getContentArray('arenas', snapshot) as ArenaDefinition[]);
     const factionsRecord = toRecord(draftEditor.getContentArray('factions', snapshot) as FactionDefinition[]);
+    const homePlansRecord = toRecord(draftEditor.getContentArray('homePlans', snapshot) as HomePlanDefinition[]);
     const emotesRecord = toRecord(draftEditor.getContentArray('emotes', snapshot) as EmoteDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
@@ -2381,7 +2447,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, bossSchedules: bossSchedulesRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, seasons: seasonsRecord, arenas: arenasRecord, factions: factionsRecord, emotes: emotesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, bossSchedules: bossSchedulesRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, seasons: seasonsRecord, arenas: arenasRecord, factions: factionsRecord, homePlans: homePlansRecord, emotes: emotesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */

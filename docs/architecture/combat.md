@@ -287,6 +287,12 @@ A stunned player doesn't drink. Each drink starts the drinker's shared cooldown 
 
 An active elixir's percents for XP, coins and drops are described under [Fight modifiers](#fight-modifiers). The rest is not an engine feature: its bonuses join the player's set bonuses before the fight is built (`content.md` → Crafting and enhancements).
 
+## Training in a guild hall
+
+A fight that begins in a guild hall (`PartyBattleEntry.training`, set in `createCombatForParty`) pays and counts nothing: no XP, gold, drops, quest progress, kill counts, mastery, guild XP, achievements, weekly numbers, Codex entries, XP gauge or fight outcomes. A win writes "Training win" and opens only neighbouring rooms that are halls too. Potions are left out of the fight and combat scrolls are refused, so nothing is used up. Elixirs run on the clock as everywhere. A timed boss never appears there. A fight already begun when a deploy makes the room a hall still pays.
+
+Auto-retreat works, but never picks a hall as the room to fall back to.
+
 ## Combat scrolls
 
 An item with `combatScroll` (`CombatScrolls.ts`) is used by hand during a fight, on the player or an ally:

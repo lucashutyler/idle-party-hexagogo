@@ -25,6 +25,11 @@ describe('resolveNotificationNavigation', () => {
     expect(resolveNotificationNavigation(entryFor('boss_rising'))).toEqual({ kind: 'boss' });
   });
 
+  it('opens the room of a home, or Friends when it is not found yet', () => {
+    expect(resolveNotificationNavigation(entryFor('home_invite', { roomId: 'r1', fromUsername: 'Bo' }))).toEqual({ kind: 'room', roomId: 'r1' });
+    expect(resolveNotificationNavigation(entryFor('home_invite', { fromUsername: 'Bo' }))).toEqual({ kind: 'friends' });
+  });
+
   it('opens the season that started, or the one that ended', () => {
     expect(resolveNotificationNavigation(entryFor('season_started'))).toEqual({ kind: 'season', part: 'now' });
     expect(resolveNotificationNavigation(entryFor('season_ended'))).toEqual({ kind: 'season', part: 'past' });
@@ -44,7 +49,7 @@ describe('resolveNotificationNavigation', () => {
 
   it('routes every guild-category event to the guild target', () => {
     const guildEvents = NOTIFICATION_EVENT_REGISTRY.filter(d => d.category === 'guild').map(d => d.eventKey);
-    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_promoted', 'guild_demoted', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined', 'guild_achievement', 'guild_level', 'guild_event_reminder', 'guild_alliance_offered', 'guild_alliance_changed']);
+    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_promoted', 'guild_demoted', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined', 'guild_achievement', 'guild_level', 'guild_event_reminder', 'guild_alliance_offered', 'guild_hall_left', 'guild_alliance_changed']);
     for (const eventKey of guildEvents) {
       expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'guild' });
     }
