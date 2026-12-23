@@ -180,7 +180,9 @@ describe('furnishing', () => {
         case 4: w.plans.oak.cols = 3 + pick(2); w.deploy(); break;
         default: w.edit('ann', { op: 'place', itemId, ...spot });
       }
-      vi.advanceTimersByTime(1_100);
+      // The limit on changes only needs the clock. The game itself runs now and then: every fight of nine minutes is slow.
+      if (i % 10 === 0) vi.advanceTimersByTime(1_100);
+      else vi.setSystemTime(Date.now() + 1_100);
       expect(total()).toBe(12);
     }
   });
