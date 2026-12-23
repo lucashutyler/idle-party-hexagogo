@@ -8,6 +8,9 @@ import {
   runeProblems,
   combatScrollProblems,
   worldEventProblems,
+  guildHallRoomProblems,
+  guildHallTypeProblems,
+  isGuildHallType,
   themeCountProblem,
   themeProblems,
   ENHANCE_ACTIONS,
@@ -314,6 +317,9 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (reqs.minLevel !== undefined && (!Number.isFinite(reqs.minLevel) || reqs.minLevel < 1)) {
       problems.push(`${label} entryRequirements.minLevel must be at least 1.`);
     }
+    if (reqs.minGuildLevel !== undefined && (!Number.isInteger(reqs.minGuildLevel) || reqs.minGuildLevel < 1)) {
+      problems.push(`${label} entryRequirements.minGuildLevel must be a whole number of at least 1.`);
+    }
   };
 
   const checkEffects = (effects: RoomEffectsOverride | undefined, label: string): void => {
@@ -492,6 +498,9 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       }
     }
     if (tile.defendable) checkDefendable(tile, tile.defendable);
+    if (isGuildHallType(tileTypes.get(tile.type))) {
+      problems.push(...guildHallRoomProblems(tile, snapshot.world).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));
+    }
     (tile.transitions ?? []).forEach((transition, index) => {
       const target = tileById.get(transition.tileId);
       if (!target || target.mapId !== transition.mapId) {
@@ -603,6 +612,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     checkRoomRequirements(tileType.entryRequirements, `Tile type '${tileType.id}'`);
     checkEffects(tileType.effects, `Tile type '${tileType.id}'`);
     checkHarvest(tileType.harvest, `Tile type '${tileType.id}'`);
+    problems.push(...guildHallTypeProblems(tileType).map(problem => `Tile type '${tileType.id}' ${problem}`));
     if (tileType.look === undefined) continue;
     const wrong = tileLookProblems(tileType.id, tileType.look);
     problems.push(...wrong.map(problem => `Tile type '${tileType.id}' ${problem}`));

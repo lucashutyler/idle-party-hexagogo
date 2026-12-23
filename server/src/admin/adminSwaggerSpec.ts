@@ -914,6 +914,10 @@ const sharedComponents = {
           description: 'Quests every member must have completed (turned in).',
           items: { type: 'string' },
         },
+        minGuildLevel: {
+          type: 'integer', minimum: 1,
+          description: "Everyone must be in the party owner's guild or its ally, and that guild must have this level.",
+        },
       },
     },
     HarvestNode: {
@@ -956,6 +960,10 @@ const sharedComponents = {
         },
         look: { $ref: '#/components/schemas/TileTypeLook' },
         harvest: { $ref: '#/components/schemas/HarvestNode', description: 'What players can gather in every room of this type that has no node of its own.' },
+        guildHall: {
+          type: 'boolean', enum: [true],
+          description: 'Makes every room of this type a guild hall: only parties of one guild (allies included) get in, each guild has a copy of its own, and fights there pay and count nothing. Left out for any other type.',
+        },
       },
     },
     AssetKindInfo: {

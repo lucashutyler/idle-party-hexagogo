@@ -20,6 +20,7 @@ import {
   occurrenceId,
   rollDungeonRewards,
   rewardAppliesToClass,
+  hostGuildOf,
   validateRoomEntry,
   buildClientCombatSnapshot,
   combatScrollsWork,
@@ -93,7 +94,8 @@ import type {
   RoomEntryLabels,
   RoomEntryFailure,
   SoloHelpRules,
-  RoomEntryRequirements,
+  RoomEntryGuild,
+  RoomGate,
   HiredHenchman,
   EncounterDefinition,
   EncounterTableEntry,
@@ -140,6 +142,7 @@ import { AUTO_RETREAT_SKIP_WINDOW, decideAutoRetreat, doorRetreatDelayMs, isKnow
 import type { RelocateCause, RetreatCandidate } from './AutoRetreat.js';
 import type { PlayerSession } from './PlayerSession.js';
 import type { GameOutcomeSink } from './GameOutcomes.js';
+import { isGuildHall } from './GuildHalls.js';
 import type { FullClear } from './DungeonRecords.js';
 import type { CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ContentStore } from './ContentStore.js';
@@ -314,6 +317,8 @@ interface PartyBattleEntry {
   boss?: BossAppearance & { unpaid: string[] };
   /** The appearance the party lost to or ran from. It fights the room's usual monsters until told otherwise. */
   bossStoodDown?: string;
+  /** The current fight began in a guild hall: it pays and counts nothing. */
+  training?: true;
   /** What the current fight pays by, in a dungeon too. */
   fightConditions?: FightConditions;
   /** Taken when the current fight began, as its stats were. */
@@ -345,6 +350,9 @@ interface PartyFogCache {
 }
 
 type Notifier = (username: string, eventKey: string, vars: { title: string; body: string }) => void;
+
+/** Why a trip to a party can't be made; 'guild_hall' when it stands in a guild's copy of a hall the traveller wouldn't get into. */
+export type TripFailure = RoomEntryFailure | 'unreachable' | 'guild_hall';
 
 /** Result of a dungeon entry attempt. */
 export type DungeonEntryResult = { success: true } | { success: false; error: string };
@@ -393,6 +401,8 @@ export class PartyBattleManager {
   private outcomes?: GameOutcomeSink;
   private conditions: () => FightConditions = () => NO_CONDITIONS;
   private bossAt: (tileId: string) => BossAppearance | null = () => null;
+  private guildOf: (username: string) => RoomEntryGuild | undefined = () => undefined;
+  private isPartyOwner: (username: string) => boolean = () => false;
   private keyingParty = false;
   private gaugeRooms = new Map<string, GaugeRoom>();
   private gaugeRoomsEpoch = -1;
@@ -419,6 +429,12 @@ export class PartyBattleManager {
   ): void {
     this.getPartyHenchmen = getPartyHenchmen;
     this.dismissHenchmenOffMap = dismissHenchmenOffMap;
+  }
+
+  /** Wire what a guild gate needs to know. Unwired, nobody is in a guild. */
+  setGuildLookups(guildOf: (username: string) => RoomEntryGuild | undefined, isPartyOwner: (username: string) => boolean): void {
+    this.guildOf = guildOf;
+    this.isPartyOwner = isPartyOwner;
   }
 
   /** Wire the live combat stream to the sockets. Called once by PlayerManager at boot. */
@@ -532,7 +548,7 @@ export class PartyBattleManager {
       () => this.createCombatForParty(partyId),
       {
         onBattleStart: () => {
-          for (const m of members) {
+          for (const m of this.entries.get(partyId)?.training ? [] : members) {
             this.getSession(m)?.incrementBattleCount();
           }
           this.afterBattleStart(partyId);
@@ -575,7 +591,8 @@ export class PartyBattleManager {
         canMoveToNextTile: () => {
           const nextTile = serverParty.nextTile;
           if (!nextTile) return serverParty.doorStepDue;
-          // Fog only: entry requirements were checked when the move was ordered.
+          // Entry requirements were checked when the move was ordered, but a guild can be lost on the way.
+          if (nextTile.isGuildHall && this.checkRoomEntry(members, nextTile.entryRequirements)) return false;
           return this.foundByAll(members, nextTile.id);
         },
       },
@@ -638,10 +655,11 @@ export class PartyBattleManager {
    * What would stop `username` alone, from `fromPartyId`'s room, travelling to `toPartyId`'s room: a gate, no way at all, or null.
    * Fog never stops a trip. Changes nothing. See docs/architecture/social.md → Travelling to join.
    */
-  tripFailure(username: string, fromPartyId: string, toPartyId: string): RoomEntryFailure | 'unreachable' | null {
+  tripFailure(username: string, fromPartyId: string, toPartyId: string): TripFailure | null {
     const from = this.entries.get(fromPartyId);
     const to = this.entries.get(toPartyId);
     if (!from || !to) return 'unreachable';
+    if (!this.fitsInHallOf(username, toPartyId)) return 'guild_hall';
     if (from.serverParty.tile.id === to.serverParty.tile.id) return null;
     return this.roomTargetFailure({ ...from, members: new Set([username]) }, to.serverParty.tile.id, { throughFog: true });
   }
@@ -655,10 +673,11 @@ export class PartyBattleManager {
   }
 
   /** What would stop a whole party travelling to `toPartyId`'s room, as {@link tripFailure} reads it for one player. */
-  partyTripFailure(fromPartyId: string, toPartyId: string): RoomEntryFailure | 'unreachable' | null {
+  partyTripFailure(fromPartyId: string, toPartyId: string): TripFailure | null {
     const from = this.entries.get(fromPartyId);
     const to = this.entries.get(toPartyId);
     if (!from || !to) return 'unreachable';
+    if (!this.reachesHallOf(fromPartyId, toPartyId)) return 'guild_hall';
     if (from.serverParty.tile.id === to.serverParty.tile.id) return null;
     return this.roomTargetFailure(from, to.serverParty.tile.id, { throughFog: true });
   }
@@ -833,6 +852,7 @@ export class PartyBattleManager {
   useCombatScroll(partyId: string, battleId: number, use: CombatScrollUse, spend: () => void): CombatScrollRefusal | null {
     const entry = this.entries.get(partyId);
     if (!entry?.members.has(use.username)) return 'not_in_fight';
+    if (entry.training) return 'easy_fight';
     const special = !!entry.dungeonRun || !!entry.boss;
     let refusal: CombatScrollRefusal | null = null;
     const live = entry.battleTimer.act(battleId, combat => {
@@ -1132,6 +1152,7 @@ export class PartyBattleManager {
         continue;
       }
       infos.push({
+        ...this.guildSeat(username),
         username,
         level: session.getLevel(),
         equippedItemIds: session.getEquippedBaseIds(),
@@ -1139,6 +1160,15 @@ export class PartyBattleManager {
       });
     }
     return infos;
+  }
+
+  private guildSeat(username: string): Pick<RoomEntryMemberInfo, 'guild' | 'owner'> {
+    const guild = this.guildOf(username);
+    return { ...(guild ? { guild } : {}), ...(this.isPartyOwner(username) ? { owner: true as const } : {}) };
+  }
+
+  private hostGuildId(members: Iterable<string>): string | undefined {
+    return hostGuildOf([...members].map(username => this.guildSeat(username)))?.id;
   }
 
   /** Content-backed display names so gate rejections read as player-facing prose. */
@@ -1160,7 +1190,7 @@ export class PartyBattleManager {
   }
 
   /** Evaluate one gate against a party. Returns the unmet requirement, or null. */
-  private checkRoomEntry(members: ReadonlySet<string>, reqs: RoomEntryRequirements | undefined): RoomEntryFailure | null {
+  private checkRoomEntry(members: ReadonlySet<string>, reqs: RoomGate | undefined): RoomEntryFailure | null {
     if (!reqs) return null;
     return validateRoomEntry(reqs, this.buildMemberInfos(members), this.roomLabels());
   }
@@ -1377,7 +1407,7 @@ export class PartyBattleManager {
   }
 
   /** A door's own gate, then the gate of the room behind it. */
-  private doorGates(fromTileId: string, toTileId: string | undefined): (RoomEntryRequirements | undefined)[] {
+  private doorGates(fromTileId: string, toTileId: string | undefined): (RoomGate | undefined)[] {
     const link = this.content.getTileById(fromTileId)?.transitions?.find(t => t.tileId === toTileId);
     if (!link) return [];
     return [link.entryRequirements, this.tileById(link.tileId)?.entryRequirements];
@@ -1584,21 +1614,61 @@ export class PartyBattleManager {
     return this.entries.get(partyId)?.serverParty.currentMapId ?? null;
   }
 
-  /** Whether two parties stand in the same room, on the same map. */
+  /** Whether two parties stand in the same room, on the same map, and in the same copy of a guild hall. */
   isSameRoom(partyIdA: string, partyIdB: string): boolean {
+    return this.onSameTile(partyIdA, partyIdB) && this.roomInstance(partyIdA) === this.roomInstance(partyIdB);
+  }
+
+  private onSameTile(partyIdA: string, partyIdB: string): boolean {
     const a = this.entries.get(partyIdA)?.serverParty;
     const b = this.entries.get(partyIdB)?.serverParty;
     return !!a && !!b && a.currentMapId === b.currentMapId && a.tile.id === b.tile.id;
   }
 
-  /** Check if two parties are at the same tile. */
-  areSameTile(partyIdA: string, partyIdB: string): boolean {
-    const a = this.entries.get(partyIdA);
-    const b = this.entries.get(partyIdB);
-    if (!a || !b) return false;
-    const posA = cubeToOffset(a.serverParty.position);
-    const posB = cubeToOffset(b.serverParty.position);
-    return posA.col === posB.col && posA.row === posB.row;
+  /**
+   * Which copy of its room a party stands in: '' outside guild halls, else the id of the guild whose hall it is.
+   * A party that lost its right to be there shares its copy with nobody until it is moved. See docs/architecture/social.md → Guild halls.
+   */
+  roomInstance(partyId: string): string {
+    const entry = this.entries.get(partyId);
+    if (!entry?.serverParty.tile.isGuildHall) return '';
+    return this.hostGuildId(entry.members) ?? `party:${partyId}`;
+  }
+
+  /** Whether `username` can join `toPartyId` from where they stand. An ally in their own guild's copy of a hall can. */
+  canJoinHere(username: string, fromPartyId: string, toPartyId: string): boolean {
+    return this.onSameTile(fromPartyId, toPartyId) && this.fitsInHallOf(username, toPartyId);
+  }
+
+  /** Whether the hall a party stands in would still be its guild's with `username` in the party. True outside halls. */
+  fitsInHallOf(username: string, partyId: string): boolean {
+    const entry = this.entries.get(partyId);
+    if (!entry?.serverParty.tile.isGuildHall) return true;
+    return this.hostGuildId([...entry.members, username]) === this.roomInstance(partyId);
+  }
+
+  /** Whether `partyId`, walking into the hall `targetPartyId` stands in, would find it there. True outside halls. */
+  reachesHallOf(partyId: string, targetPartyId: string): boolean {
+    const target = this.entries.get(targetPartyId);
+    if (!target?.serverParty.tile.isGuildHall) return true;
+    return this.hostGuildId(this.entries.get(partyId)?.members ?? []) === this.roomInstance(targetPartyId);
+  }
+
+  /** The parties standing in a guild hall they may no longer be in. Stops every route that leads through such a hall. */
+  partiesShutOut(): string[] {
+    const shutOut: string[] = [];
+    for (const [partyId, entry] of this.entries) {
+      const { tile, remainingPath } = entry.serverParty;
+      if (tile.isGuildHall && this.checkRoomEntry(entry.members, tile.entryRequirements)) {
+        shutOut.push(partyId);
+        continue;
+      }
+      const shut = remainingPath.filter(next => next.isGuildHall).map(next => this.checkRoomEntry(entry.members, next.entryRequirements)).find(failure => failure);
+      if (!shut) continue;
+      this.stopRoute(entry, shut.reason);
+      for (const m of entry.members) this.broadcastToMember(m);
+    }
+    return shutOut;
   }
 
   /** Get all party IDs. */
@@ -1757,6 +1827,7 @@ export class PartyBattleManager {
     const zone = entry.serverParty.tile.zone;
     entry.battle = undefined;
     entry.boss = undefined;
+    entry.training = undefined;
     const conditions = this.conditions();
     entry.fightConditions = conditions;
 
@@ -1778,16 +1849,19 @@ export class PartyBattleManager {
     }
     this.logSidelinedHires(entry, highestLevel(roster.filter(p => !p.isHenchman)));
     const { table, tile } = this.encounterSource(tileId, zone);
-    entry.boss = this.bossToFight(entry);
+    if (entry.serverParty.tile.isGuildHall) entry.training = true;
+    entry.boss = entry.training ? undefined : this.bossToFight(entry);
     const rolled = rollEncounter(zone, allMonsters, allZones, allEncounters, entry.boss ? [{ encounterId: entry.boss.schedule.encounterId, weight: 1 }] : table);
-    this.noteCodexFight(players, rolled.monsters, { kind: 'room', encounterId: rolled.entryId || undefined, shopId: tile?.shopId || undefined });
+    if (!entry.training) this.noteCodexFight(players, rolled.monsters, { kind: 'room', encounterId: rolled.entryId || undefined, shopId: tile?.shopId || undefined });
     // Without `entry.battle` a boss fight has no auto-retreat and leaves the room's XP gauge alone.
     if (!entry.boss) {
       entry.battle = { battleId: entry.battleTimer.battleId, tileId, entryId: rolled.entryId, players, conditions };
       entry.recentSkips = [...entry.recentSkips, false].slice(-AUTO_RETREAT_SKIP_WINDOW);
     }
 
-    return createPartyCombatState(players, rolled.monsters, {
+    // Out of the fight only: the roster feeds the forecast keys, which must not change with the room.
+    const fighters = entry.training ? players.map(p => ({ ...p, potions: undefined })) : players;
+    return createPartyCombatState(fighters, rolled.monsters, {
       pace: COMBAT_PACE, monsterGrid: rolled.monsterGrid, modifiers: this.roomModifiers(tileId, conditions), soloHelp: entry.boss ? null : this.soloHelp(),
     });
   }
@@ -1873,6 +1947,10 @@ export class PartyBattleManager {
     this.cancelLiveForecast(entry);
     const combat = entry.battleTimer.currentCombat;
     if (!combat) return;
+    if (entry.training) {
+      this.endTraining(entry, combat, result);
+      return;
+    }
     this.settlePotions(combat);
 
     if (!entry.dungeonRun) this.noteGaugeFight(entry, combat, result);
@@ -1891,10 +1969,18 @@ export class PartyBattleManager {
     if (entry.dungeonRun) this.handleDungeonDefeat(entry);
   }
 
+  private endTraining(entry: PartyBattleEntry, combat: PartyCombatState, result: BattleResult): void {
+    for (const { username } of humansIn(combat)) {
+      const session = this.getSession(username);
+      if (result === 'victory') session?.noteTrainingWin(entry.serverParty.tile);
+      else session?.addLogEntry('Defeat...', 'defeat');
+    }
+  }
+
   /** Before the result is applied: a win can move the run to its next floor, and a loss ends it. */
   private noteFightOutcome(entry: PartyBattleEntry, result: FightResult): void {
     const combat = entry.battleTimer.currentCombat;
-    if (!this.outcomes || !combat) return;
+    if (!this.outcomes || !combat || entry.training) return;
     const fighters = humansIn(combat);
     const run = entry.dungeonRun;
     const tile = entry.serverParty.tile;
@@ -2179,7 +2265,7 @@ export class PartyBattleManager {
     if (known) return known;
     const strata = gaugeStrata(this.resolveEncounterTable(tileId, zoneId), this.content.getAllMonsters(), this.content.getAllEncounters());
     const packXp = strata.map(meanPackXp);
-    const room: GaugeRoom = { strata, packXp, paysXp: packXp.some(xp => xp > 0) };
+    const room: GaugeRoom = { strata, packXp, paysXp: packXp.some(xp => xp > 0) && !isGuildHall(this.content, this.content.getTileById(tileId)) };
     this.gaugeRooms.set(tileId, room);
     return room;
   }
@@ -2478,7 +2564,7 @@ export class PartyBattleManager {
   /**
    * An adjacent room on this map that a member has found, the party may enter, and whose forecast is
    * known to clear the threshold; with none, the same through a door of this room. Never one where a timed boss would be the
-   * party's next fight. 'wait' while rooms are still being forecast or only a boss is in the way;
+   * party's next fight, nor a guild hall, where the party would stay and earn nothing. 'wait' while rooms are still being forecast or only a boss is in the way;
    * 'route' when the route's own next door leads to such a room, so the party only slips away and the route's door step crosses.
    */
   private findRetreatTarget(entry: PartyBattleEntry, battle: OverworldBattle, belowPct: number): RetreatTarget | 'route' | 'wait' | null {
@@ -2491,7 +2577,7 @@ export class PartyBattleManager {
     const epoch = this.content.contentEpoch;
     const found: RetreatCandidate[] = [];
     for (const tile of grid.getAllNeighbors(here.coord)) {
-      if (!tile.isTraversable || tile.id === here.id) continue;
+      if (!tile.isTraversable || tile.isGuildHall || tile.id === here.id) continue;
       if (!this.foundByAll(entry.members, tile.id)) continue;
       if (this.checkRoomEntry(entry.members, tile.entryRequirements)) continue;
       found.push({ tile, forecast: svc.get(roomForecastKey(epoch, pk, tile.id)), previous: tile.id === previousId });
@@ -2540,7 +2626,7 @@ export class PartyBattleManager {
     const candidates: RetreatCandidate[] = [];
     for (const door of doors) {
       const tile = this.grids.get(door.toMapId)?.getTileById(door.toTileId);
-      if (!tile || tile.id === here.id || !this.foundByAll(entry.members, tile.id) || !open(door, tile)) continue;
+      if (!tile || tile.isGuildHall || tile.id === here.id || !this.foundByAll(entry.members, tile.id) || !open(door, tile)) continue;
       if (!planRouteDoors(index, tile.id, here.id, usableBack)) continue;
       candidates.push({ tile, door: door.link, forecast: svc.get(roomForecastKey(epoch, pk, tile.id)), previous: tile.id === arrival?.fromTileId });
     }
@@ -2778,7 +2864,7 @@ export class PartyBattleManager {
 
   isAtEntrance(partyId: string, dungeonId: string): boolean {
     const tile = this.entries.get(partyId)?.serverParty.tile;
-    return !!tile && this.content.getTileById(tile.id)?.dungeonId === dungeonId;
+    return !!tile && !tile.isGuildHall && this.content.getTileById(tile.id)?.dungeonId === dungeonId;
   }
 
   /** Why the party can't enter a dungeon from where it stands, or null. Changes nothing. */

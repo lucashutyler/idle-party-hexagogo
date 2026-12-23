@@ -81,6 +81,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_level', category: 'guild', label: 'Your guild reached a new level', defaultChannels: ['in_app'] },
   { eventKey: 'guild_event_reminder', category: 'guild', label: 'A guild event you answered starts soon', defaultChannels: ['in_app'] },
   { eventKey: 'guild_alliance_offered', category: 'guild', label: 'A guild offered yours an alliance', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_hall_left', category: 'guild', label: 'Moved because your party could no longer stay in a guild hall', defaultChannels: ['in_app'] },
   { eventKey: 'guild_alliance_changed', category: 'guild', label: 'Your guild\'s alliance began or ended', defaultChannels: ['in_app'] },
   { eventKey: 'guild_war_assigned', category: 'guild_combat', label: 'You were put on a team for a guild room', defaultChannels: [] },
   { eventKey: 'guild_war_won', category: 'guild_combat', label: 'Your guild won or kept a guild room', defaultChannels: [] },

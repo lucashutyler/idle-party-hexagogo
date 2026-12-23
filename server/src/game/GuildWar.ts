@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'crypto';
 import {
   GUILD_WAR_LOG_KEEP_DAYS, GUILD_WAR_SENDER, MAX_STACK, MAX_WAR_FIGHTERS,
-  createRng, createRoomBattle, defendableProblems, resolveGuildWarSettings, seedFromKey,
+  createRng, createRoomBattle, defendableProblems, isGuildHallType, resolveGuildWarSettings, seedFromKey,
 } from '@idle-party-rpg/shared';
 import type {
   DefendableRoom, GuildWarMatchSummary, GuildWarSettings, MailboxContents, PartyCombatantInit, RoomBattle, WarFighter, WarFighterSlot, WarGuildRef, WorldTileDefinition,
@@ -42,7 +42,7 @@ export interface WarGuildOutcome {
 }
 
 export interface GuildWarDeps {
-  content: Pick<ContentStore, 'contentEpoch' | 'getWorld' | 'getItem' | 'getZone'>;
+  content: Pick<ContentStore, 'contentEpoch' | 'getWorld' | 'getItem' | 'getZone' | 'getTileType'>;
   guilds: GuildSystem;
   banks: GuildBanks;
   mailboxes: MailboxSystem;
@@ -330,7 +330,7 @@ export class GuildWar {
     const { content } = this.deps;
     if (!this.view || this.view.epoch !== content.contentEpoch) {
       const { tiles, guildWar } = content.getWorld();
-      this.view = { epoch: content.contentEpoch, rooms: new Map(tiles.filter(t => t.defendable).map(t => [t.id, withUsableReward(t)])), settings: resolveGuildWarSettings(guildWar) };
+      this.view = { epoch: content.contentEpoch, rooms: new Map(tiles.filter(t => t.defendable && !isGuildHallType(content.getTileType(t.type))).map(t => [t.id, withUsableReward(t)])), settings: resolveGuildWarSettings(guildWar) };
     }
     return this.view;
   }

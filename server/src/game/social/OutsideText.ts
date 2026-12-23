@@ -44,7 +44,7 @@ const PLURALS: Readonly<Record<string, string>> = {
 };
 
 /** Each says something different, so a summary never counts them together. */
-const ALWAYS_LISTED: ReadonlySet<string> = new Set(['server_announcement', 'world_announcement', 'world_room_gated', 'boss_rising', 'weekly_stats']);
+const ALWAYS_LISTED: ReadonlySet<string> = new Set(['server_announcement', 'world_announcement', 'world_room_gated', 'guild_hall_left', 'boss_rising', 'weekly_stats']);
 
 /** What may leave the game by email or in a summary: never another player's own words. */
 export function outsideBody({ eventKey, body }: Pick<NotificationEntry, 'eventKey' | 'body'>): string {

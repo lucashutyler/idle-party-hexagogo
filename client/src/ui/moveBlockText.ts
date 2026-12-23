@@ -8,14 +8,14 @@ export interface MoveBlockText {
 
 /** What a refusal at a locked room says, naming the members it waits on. See docs/architecture/social.md → Locked rooms. */
 export function describeMoveBlock(
-  msg: Pick<ServerMoveBlockedMessage, 'reason' | 'missingPlayers'>,
+  msg: Pick<ServerMoveBlockedMessage, 'reason' | 'missingPlayers' | 'minGuildLevel'>,
   selfUsername: string,
   party: Pick<GamePartyInfo, 'members'> | null | undefined,
   onlineSet: ReadonlySet<string>,
 ): MoveBlockText {
   const members = party?.members ?? [];
   const others = msg.missingPlayers.filter(name => name !== selfUsername);
-  if (members.length <= 1 || others.length === 0) return { text: msg.reason, removable: [] };
+  if (members.length <= 1 || others.length === 0 || msg.minGuildLevel !== undefined) return { text: msg.reason, removable: [] };
 
   const named = others.map(name => `${name} (${onlineSet.has(name) ? 'online' : 'offline'})`);
   const who = msg.missingPlayers.includes(selfUsername) ? ['you', ...named] : named;

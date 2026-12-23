@@ -498,6 +498,8 @@ export interface ServerMoveBlockedMessage {
   questName?: string;
   /** Level gates only. */
   minLevel?: number;
+  /** Guild gates only, when the guild's level is too low. */
+  minGuildLevel?: number;
   /** The room whose gate failed; for a door, the room the door is in. */
   roomId?: string;
   onRoute?: true;

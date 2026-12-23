@@ -1,6 +1,6 @@
 import { CubeCoord, cubeToPixel, cubeToKey } from './HexUtils.js';
 import { resolveTileRequirements } from '../systems/RoomRequirements.js';
-import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
+import type { RoomEntryRequirements, RoomGate } from '../systems/RoomRequirements.js';
 import type { RoomEffect } from '../systems/FightModifiers.js';
 import type { TileTypeLook } from '../systems/TileLookTypes.js';
 import type { HarvestNode } from '../systems/HarvestTypes.js';
@@ -46,6 +46,8 @@ export interface TileTypeDefinition {
   look?: TileTypeLook;
   /** What players can gather in every room of this type, unless the room says otherwise. */
   harvest?: HarvestNode;
+  /** Makes every room of this type a guild hall. See GuildHall.ts. */
+  guildHall?: true;
 }
 
 export const TILE_CONFIGS: Record<TileType, TileConfig> = {
@@ -186,11 +188,15 @@ export class HexTile {
    * overridden field by field by this room's own. Legacy `requiredItemId` is
    * folded in at both levels. Undefined when the room is ungated.
    */
-  get entryRequirements(): RoomEntryRequirements | undefined {
+  get entryRequirements(): RoomGate | undefined {
     return resolveTileRequirements(
       { entryRequirements: this._entryRequirements, requiredItemId: this._requiredItemId },
       this._tileTypeDef,
     );
+  }
+
+  get isGuildHall(): boolean {
+    return this._tileTypeDef?.guildHall === true;
   }
 
   /** Item that must be equipped to traverse, resolved through the full gate. */

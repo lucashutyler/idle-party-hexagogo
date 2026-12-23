@@ -104,6 +104,7 @@ function toMoveBlockedMessage(failure: RoomEntryFailure, lock: RoomLockInfo | nu
     ...(failure.itemId !== undefined ? { itemId: failure.itemId, itemName: failure.itemName } : {}),
     ...(failure.questId !== undefined ? { questId: failure.questId, questName: failure.questName } : {}),
     ...(failure.minLevel !== undefined ? { minLevel: failure.minLevel } : {}),
+    ...(failure.minGuildLevel !== undefined ? { minGuildLevel: failure.minGuildLevel } : {}),
     ...(failure.roomId !== undefined ? { roomId: failure.roomId } : {}),
     ...(failure.onRoute ? { onRoute: true as const } : {}),
     ...(failure.door ? { door: true as const, doorTileId: failure.doorTileId } : {}),

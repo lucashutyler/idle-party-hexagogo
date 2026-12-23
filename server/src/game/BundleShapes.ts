@@ -257,7 +257,7 @@ const worldEvent = object<WorldEventDefinition>({
   announce: flag.optional(),
 });
 
-const entryRequirements = object<RoomEntryRequirements>({ minLevel: number.optional(), requiredItemId: safeId.optional(), requiredQuestIds: ids(100).optional() }).optional();
+const entryRequirements = object<RoomEntryRequirements>({ minLevel: number.optional(), requiredItemId: safeId.optional(), requiredQuestIds: ids(100).optional(), minGuildLevel: number.optional() }).optional();
 const roomEffects = list(z.strictObject({
   name: name.optional(),
   target: byKind({
@@ -276,7 +276,7 @@ const harvest = object<HarvestNode>({
 
 const tileType = object<TileTypeDefinition>({
   id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(), harvest: harvest.optional(),
-  look: z.unknown().optional(),
+  look: z.unknown().optional(), guildHall: z.literal(true).optional(),
 }).superRefine((entry, ctx) => {
   const { id, look } = entry as TileTypeDefinition;
   if (look === undefined) return;
