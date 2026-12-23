@@ -376,6 +376,10 @@ export class PlayerManager {
   private readonly suspending = new Set<string>();
   /** Out of the game with a save that isn't written yet: it goes with the next pass that works. */
   private readonly unsavedLeavers = new Map<string, PlayerSaveData>();
+  /** Taken out by `takeOut` and not back yet, each trip with an object of its own. */
+  private readonly out = new Map<string, object>();
+  /** How many sessions have ended, so a save read before one did isn't mistaken for the latest. */
+  private endedSessions = 0;
   private nextGiftSweepAt = 0;
   /** Every system that stores usernames. See docs/architecture/social.md → Renames. */
   private readonly usernameKeyed: UsernameKeyed[];
@@ -668,7 +672,12 @@ export class PlayerManager {
     this.accountStore.updateLastActive(username).catch(() => {});
 
     // Try to load saved data from disk (e.g. unbanned player returning)
-    const saveData = this.sessions.has(username) ? null : await this.loadSaveData(username);
+    let saveData: PlayerSaveData | null;
+    let endedBefore: number;
+    do {
+      endedBefore = this.endedSessions;
+      saveData = this.sessions.has(username) ? null : await this.loadSaveData(username);
+    } while (this.endedSessions !== endedBefore && !this.sessions.has(username));
     // Looked up after the wait: another connection of theirs may have made the session meanwhile.
     let session = this.sessions.get(username);
     if (!session) {
@@ -707,6 +716,10 @@ export class PlayerManager {
     // Nobody out of the game has a commission in work: it went back to its owner.
     session.dropCommissionJobs();
     session.setGuildId(this.guilds.getPlayerGuild(username)?.info.id ?? null);
+    if (this.friends.isLoaded(username)) {
+      session.setFriends(this.friends.getFriends(username));
+      session.setOutgoingFriendRequests(this.friends.getOutgoingRequests(username));
+    }
 
     const missed = this.notifications.getInbox(username);
     this.addSession(session, data.claimedGiftIds);
@@ -716,6 +729,7 @@ export class PlayerManager {
     if (session.hasCharacter()) {
       this.restoreSoloParty({ ...data, dungeonRun: undefined });
       this.settleGuildHalls();
+      this.relocateDisplaced([session.getPartyId()!], this.grids, this.content);
     }
     this.rosters.invalidate();
     this.refreshPresence(username);
@@ -742,6 +756,7 @@ export class PlayerManager {
     session.endAway(now);
     const save = structuredClone(withoutResetFields(this.saveDataFor(session)));
     this.unsavedLeavers.set(username, save);
+    this.out.set(username, {});
     this.saveTogether(username);
 
     const partyId = session.getPartyId();
@@ -753,11 +768,18 @@ export class PlayerManager {
     return { save: structuredClone(save) };
   }
 
-  /** Writes what `takeOut` left. Rejects unless it is on disk for certain, since a save pass can end without this player. */
+  /** Writes what `takeOut` left. Rejects unless it is on disk for certain and the player stayed out all along. */
   async saveLeaver(username: string): Promise<void> {
+    const trip = this.out.get(username);
+    const checkStillOut = () => {
+      if (!trip || this.out.get(username) !== trip) throw new Error(`"${username}" is not out of the game`);
+    };
+    checkStillOut();
     await this.saveAll(this.store);
+    checkStillOut();
     if (this.unsavedLeavers.has(username)) throw new Error(`The save of "${username}" could not be written`);
     await this.store.flush(username);
+    checkStillOut();
   }
 
   private takeOutRefusal(username: string): TakeOutRefusal | null {
@@ -791,6 +813,7 @@ export class PlayerManager {
     this.sessions.set(username, session);
     this.giveWaitingCosmetics(session);
     this.unsavedLeavers.delete(username);
+    this.out.delete(username);
     this.friends.initPlayer(username, session.getFriends(), session.getOutgoingFriendRequests());
     this.mailboxes.mergeEntries(username, session.consumeInitialMailbox());
     this.mailboxes.dropClaimed(username, claimedGiftIds);
@@ -818,6 +841,7 @@ export class PlayerManager {
     if (request) this.closeJoinRequest(request);
     this.trips.delete(username);
     this.sessions.delete(username);
+    this.endedSessions++;
   }
 
   removeConnection(ws: WebSocket): void {
@@ -905,6 +929,8 @@ export class PlayerManager {
         await this.saveAll(saveStore);
       } catch (err) {
         console.error(`[PlayerManager] Failed to save "${username}" before their suspension; trying again with the next save:`, err);
+        // The fight went on during that save.
+        this.settleFightOf(username);
         this.unsavedLeavers.set(username, structuredClone(this.saveDataFor(session)));
       }
     }
@@ -947,8 +973,8 @@ export class PlayerManager {
   /** Moves a player, and everything that names them, to a new name in one synchronous step. See docs/architecture/social.md → Renames. */
   renamePlayer(oldUsername: string, newUsername: string): RenameOutcome {
     const session = this.sessions.get(oldUsername);
-    const isBetweenStates = this.suspending.has(oldUsername) || (!session && this.playerConnections.has(oldUsername));
-    const isTaken = this.sessions.has(newUsername) || this.playerConnections.has(newUsername);
+    const isBetweenStates = this.suspending.has(oldUsername) || this.out.has(oldUsername) || (!session && this.playerConnections.has(oldUsername));
+    const isTaken = this.sessions.has(newUsername) || this.out.has(newUsername) || this.playerConnections.has(newUsername);
     if (oldUsername === newUsername || isTaken || isBetweenStates) return 'refused';
 
     const partyId = session?.getPartyId();
@@ -5008,13 +5034,17 @@ export class PlayerManager {
    * Anything short of certain leaves the party alone. See docs/architecture/content.md → Room entry requirements.
    */
   relocateDisplacedParties(grids: WorldGrids, content: ContentStore): number {
+    return this.relocateDisplaced(this.partyBattles.getAllPartyIds(), grids, content);
+  }
+
+  private relocateDisplaced(partyIds: Iterable<string>, grids: WorldGrids, content: ContentStore): number {
     const { defaultMapId, startTile } = content.getWorld();
     const start = grids.get(defaultMapId)?.getTile(offsetToCube(startTile));
     if (!start) return 0;
     const cutOff = this.cutOffCheck(content, start);
     let relocated = 0;
 
-    for (const partyId of this.partyBattles.getAllPartyIds()) {
+    for (const partyId of partyIds) {
       const tile = this.partyBattles.getTile(partyId);
       if (!tile) continue;
       const currentMapId = this.partyBattles.getMapId(partyId) ?? defaultMapId;

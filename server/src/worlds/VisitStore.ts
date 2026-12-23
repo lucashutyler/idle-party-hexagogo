@@ -83,6 +83,7 @@ const TRAVELLER_SUFFIX: Record<TravellerFile, string> = { return: '.json', check
 
 export class JsonVisitStore implements VisitStore {
   private writes: Promise<void> = Promise.resolve();
+  private isFolderOnDisk = false;
 
   constructor(private readonly dir: string = VISIT_DIR) {}
 
@@ -133,6 +134,8 @@ export class JsonVisitStore implements VisitStore {
       await mkdir(this.dir, { recursive: true });
       await writeJsonFileAtomic(path.join(this.dir, name), value, { fsync: true });
       await syncDirectory(this.dir);
+      if (!this.isFolderOnDisk) await syncDirectory(path.dirname(this.dir));
+      this.isFolderOnDisk = true;
     });
   }
 

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DungeonDefinition } from '@idle-party-rpg/shared';
+import { AWAY_MIN_MS } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, HomePlanDefinition } from '@idle-party-rpg/shared';
 import type { PlayerSaveData } from '../src/game/GameStateStore.js';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import { forecastWorld, joinAlice } from './forecastFixture.js';
 import type { ForecastWorld } from './forecastFixture.js';
 import { MarketWorld, START_GEMS, START_GOLD } from './marketFixture.js';
 import { ROOM, setupRouteWorld } from './partyRouteFixture.js';
+import type { RouteWorld } from './partyRouteFixture.js';
 import { fakeWs } from './itemRulesFixture.js';
 
 beforeEach(() => {
@@ -110,6 +112,58 @@ describe('taking a player out of the game and bringing them back', () => {
     for (let cutAt = 1; cutAt <= count; cutAt++) await writes(cutAt);
   });
 
+  it.each<[string, (write: string) => boolean]>([
+    ['works', () => false],
+    ['skips them', write => write === 'journal' || write === 'mailboxes'],
+  ])('never says they are out when a second tab signs in during a save that %s', async (_, failAt) => {
+    w.session('Ada').grantGold(5);
+    takenOut(w.pm, 'Ada');
+    w.disk.failAt = failAt;
+    const saving = w.pm.saveLeaver('Ada');
+    await Promise.all([expect(saving).rejects.toThrow('not out of the game'), w.pm.login(fakeWs(), 'Ada')]);
+    expect(w.gold('Ada')).toBe(START_GOLD + 5);
+    expect(flushed).toEqual([]);
+  });
+
+  it('never says they are out when they come back during the flush, or were never out', async () => {
+    const save = takenOut(w.pm, 'Ada');
+    w.disk.playerStore.flush = async () => { w.pm.bringIn(save); };
+    await expect(w.pm.saveLeaver('Ada')).rejects.toThrow('not out of the game');
+    await expect(w.pm.saveLeaver('Bo')).rejects.toThrow('not out of the game');
+  });
+
+  it('never signs in with a save read before they last left', async () => {
+    takenOut(w.pm, 'Ada');
+    await w.pm.saveLeaver('Ada');
+    const { load } = w.disk.playerStore;
+    let finishRead = () => {};
+    w.disk.playerStore.load = async (name) => {
+      const save = await load(name);
+      await new Promise<void>(resolve => { finishRead = resolve; });
+      return save;
+    };
+    const slowTab = w.pm.login(fakeWs(), 'Ada');
+    await vi.waitFor(() => expect(finishRead).not.toEqual(expect.any(Boolean)));
+    w.disk.playerStore.load = load;
+    await w.pm.login(fakeWs(), 'Ada');
+    w.session('Ada').grantGold(5);
+    takenOut(w.pm, 'Ada');
+    await w.pm.saveLeaver('Ada');
+    finishRead();
+    await slowTab;
+    expect(w.gold('Ada')).toBe(START_GOLD + 5);
+  });
+
+  it('keeps their name until they are back', () => {
+    const { pm } = w;
+    const save = takenOut(pm, 'Ada');
+    for (const ws of pm['playerConnections'].get('Ada')!) pm.removeConnection(ws);
+    expect(pm.renamePlayer('Ada', 'Eve')).toBe('refused');
+    expect(pm.renamePlayer('Bo', 'Ada')).toBe('refused');
+    pm.bringIn(save);
+    expect(pm.renamePlayer('Ada', 'Eve')).toBe('moved');
+  });
+
   it('refuses while someone has no class or is not there', async () => {
     expect(w.pm.takeOut('Nobody')).toEqual({ refusal: 'not_in_game' });
     w.accountNames.push('Dee');
@@ -153,6 +207,41 @@ describe('taking a player out of the game and bringing them back', () => {
     expect(pm.notifications.getInbox('Ada').map(({ id }) => id)).toEqual(['old', 'new']);
     expect(w.mail('Ada').map(({ gold }) => gold)).toEqual([7]);
     expect(pm.friends.getFriends('Ada')).toEqual([]);
+  });
+
+  describe('with a friend request to Bo', () => {
+    let save: PlayerSaveData;
+    const lists = () => ['Ada', 'Bo'].map(name => w.pm.friends.getFriends(name));
+    beforeEach(() => {
+      w.pm.friends.sendRequest('Ada', 'Bo');
+      w.session('Ada').setOutgoingFriendRequests(w.pm.friends.getOutgoingRequests('Ada'));
+      save = takenOut(w.pm, 'Ada');
+      expect(save.outgoingFriendRequests).toHaveLength(1);
+    });
+    const comeBack = () => {
+      const session = w.pm.bringIn(save);
+      expect(session.getFriends()).toEqual(w.pm.friends.getFriends('Ada'));
+      expect(session.getOutgoingFriendRequests()).toEqual(w.pm.friends.getOutgoingRequests('Ada'));
+    };
+
+    it('are friends when Bo said yes meanwhile', () => {
+      w.pm.friends.acceptRequest('Bo', 'Ada');
+      comeBack();
+      expect(lists()).toEqual([['Bo'], ['Ada']]);
+      expect(w.pm.friends.getIncomingRequests('Bo')).toEqual([]);
+    });
+
+    it('are not asking again when Bo said no', () => {
+      w.pm.friends.declineRequest('Bo', 'Ada');
+      comeBack();
+      expect(lists()).toEqual([[], []]);
+      expect(w.pm.friends.getIncomingRequests('Bo')).toEqual([]);
+    });
+
+    it('still ask when Bo said nothing', () => {
+      comeBack();
+      expect(w.pm.friends.getIncomingRequests('Bo')).toHaveLength(1);
+    });
   });
 
   it('keeps their hires and auto run, which a sign-in after a suspension does not', async () => {
@@ -238,6 +327,90 @@ describe('taking a player out of a party', () => {
   });
 });
 
+describe('coming back to a room that changed meanwhile', () => {
+  const changeCamp = (w: RouteWorld, change: object) => {
+    Object.assign(w.content.getTileById(ROOM.camp)!, change);
+    w.grids.rebuild();
+    w.pm.partyBattles.refreshAllPartyTiles(w.grids);
+    return w.pm.relocateDisplacedParties(w.grids, w.content);
+  };
+  const cases: [string, object, string][] = [
+    ['blocked', { type: 'cliff' }, 'blocked now'],
+    ['newly gated', { entryRequirements: { minLevel: 25 } }, 'Level 25'],
+  ];
+
+  it.each(cases)('starts in the start room when it is %s, as those who stayed', async (_, change, why) => {
+    const w = await setupRouteWorld(['alice', 'bob']);
+    for (const name of ['alice', 'bob']) w.placeParty(name, 'camp');
+    const save = takenOut(w.pm, 'alice');
+    expect(changeCamp(w, change)).toBe(1);
+    w.pm.bringIn(save);
+    expect([w.roomOf('alice'), w.roomOf('bob')]).toEqual([ROOM.home, ROOM.home]);
+    expect(w.logOf('alice').some(line => line.includes(why))).toBe(true);
+  });
+
+  it('starts in the start room when no path leads there, and moves nobody else', async () => {
+    const door = { from: 'home', to: 'isle' } as const;
+    const w = await setupRouteWorld(['alice', 'bob'], { doors: [door] });
+    for (const name of ['alice', 'bob']) w.placeParty(name, 'isle');
+    const save = takenOut(w.pm, 'alice');
+    delete w.content.getTileById(ROOM.home)!.transitions;
+    w.grids.rebuild();
+    w.pm.bringIn(save);
+    expect([w.roomOf('alice'), w.roomOf('bob')]).toEqual([ROOM.home, ROOM.isle]);
+  });
+});
+
+describe('what a player who is taken out was in the middle of', () => {
+  it('looking for a dungeon group, or in one', async () => {
+    const den: DungeonDefinition = { id: 'den', name: 'Den', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [] }], entryRequirements: { maxPartySize: 2 } };
+    const w = await setupRouteWorld(['alice', 'bob'], { dungeon: { definition: den, entrance: 'camp' } });
+    const look = (name: string) => {
+      w.pm.getSessionByUsername(name)!['unlockSystem']['unlockedKeys'].add(ROOM.camp);
+      for (const ws of w.pm['playerConnections'].get(name)!) w.pm.setPresence(ws, true);
+      expect(w.pm.joinDungeonFinder(name, ['den'])).toBeNull();
+    };
+    const step = (name: string) => w.pm.dungeonFinder.viewFor(name)?.step;
+    look('alice');
+    expect(step('alice')).toBe('queued');
+    w.pm.bringIn(takenOut(w.pm, 'alice'));
+    expect(step('alice')).toBeUndefined();
+
+    look('alice');
+    look('bob');
+    w.pm.tickPartyTrips();
+    expect([step('alice'), step('bob')]).toEqual(['offer', 'offer']);
+    takenOut(w.pm, 'alice');
+    expect(step('alice')).toBeUndefined();
+    expect(step('bob')).toBe('queued');
+  });
+
+  it('a visit to a home, and visits to their own', async () => {
+    const w = await setupRouteWorld(['alice', 'bob']);
+    const loft: HomePlanDefinition = { id: 'loft', name: 'The Loft', description: 'A floor.', kind: 'player', cols: 4, rows: 3, price: 0 };
+    Object.assign(w.content, { contentEpoch: 1, getHomePlan: () => loft });
+    w.content.getTileById(ROOM.home)!.homePlanIds = ['loft'];
+    const { homes } = w.pm;
+    const visits = () => Object.fromEntries(homes['visits']);
+    for (const name of ['alice', 'bob']) {
+      expect(homes.claim(name, 'loft', 0)).toBeNull();
+      homes.setVisitors(name, 'everyone');
+    }
+    expect([homes.visit('alice', 'bob'), homes.visit('bob', 'alice')]).toEqual([null, null]);
+    expect(visits()).toEqual({ alice: 'bob', bob: 'alice' });
+    takenOut(w.pm, 'alice');
+    expect(visits()).toEqual({});
+  });
+
+  it('a look around a guild hall', async () => {
+    const w = await setupRouteWorld(['alice']);
+    const { hallFloors } = w.pm;
+    hallFloors['viewers'].set('alice', { guildId: 'g', sent: '' });
+    takenOut(w.pm, 'alice');
+    expect(hallFloors['viewers'].size).toBe(0);
+  });
+});
+
 describe('taking a player out of a fight', () => {
   let w: ForecastWorld;
   const DEN: DungeonDefinition = { id: 'den', name: 'Den', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: 'gnats', weight: 1 }] }] };
@@ -276,6 +449,28 @@ describe('taking a player out of a fight', () => {
     expect(first.character!.inventory!.tonic).toBe(1);
     expect(progress(first)).toBeGreaterThan(before);
     expect(new Set(saved.filter(({ username }) => username === 'alice').map(progress)).size).toBe(1);
+  });
+
+  it('takes the potions drunk during a suspension\'s first save too, when that save fails', async () => {
+    const saved: PlayerSaveData[] = [];
+    let isFirst = true;
+    const store = { saveAll: async (all: PlayerSaveData[]) => {
+      if (!isFirst) return void saved.push(...structuredClone(all));
+      isFirst = false;
+      drink();
+      throw new Error('disk full');
+    } } as never;
+    await w.pm.banPlayer('alice', store);
+    expect(saved.filter(({ username }) => username === 'alice').map(save => save.character!.inventory!.tonic)).toEqual([1]);
+  });
+
+  it('closes the record of what happened while they were away', () => {
+    w.pm.removeConnection(w.ws as never);
+    expect(w.session.isAway()).toBe(true);
+    vi.advanceTimersByTime(AWAY_MIN_MS + 60_000);
+    const save = takenOut(w.pm, 'alice');
+    expect(save.awayLedger ?? null).toBeNull();
+    expect(save.pendingRecap?.battles).toBeGreaterThan(0);
   });
 
   it('refuses in a dungeon and leaves the run going', () => {

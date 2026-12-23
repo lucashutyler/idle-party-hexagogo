@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DISPLAY_EQUIP_SLOTS, MAX_ELIXIR_MINUTES, MAX_GOLD, RECALL_COOLDOWN_MS, harvestRoomKey, harvestTypeKey, parseItemKey, runeKey } from '@idle-party-rpg/shared';
 import type { MailboxEntry, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { PlayerSaveData } from '../src/game/GameStateStore.js';
+import { MailboxSystem } from '../src/game/social/MailboxSystem.js';
 import { KNOWN_FIELDS, RoomPlaces, layOverGuest, layOverHome, mailOf, packDeparture, packReturn, readTraveller, withoutResetFields } from '../src/worlds/traveller.js';
 import type { Reception, Traveller } from '../src/worlds/traveller.js';
 
@@ -156,7 +157,16 @@ describe('what a guest finds and leaves', () => {
   it('gives mail the same ids each time and home\'s rooms', () => {
     const mail = [{ id: 'm1', fromUsername: 'x', itemId: rune(host, 'cave'), quantity: 2, sentAt: 1 }, { id: 'm2', fromUsername: 'x', gold: 5, goldReason: 'market', sentAt: 1 }] as unknown as MailboxEntry[];
     const letters = mailOf(goHome(arrive(depart(EVERYTHING)), mail), home.places);
-    expect(letters).toEqual([{ ...mail[0], id: `${VISIT}:m1`, itemId: rune(home, 'cave') }, { ...mail[1], id: `${VISIT}:m2` }]);
+    expect(letters).toEqual([{ ...mail[0], id: `${VISIT}:m1`, itemId: rune(home, 'cave'), returned: true }, { ...mail[1], id: `${VISIT}:m2`, returned: true }]);
+  });
+
+  it('gives mail that never runs out or goes back to someone at home with the sender\'s name', () => {
+    const mail: MailboxEntry[] = [{ id: 'm1', fromUsername: 'Bo', gold: 5, sentAt: 1, expiresAt: 2, staffGiftId: 's' }];
+    const letters = mailOf(goHome(arrive(depart(EVERYTHING)), mail), home.places);
+    expect(letters).toEqual([{ id: `${VISIT}:m1`, fromUsername: 'Bo', gold: 5, sentAt: 1, returned: true }]);
+    const boxes = new MailboxSystem();
+    boxes.mergeEntries('Ann', letters);
+    expect(boxes.expired(NOW, 0)).toEqual([]);
   });
 });
 

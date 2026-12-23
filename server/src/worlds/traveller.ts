@@ -241,11 +241,15 @@ export function layOverHome(frozen: PlayerSaveData, traveller: Traveller, recept
   return { ...save, ...(harvestReadyAt ? { harvestReadyAt } : {}), lastVisitId: traveller.visitId };
 }
 
-/** The guest's mail for their own mailbox. The ids are the same each time, so landing twice adds nothing twice. */
+/**
+ * The guest's mail for their own mailbox. The ids are the same each time, so landing twice adds nothing twice.
+ * It never expires or goes back: at home, someone else may have the sender's name.
+ */
 export function mailOf(traveller: Traveller, places: RoomPlaces): MailboxEntry[] {
   const toLocal = localRooms(traveller, places);
-  return (traveller.mail ?? []).map(entry => ({
+  return (traveller.mail ?? []).map(({ expiresAt: _expiresAt, staffGiftId: _staffGiftId, ...entry }) => ({
     ...entry,
+    returned: true,
     id: `${traveller.visitId}:${entry.id}`,
     ...(entry.itemId ? { itemId: withRoom(entry.itemId, toLocal) } : {}),
   }));

@@ -115,8 +115,11 @@ A guild bank move changes a player file and `data/guilds.json`, a trade changes 
 `PlayerManager.takeOut(username)` takes a player out of the game and returns their save; `bringIn(save)` puts them back. Signing in with a saved character uses `bringIn`, and it shares its steps with the restore at boot.
 
 - **`takeOut` is one step without waits.** It settles the fight, leaves the party, cancels trades and Market lots with everything given back, and only then copies the save and removes the session. Nothing can move into or out of the bags in between. It refuses, and changes no bag, for a player without a character, in a dungeon, with a commission in work or being suspended. The save keeps the hires of a player who was alone; in a party the hires stay with the others.
-- **It is not on disk yet.** The save waits in `unsavedLeavers`. `saveLeaver` runs a save pass, checks that the player was really written (a pass can end without one) and flushes the file, or rejects.
-- **`bringIn` never loads and never waits**, and throws when the player is in the game already. Call it only once whatever allows it is on disk. The player is alone in a party in their saved room, or in the start room when that is gone. The guild comes from the guild list, friends are compared both ways, and notifications that came meanwhile are kept.
+- **It is not on disk yet.** The save waits in `unsavedLeavers`. `saveLeaver` runs a save pass, checks that the player was really written (a pass can end without one) and flushes the file. It rejects when that fails, and when the player signed in meanwhile.
+- **`bringIn` never loads and never waits**, and throws when the player is in the game already. Call it only once whatever allows it is on disk. The player is alone in a party in their saved room, or in the start room when that is gone, blocked, cut off or newly gated: the same check that moves parties after a content change. The guild comes from the guild list, friends and requests from `FriendsSystem` if it still holds them (it does after `takeOut`, not after a suspension), and notifications that came meanwhile are kept.
+- **A name can't be changed, or taken by a rename, while its player is out** in this process. After a restart nothing here knows who is out.
+- **A sign-in reads the save again** when anyone left the game during its read, so an old save never replaces a newer one.
+- **A master reset** doesn't touch the save of a player who is out, written or not.
 - **Signing in after a suspension** starts in the start room without the old hires and shows no notifications missed meanwhile.
 
 ## Visits to other worlds

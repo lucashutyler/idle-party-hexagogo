@@ -3,8 +3,14 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { syncDirectory } from '../src/game/JsonFiles.js';
 import { JsonVisitStore } from '../src/worlds/VisitStore.js';
 import type { AwayVisit, GuestVisit, WorldVisits } from '../src/worlds/VisitStore.js';
+
+vi.mock('../src/game/JsonFiles.js', async (original) => {
+  const files = await original<typeof import('../src/game/JsonFiles.js')>();
+  return { ...files, syncDirectory: vi.fn(files.syncDirectory) };
+});
 
 const ID = '3f2b8c1e-0d4a-4c6b-9e7f-1a2b3c4d5e6f';
 const away: AwayVisit = {
@@ -85,6 +91,16 @@ describe('stored travellers', () => {
     expect(await store.loadTraveller(ID, 'return')).toBeUndefined();
     expect(await store.loadTraveller(ID, 'checkpoint')).toEqual({ gold: 2 });
     expect(await store.loadTraveller(randomUUID(), 'return')).toBeUndefined();
+  });
+
+  it('sync the folder above too until that worked once, or a power cut could lose the new folder', async () => {
+    const synced = () => vi.mocked(syncDirectory).mock.calls.splice(0).map(([folder]) => folder);
+    synced();
+    vi.mocked(syncDirectory).mockResolvedValueOnce().mockRejectedValueOnce(new Error('disk full'));
+    await expect(store.save(visits)).rejects.toThrow('disk full');
+    await store.save(visits);
+    await store.save(visits);
+    expect(synced()).toEqual([dir, join(dir, '..'), dir, join(dir, '..'), dir]);
   });
 
   it('are moved aside when damaged, and listed', async () => {
