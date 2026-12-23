@@ -36,6 +36,7 @@ beforeAll(async () => {
   seed.cutscenes = [scene()];
   seed.lore = [page()];
   seed.themes = [testTheme()];
+  seed.cosmetics = [{ id: 'moss_dye', kind: 'dye', name: 'Moss', colors: ['#446633'] }];
   seed.mapScenery = [testScenery()];
 });
 
@@ -118,6 +119,14 @@ describe('themes', () => {
     await refusal((_b, c) => { c.themes![0].colors.panel = 'url(https://x.test)'; }).toThrow('colors.panel must be a colour');
     await refusal((_b, c) => { c.themes![0].colors.panel = '#ffffff'; }).toThrow('too light');
     await refusal((_b, c) => { c.themes = Array.from({ length: 61 }, (_, i) => testTheme({ id: `t${i}` })); }).toThrow('Themes');
+  });
+});
+
+describe('cosmetics', () => {
+  it('travel whole, and one the game would refuse is refused', async () => {
+    expect((await unpack()).content.cosmetics).toEqual(seed.cosmetics);
+    await refusal((_b, c) => { c.cosmetics![0].colors = ['url(https://x.test)']; }).toThrow('moss_dye');
+    await refusal((_b, c) => { Object.assign(c.cosmetics![0], { kind: 'hat' }); }).toThrow('moss_dye');
   });
 });
 
@@ -339,6 +348,7 @@ describe('what an import refuses', () => {
     ['map scenery', (c: ContentSnapshot) => c.mapScenery![0], /Map scenery, "test_map": sparkle is not a field here\./],
     ['a lore page', (c: ContentSnapshot) => c.lore![0], /Lore[^,]*, "[^"]+": the page has unknown field\(s\): sparkle\.(?!\.)/],
     ['a theme', (c: ContentSnapshot) => c.themes![0], /Themes, "moss": Unknown field 'sparkle'\.(?!\.)/],
+    ['a cosmetic', (c: ContentSnapshot) => c.cosmetics![0], /Cosmetics, "moss_dye":[^.]*sparkle[^.]*\.(?!\.)/],
     ['a cutscene', (c: ContentSnapshot) => c.cutscenes![0], /Cutscenes, "arrival": the scene has unknown field\(s\): sparkle\.(?!\.)/],
   ])('a new field in %s, blaming the content only when the update is no newer', async (_what, entryOf, message) => {
     const from = (gameVersion: string) => unpack((b, c) => { b.gameVersion = gameVersion; Object.assign(entryOf(c), { sparkle: 1 }); }).catch((err: Error) => err.message);

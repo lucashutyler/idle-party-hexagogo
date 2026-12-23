@@ -1,11 +1,11 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import type { HenchmanDefinition, ItemDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
-import { ARTISAN_MAX_UPGRADE, BUYBACK_PERCENT_RANGE, ENHANCE_ACTION_LABELS, MARKUP_PERCENT_RANGE, markupPrice, shopPriceProblems } from '@idle-party-rpg/shared';
+import type { CosmeticDefinition, HenchmanDefinition, ItemDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
+import { ARTISAN_MAX_UPGRADE, COSMETIC_KIND_INFO, isSoldCosmetic, BUYBACK_PERCENT_RANGE, ENHANCE_ACTION_LABELS, MARKUP_PERCENT_RANGE, markupPrice, shopPriceProblems } from '@idle-party-rpg/shared';
 import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
-type FormContent = Pick<NonNullable<ReturnType<AdminContext['getDisplayContent']>>, 'items' | 'recipes'>;
+type FormContent = Pick<NonNullable<ReturnType<AdminContext['getDisplayContent']>>, 'items' | 'recipes' | 'cosmetics'>;
 type ShopPercent = 'markupPercent' | 'buybackPercent';
 
 export const SHOP_PERCENT_FIELDS: Readonly<Record<ShopPercent, { label: string; hint: string; min: number; max: number }>> = {
@@ -30,6 +30,17 @@ function readPercent(root: ParentNode, key: ShopPercent): number | undefined {
   return readNumber(root.querySelector<HTMLInputElement>(`#shf-${key}`)!);
 }
 
+function cosmeticRowHtml({ id, name, kind }: CosmeticDefinition, price: number | undefined): string {
+  return `
+    <div class="admin-shop-row">
+      <label class="admin-checkbox">
+        <input type="checkbox" class="shf-cosmetic-check" value="${escapeHtml(id)}" ${price !== undefined ? 'checked' : ''}>
+        ${escapeHtml(name)} <span class="admin-form-hint">${escapeHtml(COSMETIC_KIND_INFO[kind]?.label ?? kind)}</span>
+      </label>
+      <label>Price <input type="number" class="shf-cosmetic-price" data-cosmetic-id="${escapeHtml(id)}" value="${escapeValue(price)}" min="1"></label>
+    </div>`;
+}
+
 export class ShopsTab implements Tab {
   render(container: HTMLElement, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
@@ -47,7 +58,7 @@ export class ShopsTab implements Tab {
             <button class="admin-btn admin-btn-sm shop-edit-btn" data-id="${s.id}">Edit</button>
             <button class="admin-btn admin-btn-sm admin-btn-danger shop-delete-btn" data-id="${s.id}">Del</button>
           </td>`;
-      return `<tr><td>${escapeHtml(s.name)}</td><td>${s.inventory.length}</td><td>${s.services?.length ?? 0}</td>${actions}</tr>`;
+      return `<tr><td>${escapeHtml(s.name)}</td><td>${s.inventory.length}</td><td>${s.services?.length ?? 0}</td><td>${s.cosmetics?.length ?? 0}</td>${actions}</tr>`;
     }).join('');
 
     const addBtn = readOnly ? '' : '<button class="admin-btn" id="shop-add-btn">+ Add Shop</button>';
@@ -61,7 +72,7 @@ export class ShopsTab implements Tab {
         </div>
         <div class="admin-table-wrap">
           <table class="admin-table">
-            <thead><tr><th>Name</th><th>Items</th><th>Services</th>${actionsHeader}</tr></thead>
+            <thead><tr><th>Name</th><th>Items</th><th>Services</th><th>Cosmetics</th>${actionsHeader}</tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -116,6 +127,13 @@ export class ShopsTab implements Tab {
       ? enhanceRecipes.map(r => this.serviceRowHtml(r, servicePrice.get(r.id))).join('')
       : '<div class="admin-form-hint">No enhancement recipes yet. Add one on the Recipes tab (Kind: Works on an item).</div>';
 
+    const cosmeticPrice = new Map((s.cosmetics ?? []).map(line => [line.cosmeticId, line.price]));
+    const cosmeticRows = Object.values(content.cosmetics ?? {})
+      .filter(cosmetic => isSoldCosmetic(cosmetic) || cosmeticPrice.has(cosmetic.id))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      .map(cosmetic => cosmeticRowHtml(cosmetic, cosmeticPrice.get(cosmetic.id)))
+      .join('') || '<div class="admin-form-hint">No dyes or companions yet. Add one on the Cosmetics tab.</div>';
+
     const itemRows = items.map(item => {
       const checked = inShop.has(item.id);
       return `
@@ -156,6 +174,11 @@ export class ShopsTab implements Tab {
         <legend>Artisan services</legend>
         <div class="admin-form-hint">The shop's artisan does this work for gold, for any class, at 50% success. Artisans only upgrade to +${ARTISAN_MAX_UPGRADE} and only open an item's first socket.</div>
         <div class="admin-checklist" id="shf-service-list">${serviceRows}</div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
+        <legend>Dyes and companions</legend>
+        <div class="admin-form-hint">Each player buys one once and keeps it. They change nothing but looks.</div>
+        <div class="admin-checklist" id="shf-cosmetic-list">${cosmeticRows}</div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
         <legend>Henchmen for hire <span id="shf-hench-count" class="admin-form-hint"></span></legend>
@@ -314,7 +337,7 @@ export class ShopsTab implements Tab {
     apply();
   }
 
-  private async saveForm(root: HTMLElement, { items, recipes = {} }: FormContent, ctx: AdminContext, close: () => void): Promise<void> {
+  private async saveForm(root: HTMLElement, { items, recipes = {}, cosmetics: allCosmetics = {} }: FormContent, ctx: AdminContext, close: () => void): Promise<void> {
     const existingId = (root.querySelector('#shf-id') as HTMLInputElement).value.trim();
     const name = (root.querySelector('#shf-name') as HTMLInputElement).value.trim();
     if (!name) { alert('Name is required.'); return; }
@@ -348,16 +371,22 @@ export class ShopsTab implements Tab {
       services.push({ recipeId: cb.value, price });
     });
 
+    const cosmetics = [...root.querySelectorAll<HTMLInputElement>('.shf-cosmetic-check')].filter(cb => cb.checked).map(cb => ({
+      cosmeticId: cb.value,
+      price: readNumber(root.querySelector<HTMLInputElement>(`.shf-cosmetic-price[data-cosmetic-id="${CSS.escape(cb.value)}"]`)!) ?? NaN,
+    }));
+
     const shopDef: ShopDefinition = {
       id, name, inventory,
       henchmanIds: henchmanIds.length > 0 ? henchmanIds : undefined,
       services: services.length > 0 ? services : undefined,
+      cosmetics: cosmetics.length > 0 ? cosmetics : undefined,
       markupPercent, buybackPercent,
     };
     const problems = shopPriceProblems(shopDef);
     if (problems.length + unreadServices.length > 0) {
       const inLabels = (text: string): string => SHOP_PERCENTS.reduce((shown, key) => shown.replace(key, `"${SHOP_PERCENT_FIELDS[key].label}"`), text)
-        .replace(/^sells '(.+)' at/, (_all, id: string) => `"${items[id]?.name ?? id}" is sold at`);
+        .replace(/^sells '(.+)' at/, (_all, id: string) => `"${allCosmetics[id]?.name ?? items[id]?.name ?? id}" is sold at`);
       alert([...problems.map(inLabels), ...unreadServices].join('\n'));
       return;
     }

@@ -31,6 +31,7 @@ export const ASSET_KINDS = [
   'room-bg',
   'cutscene',
   'lore',
+  'cosmetic',
   'class-icon',
   'slot-icon',
   'nav-icon',
@@ -55,6 +56,7 @@ export type AssetIdSource =
   | 'henchmen'
   | 'cutscenes'
   | 'lore'
+  | 'cosmetics'
   | 'maps'
   /** Sheets that map scenery names. */
   | 'mapSheets'
@@ -289,6 +291,17 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
     idFormat: 'LoreDefinition.id',
     shape: 'any',
   },
+  cosmetic: {
+    label: 'Companion or badge',
+    description:
+      'Optional picture of a companion or badge, drawn very small on the corner of a portrait or beside a name; one without a picture shows its emoji. '
+      + 'Dyes and titles have no picture.',
+    dir: 'data/cosmetic-artwork',
+    mount: '/cosmetic-artwork',
+    idSource: 'cosmetics',
+    idFormat: 'CosmeticDefinition.id',
+    shape: 'square',
+  },
   'class-icon': {
     label: 'Class icon',
     description: 'Small class glyphs used inline in party lists, chat, and leaderboards.',
@@ -358,6 +371,7 @@ export const MANAGED_ASSET_KINDS = [
   'room-bg',
   'cutscene',
   'lore',
+  'cosmetic',
   'class-icon',
   'slot-icon',
   'nav-icon',

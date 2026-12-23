@@ -414,6 +414,15 @@ export type {
   LoreTrigger, LoreTriggerKind, LoreTriggerInfo, LoreDefinition, CodexLore, LorePage, ClientRequestLoreMessage, ServerLorePageMessage,
 } from './systems/LoreTypes.js';
 
+// Cosmetics
+export {
+  COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,
+  cosmeticProblems, cosmeticCountProblem, isCosmeticKind, isSoldCosmetic, lookOf,
+} from './systems/CosmeticTypes.js';
+export type {
+  CosmeticKind, CosmeticKindInfo, CosmeticDefinition, PlayerCosmetics, PlayerLook, OwnCosmetics, ClientSetCosmeticsMessage, ClientBuyCosmeticMessage,
+} from './systems/CosmeticTypes.js';
+
 // Cutscenes
 export {
   CUTSCENE_ART_KINDS,
@@ -785,13 +794,15 @@ export type {
 // Shop types
 export type {
   ShopItem,
+  ShopCosmetic,
+  PricedShopCosmetic,
   ShopService,
   ShopDefinition,
   ShopSummary,
   PricedShop,
   PricedShopItem,
 } from './systems/ShopTypes.js';
-export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopPriceProblems, toShopSummary } from './systems/ShopTypes.js';
+export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopCosmeticProblems, shopPriceProblems, toShopSummary } from './systems/ShopTypes.js';
 
 export type {
   HenchmanDefinition,

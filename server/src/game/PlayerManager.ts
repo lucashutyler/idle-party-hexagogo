@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, stationBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
-import type { MailboxContents } from '@idle-party-rpg/shared';
+import type { ClientSetCosmeticsMessage, MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning, WorldTileDefinition } from '@idle-party-rpg/shared';
@@ -24,6 +24,7 @@ import { TradeSystem, INVALID_TRADE_ITEMS, TRADE_NONCE_MISMATCH, TRADE_NO_LONGER
 import type { ParsedOffer } from './social/TradeSystem.js';
 import type { TradeStore } from './social/TradeStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
+import { CosmeticGrants } from './cosmetics/CosmeticGrants.js';
 import { MailboxSystem, mailboxesAfterRename, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import { CommissionSystem } from './social/CommissionSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
@@ -342,6 +343,7 @@ export class PlayerManager {
   readonly trades: TradeSystem;
   readonly mailboxes: MailboxSystem;
   readonly commissions = new CommissionSystem();
+  readonly cosmeticGrants = new CosmeticGrants();
   readonly notifications: NotificationSystem;
   readonly notify: NotificationService;
   readonly outbox: NotificationOutbox;
@@ -436,7 +438,7 @@ export class PlayerManager {
     this.dungeonFinder = new DungeonFinder(this.finderWorld());
     this.usernameKeyed = [
       this.dungeonFinder, this.dungeonFinderLimits, this.dungeonGroupLimits,
-      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.dungeonRecords,
+      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.dungeonRecords, this.cosmeticGrants,
       this.notifications, this.notify, this.outbox, this.chatLimits, this.chatSpam,
       this.guildInviteLimits, this.guildApplyLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
       this.guildMemberRankLimits, this.guildBankLimits, this.guildEventLimits, this.guildEventAnswerLimits, this.guildWarReadyLimits, this.guildWarTeamLimits,
@@ -517,6 +519,7 @@ export class PlayerManager {
         session = new PlayerSession(username, this.grids, this.content);
       }
       this.sessions.set(username, session);
+      this.giveWaitingCosmetics(session);
       this.unsavedLeavers.delete(username);
       this.friends.initPlayer(username, session.getFriends(), session.getOutgoingFriendRequests());
       this.dropFormerFriends(session);
@@ -2554,6 +2557,7 @@ export class PlayerManager {
         guildTag: tags.get(u),
         ...(this.wantsParty(u) ? { wantsParty: true as const } : {}),
         ...(this.sessions.get(u)?.isMentor() ? { mentor: true as const } : {}),
+        look: this.sessions.get(u)?.getLook(),
       }));
   }
 
@@ -3142,6 +3146,36 @@ export class PlayerManager {
     const session = this.sessions.get(username);
     if (!session) return null;
     const refusal = session.setMentor(enabled);
+    if (refusal) return refusal;
+    this.rosters.invalidate();
+    const partyId = session.getPartyId();
+    if (partyId) this.sendStateToPartyMembers(partyId);
+    else this.sendStateToPlayer(username);
+    return null;
+  }
+
+  /** 'waiting': they have no session now, and get it with their next one. `cosmeticGrants.flush` says when that is on disk. */
+  grantCosmetic(username: string, cosmeticId: string): 'granted' | 'owned' | 'waiting' | 'unknown' {
+    const account = this.accountStore.findByUsername(username);
+    if (!account?.username || !this.content.getCosmetic(cosmeticId)) return 'unknown';
+    const session = this.suspending.has(account.username) ? undefined : this.sessions.get(account.username);
+    if (!session) {
+      this.cosmeticGrants.add(account.username, cosmeticId);
+      return 'waiting';
+    }
+    if (!session.grantCosmetic(cosmeticId)) return 'owned';
+    this.sendStateToPlayer(account.username);
+    return 'granted';
+  }
+
+  private giveWaitingCosmetics(session: PlayerSession): void {
+    for (const id of this.cosmeticGrants.take(session.username)) session.grantCosmetic(id);
+  }
+
+  setCosmetics(username: string, change: Omit<ClientSetCosmeticsMessage, 'type'>): string | null {
+    const session = this.sessions.get(username);
+    if (!session) return null;
+    const refusal = session.setCosmetics(change);
     if (refusal) return refusal;
     this.rosters.invalidate();
     const partyId = session.getPartyId();
@@ -3891,6 +3925,7 @@ export class PlayerManager {
         const session = PlayerSession.fromSaveData(data, this.grids, this.content);
         if (removedLines.size > 0) session.removeChatLines(removedLines);
         this.sessions.set(data.username, session);
+        this.giveWaitingCosmetics(session);
         this.friends.initPlayer(data.username, session.getFriends(), session.getOutgoingFriendRequests());
         this.mailboxes.mergeEntries(data.username, session.consumeInitialMailbox());
         this.mailboxes.dropClaimed(data.username, data.claimedGiftIds ?? []);
@@ -5119,6 +5154,7 @@ export class PlayerManager {
       const usernames = data.map(({ username }) => username);
       const renamedPlayers = staleSaves.filter(({ from }) => !usernames.includes(from));
       const commissions = this.commissions.snapshot();
+      const takenCosmetics = this.cosmeticGrants.takenNow();
       const sentBack = this.mailboxes.sentBackIds();
       // Whoever took an old name writes over the renamed player's only file, so the two are saved together.
       const together = new Set([...this.savedTogether, ...usernames.filter(username => this.isStaleSave(username))]);
@@ -5160,6 +5196,8 @@ export class PlayerManager {
         const halfSaved = (fault !== undefined || !mailboxesSaved) && !canRepair;
         const players = halfSaved ? data.filter(({ username }) => !together.has(username)) : data;
         if (players.length > 0) await store.saveAll(players);
+        const saved = new Set(players.map(({ username }) => username));
+        this.cosmeticGrants.settle(takenCosmetics.filter(({ username }) => saved.has(username)).map(row => ({ ...row, username: this.nameNow(row.username, since) })));
         if (!halfSaved && staleSaves.length > 0) {
           await deleteRenamedSaves(store, renamedPlayers, usernames);
           this.staleSaves = this.staleSaves.filter(rename => !staleSaves.includes(rename));

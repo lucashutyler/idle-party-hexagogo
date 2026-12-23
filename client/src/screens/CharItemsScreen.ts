@@ -12,6 +12,7 @@ import type {
   SetDefinition,
   SkillDefinition,
   ActiveElixir,
+  PlayerLook,
 } from '@idle-party-rpg/shared';
 import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
 import { COMBAT_PACE, MAX_GOLD, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
@@ -47,6 +48,8 @@ import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, missingAssetRetryCount, renderTrackedImg } from '../ui/assets';
 import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
 import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
+import { LookWindow, lookButtonHtml } from '../ui/LookWindow';
+import { companionHtml, ownLook, paintDye } from '../ui/look';
 import { ItemDrag } from '../ui/ItemDrag';
 import { itemWarning } from '../ui/bulkSale';
 import { canSalvage, salvageConfirm, salvageLimit } from '../ui/salvage';
@@ -160,6 +163,8 @@ export class CharItemsScreen implements Screen {
   private bestiaryCard!: BestiaryCard;
   private bestiaryModal: BestiaryModal;
   private loadoutsModal: LoadoutsModal;
+  private readonly lookWindow: LookWindow;
+  private lastLookKey = '';
   private explorationEl!: HTMLElement;
   private lastExplorationKey = '';
 
@@ -225,6 +230,7 @@ export class CharItemsScreen implements Screen {
     this.worldCache = worldCache;
     this.bestiaryModal = new BestiaryModal(gameClient);
     this.loadoutsModal = new LoadoutsModal(gameClient);
+    this.lookWindow = new LookWindow(gameClient);
 
     this.buildDOM();
   }
@@ -275,6 +281,7 @@ export class CharItemsScreen implements Screen {
     clearTimeout(this.longFightTimer);
     this.bestiaryModal.close();
     this.loadoutsModal.close();
+    this.lookWindow.close();
     this.hideModal();
     this.closeSkillPopup();
     this.removeStatTooltip();
@@ -373,6 +380,7 @@ export class CharItemsScreen implements Screen {
                 <button type="button" class="charitems-xp-rate-reset" aria-label="Reset the XP counter">&#x21bb;</button>
               </div>
             </div>
+            <button type="button" class="hero-look-btn" hidden></button>
             <div class="hero-stat-list"></div>
             <div class="charitems-passive-info"></div>
           </div>
@@ -396,6 +404,8 @@ export class CharItemsScreen implements Screen {
     for (const btn of this.container.querySelectorAll('.hero-loadouts-btn')) {
       btn.addEventListener('click', () => this.loadoutsModal.open());
     }
+
+    this.container.querySelector('.hero-look-btn')!.addEventListener('click', () => this.lookWindow.open());
 
     this.portraitEl = this.container.querySelector('.charitems-portrait')!;
     this.bannerTitleEl = this.container.querySelector('.hero-banner-title')!;
@@ -658,10 +668,15 @@ export class CharItemsScreen implements Screen {
       }
     }
 
+    const lookKey = JSON.stringify([char.className, state.cosmetics?.worn, state.cosmetics?.owned, missingAssetRetryCount()]);
+    if (lookKey !== this.lastLookKey) {
+      this.lastLookKey = lookKey;
+      this.renderLook(state, char.className);
+    }
+
     const heroKey = `${char.className}|${this.attackType(char)}|${missingAssetRetryCount()}`;
     if (heroKey !== this.lastHeroKey) {
       this.lastHeroKey = heroKey;
-      this.renderPortrait(char.className);
       this.renderClassPassive(char);
     }
 
@@ -735,14 +750,23 @@ export class CharItemsScreen implements Screen {
     this.renderSegmentBar();
   }
 
-  private renderPortrait(className: string): void {
+  private renderLook({ cosmetics }: ServerStateMessage, className: string): void {
+    const look = ownLook(cosmetics);
+    this.renderPortrait(className, look);
+    paintDye(this.portraitEl, look);
+    const button = this.container.querySelector<HTMLElement>('.hero-look-btn')!;
+    button.hidden = !cosmetics;
+    if (cosmetics) setHtml(button, lookButtonHtml(cosmetics));
+  }
+
+  private renderPortrait(className: string, look: PlayerLook | undefined): void {
     const img = renderTrackedImg(artworkUrl('class', className), {
       className: 'hero-portrait-img',
       alt: `${className} portrait`,
       lazy: true,
     });
     const glyph = CLASS_GLYPHS[className] ?? escapeHtml(className.charAt(0));
-    this.portraitEl.innerHTML = `${img}<span class="hero-portrait-glyph" aria-hidden="true">${glyph}</span>`;
+    this.portraitEl.innerHTML = `${img}<span class="hero-portrait-glyph" aria-hidden="true">${glyph}</span>${companionHtml(look)}`;
   }
 
   private attackType({ className, damageType }: { className: string; damageType?: string }): string {

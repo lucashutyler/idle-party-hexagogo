@@ -9,6 +9,8 @@ import './styles/toast.css';
 import './styles/chat.css';
 import './styles/map.css';
 import './styles/hero.css';
+import './styles/cosmetics.css';
+import './styles/look.css';
 import './styles/social.css';
 import './styles/codex.css';
 import './styles/popups.css';

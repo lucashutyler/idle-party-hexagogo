@@ -870,6 +870,19 @@ wss.on('connection', (ws, req) => {
 
       // --- Shop messages ---
 
+      if (msg.type === 'buy_cosmetic') {
+        const refusal = playerManager.getSessionByUsername(username)?.buyCosmetic(msg.cosmeticId, msg.seenPrice);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'set_cosmetics') {
+        const refusal = playerManager.setCosmetics(username, msg);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
+        return;
+      }
+
       if (msg.type === 'shop_buy' && typeof msg.itemId === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) {
@@ -1166,6 +1179,7 @@ wss.on('connection', (ws, req) => {
           partyMembers,
           goTo: playerManager.goToView(username, msg.username),
           place: playerManager.playerPlace(username, msg.username),
+          look: targetSession.getLook(),
           ...(targetSession.isMentor() ? { mentor: true } : {}),
         }));
         return;

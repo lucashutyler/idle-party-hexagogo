@@ -258,7 +258,7 @@ function waitBadge(ms: number): string {
 }
 
 function shopAction(shop: ShopSummary): RoomAction {
-  const hireOnly = shop.hiresHenchmen && !shop.sellsItems;
+  const hireOnly = shop.hiresHenchmen && !shop.sellsItems && !shop.sellsCosmetics;
   return {
     kind: 'shop',
     icon: hireOnly ? ROOM_ICONS.hire : ROOM_ICONS.shop,

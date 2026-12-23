@@ -1,13 +1,15 @@
-import type { MonsterTier } from '@idle-party-rpg/shared';
+import type { MonsterTier, PlayerLook } from '@idle-party-rpg/shared';
 import type { PlaybackUnit } from './CombatPlayback';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { taggedNameHtml } from '../ui/guildTag';
+import { companionHtml, paintDye } from '../ui/look';
 import { escapeHtml, formatAmount, hpTier, initials, MAX_VISIBLE_PIPS, pipsKey, statusPips, TIER_INFO } from './CombatFormat';
 import type { MonsterLevelBadge } from './CombatFormat';
 
 export interface CardIdentity {
   name: string;
   guildTag?: string;
+  look?: PlayerLook;
   isSelf: boolean;
   henchman: boolean;
   passive: boolean;
@@ -40,6 +42,8 @@ export class UnitCard {
   private readonly img: HTMLImageElement;
   private readonly classIcon: HTMLImageElement;
   private readonly iconEl: HTMLElement;
+  private readonly artEl: HTMLElement;
+  private readonly companionEl: HTMLElement;
   private readonly nameEl: HTMLElement;
   private readonly pipsEl: HTMLElement;
   private readonly noteEl: HTMLElement;
@@ -86,6 +90,7 @@ export class UnitCard {
           <div class="combat-card-flash"></div>
           <div class="combat-card-glow"></div>
           <div class="combat-card-stun"><span>💫</span></div>
+          <span class="combat-card-companion"></span>
           <span class="combat-card-tier" aria-hidden="true"></span>
           <span class="combat-card-level lvl-badge"></span>
         </div>
@@ -110,6 +115,8 @@ export class UnitCard {
     this.img = this.el.querySelector('.combat-card-img')!;
     this.classIcon = this.el.querySelector('.combat-card-classicon')!;
     this.iconEl = this.el.querySelector('.combat-card-icon')!;
+    this.artEl = this.el.querySelector('.combat-card-art')!;
+    this.companionEl = this.el.querySelector('.combat-card-companion')!;
     this.nameEl = this.el.querySelector('.combat-card-name')!;
     this.noteEl = this.el.querySelector('.combat-card-note')!;
     this.pipsEl = this.el.querySelector('.combat-card-pips')!;
@@ -126,7 +133,7 @@ export class UnitCard {
 
   setIdentity(id: CardIdentity): void {
     const level = id.level ? `${id.level.level}:${id.level.con}` : '';
-    const key = `${id.name}|${id.guildTag ?? ''}|${id.isSelf}|${id.henchman}|${id.passive}|${id.art ?? ''}|${id.icon ?? ''}|${id.emoji ?? ''}|${level}|${id.tier ?? ''}`;
+    const key = `${id.name}|${id.guildTag ?? ''}|${id.isSelf}|${id.henchman}|${id.passive}|${id.art ?? ''}|${id.icon ?? ''}|${id.emoji ?? ''}|${level}|${id.tier ?? ''}|${id.look ? JSON.stringify([id.look.dye, id.look.companion]) : ''}`;
     if (key === this.identityKey) return;
     this.identityKey = key;
     this.el.classList.toggle('self', id.isSelf);
@@ -143,6 +150,8 @@ export class UnitCard {
     this.iconEl.classList.toggle('emoji', !!id.emoji);
     loadImage(this.classIcon, id.icon, undefined);
     loadImage(this.img, id.art, id.artFallback);
+    paintDye(this.artEl, id.look);
+    this.companionEl.innerHTML = companionHtml(id.look);
     this.writeTier(id.tier);
     this.writeLevel(id.level ?? null);
   }

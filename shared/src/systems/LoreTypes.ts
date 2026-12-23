@@ -1,5 +1,5 @@
 import { isValidAssetId } from '../assets/AssetKinds.js';
-import { entriesOf, hasKey, isFields, isTextUpTo, isWhole, listProblems, unknownFields } from './FieldChecks.js';
+import { MAX_EMOJI_LENGTH, entriesOf, hasKey, isFields, isOneEmoji, isTextUpTo, isWhole, listProblems, unknownFields } from './FieldChecks.js';
 import type { Fields } from './FieldChecks.js';
 
 /** Something the player has done that finds a page. What each one means: `LORE_TRIGGER_INFO`. */
@@ -61,7 +61,7 @@ export const MAX_LORE_TITLE = 80;
 export const MAX_LORE_TEXT = 4000;
 export const MAX_LORE_SERIES = 60;
 export const MAX_LORE_ORDER = 1000;
-export const MAX_LORE_ICON = 16;
+export const MAX_LORE_ICON = MAX_EMOJI_LENGTH;
 export const MAX_LORE_TRIGGERS = 10;
 export const MAX_LORE_KILLS = 100_000;
 export const MAX_LORE_PAGES = 1000;
@@ -103,14 +103,6 @@ function triggerProblems(trigger: Fields, index: number): string[] {
     problems.push(`${label} kills must be a whole number from 1 to ${MAX_LORE_KILLS}, or left out.`);
   }
   return problems;
-}
-
-/** The emoji pattern of Unicode UTS #51, without bare digits, # and *. */
-const EMOJI = String.raw`(?:\p{RI}\p{RI}|(?![0-9#*](?!\uFE0F?\u20E3))\p{Emoji}(?:\p{EMod}|\uFE0F?\u20E3|\uFE0F|[\u{E0020}-\u{E007E}]+\u{E007F})?)`;
-const ONE_EMOJI = new RegExp(`^${EMOJI}(?:\\u200D${EMOJI})*$`, 'u');
-
-function isOneEmoji(value: unknown): boolean {
-  return isTextUpTo(value, MAX_LORE_ICON) && ONE_EMOJI.test(value);
 }
 
 function repeatedTriggers(value: unknown): string[] {

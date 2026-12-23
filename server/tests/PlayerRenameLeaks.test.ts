@@ -152,6 +152,8 @@ async function busyWorld(): Promise<World> {
     take?.call(system, OLD);
   }
 
+  pm.cosmeticGrants.add(OLD, 'moss_dye');
+
   refusal(pm.friends.sendRequest('Bo', OLD) === 'created' ? null : 'request');
   refusal(pm.friends.acceptRequest(OLD, 'Bo'));
   pm.friends.sendRequest(OLD, 'Cy');

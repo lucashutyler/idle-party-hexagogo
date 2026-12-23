@@ -19,6 +19,7 @@ export const REPLACE_TEXT_FIELDS = {
   cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
   lore: ['title', 'text', 'series'],
   themes: ['name', 'description'],
+  cosmetics: ['name', 'description'],
   guildPerks: ['name', 'description'],
 } as const;
 

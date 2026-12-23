@@ -21,7 +21,7 @@ function makeSnapshot(): ContentSnapshot {
     zones: [{ id: 'isle', displayName: 'Isle', levelRange: [1, 2], encounterTable: [{ encounterId: 'rats', weight: 1 }] }],
     encounters: [{ id: 'rats', name: 'Rats', type: 'random', monsterPool: [{ monsterId: 'rat', min: 1, max: 2 }], roomMax: 4 }],
     sets: [{ id: 'kit', name: 'Kit', itemIds: ['blade'], breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 5 } }] }],
-    shops: [{ id: 'stall', name: 'Stall', inventory: [{ itemId: 'blade', price: 9 }], henchmanIds: ['sam'] }],
+    shops: [{ id: 'stall', name: 'Stall', inventory: [{ itemId: 'blade', price: 9 }], henchmanIds: ['sam'], cosmetics: [{ cosmeticId: 'moss_dye', price: 5 }] }],
     henchmen: [{ id: 'sam', name: 'Sam', skillIds: [] }],
     tileTypes: [{ id: 'plains', name: 'Plains', color: '#fff', traversable: true }],
     recipes: [{ id: 'forge', name: 'Forge', ingredients: [], result: { itemId: 'blade', quantity: 1 } }],
@@ -37,6 +37,7 @@ function makeSnapshot(): ContentSnapshot {
     }],
     mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
     themes: [testTheme()],
+    cosmetics: [{ id: 'moss_dye', kind: 'dye', name: 'Moss', colors: ['#446633'] }],
     gameRules: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
     cutscenes: [{
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
@@ -134,7 +135,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes', 'gameRules'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes', 'cosmetics', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -270,6 +271,7 @@ describe('content advice', () => {
       'room-cut-off': ['c'],
       'cutscene-unreachable': ['arrival'],
       'lore-unreachable': ['tale'],
+      'cosmetic-unsold': ['moss_dye'],
     });
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
   });

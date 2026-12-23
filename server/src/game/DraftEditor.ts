@@ -27,16 +27,19 @@ import type {
   CutsceneStep,
   LoreDefinition,
   ThemeDefinition,
+  CosmeticDefinition,
   GameRules,
   WorldTileDefinition,
   WorldMapChange,
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
+import { cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems } from '@idle-party-rpg/shared';
 import { runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
+import { deletedCosmeticProblem, soldCosmeticProblem } from './CosmeticShops.js';
 import { cutscenesOf, liveContentOf, loreOf, mapSceneryOf } from './LiveContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
@@ -54,7 +57,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents', 'mapScenery', 'cutscenes', 'lore', 'themes',
+  'skills', 'designNotes', 'worldEvents', 'mapScenery', 'cutscenes', 'lore', 'themes', 'cosmetics',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -364,6 +367,10 @@ export class DraftEditor {
 
   private upsertShopCore(snapshot: ContentSnapshot, shop: ShopDefinition): string | null {
     const problems = shopPriceProblems(shop);
+    if (problems.length === 0 && shop.cosmetics) {
+      const known = new Map((snapshot.cosmetics ?? Object.values(this.liveContent().getAllCosmetics())).map(c => [c.id, c]));
+      problems.push(...shopCosmeticProblems(shop, id => known.get(id)));
+    }
     if (problems.length > 0) return `Shop '${shop.id}' ${problems.join(' ')}`;
     if (!snapshot.shops) snapshot.shops = [];
     const idx = snapshot.shops.findIndex(s => s.id === shop.id);
@@ -977,6 +984,45 @@ export class DraftEditor {
     });
   }
 
+  // --- Cosmetic CRUD ---
+
+  private cosmeticsOf(snapshot: ContentSnapshot): CosmeticDefinition[] {
+    snapshot.cosmetics ??= Object.values(this.liveContent().getAllCosmetics());
+    return snapshot.cosmetics;
+  }
+
+  private upsertCosmeticCore(snapshot: ContentSnapshot, cosmetic: CosmeticDefinition): string | null {
+    const problems = cosmeticProblems(cosmetic);
+    if (problems.length > 0) return `Cosmetic '${cosmetic.id}': ${problems.join(' ')}`;
+    const cosmetics = this.cosmeticsOf(snapshot);
+    const idx = cosmetics.findIndex(c => c.id === cosmetic.id);
+    const refusal = soldCosmeticProblem(cosmetic, snapshot.shops ?? []) ?? (idx < 0 ? cosmeticCountProblem(cosmetics.length + 1) : null);
+    if (refusal) return refusal;
+    if (idx >= 0) cosmetics[idx] = cosmetic; else cosmetics.push(cosmetic);
+    return null;
+  }
+
+  upsertCosmetic(versionId: string, cosmetic: CosmeticDefinition): Promise<DraftResult<CosmeticDefinition>> {
+    return this.editDraft<DraftResult<CosmeticDefinition>>(versionId, async snapshot => {
+      const err = this.upsertCosmeticCore(snapshot, cosmetic);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: this.cosmeticsOf(snapshot) };
+    });
+  }
+
+  deleteCosmetic(versionId: string, id: string): Promise<DraftResult<CosmeticDefinition>> {
+    return this.editDraft<DraftResult<CosmeticDefinition>>(versionId, async snapshot => {
+      const cosmetics = this.cosmeticsOf(snapshot);
+      const idx = cosmetics.findIndex(c => c.id === id);
+      const err = idx < 0 ? 'Cosmetic not found.' : deletedCosmeticProblem(id, snapshot.shops ?? []);
+      if (err) return { success: false, status: 400, error: err };
+      cosmetics.splice(idx, 1);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: cosmetics };
+    });
+  }
+
   // --- Cutscene CRUD ---
 
   /** Like `worldEventsOf`, with room triggers pointed at the draft's own rooms. */
@@ -1318,10 +1364,11 @@ export class DraftEditor {
         return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
       }
       if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
-      const borrowed = (['cutscenes', 'lore', 'themes'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
+      const borrowed = (['cutscenes', 'lore', 'themes', 'cosmetics'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
       if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
       if (borrowed.includes('lore')) this.loreOf(snapshot);
       if (borrowed.includes('themes')) snapshot.themes = structuredClone(this.themesOf(snapshot));
+      if (borrowed.includes('cosmetics')) snapshot.cosmetics = structuredClone(this.cosmeticsOf(snapshot));
       const borrowsPerks = types.includes('guildPerks') && snapshot.gameRules?.guildLevels === undefined;
       if (borrowsPerks) snapshot.gameRules = { ...snapshot.gameRules, guildLevels: structuredClone(this.gameRulesOf(snapshot).guildLevels) };
       const plan = planTextReplace(snapshot, find, replace, types);
@@ -1333,6 +1380,7 @@ export class DraftEditor {
       plan.apply();
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
+        ?? this.changedCosmeticProblems(snapshot, plan.changes)
         ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
@@ -1389,6 +1437,15 @@ export class DraftEditor {
     return null;
   }
 
+  private changedCosmeticProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'cosmetics').map(c => c.id));
+    for (const cosmetic of snapshot.cosmetics ?? []) {
+      const problems = changedIds.has(cosmetic.id) ? cosmeticProblems(cosmetic) : [];
+      if (problems.length > 0) return `Cosmetic '${cosmetic.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
   private changedThemeProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
     const changedIds = new Set(changes.filter(c => c.type === 'themes').map(c => c.id));
     for (const theme of snapshot.themes ?? []) {
@@ -1400,7 +1457,7 @@ export class DraftEditor {
 
   // --- Generic dispatch (MCP write tools) ---
 
-  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes and scenery to what is live). */
+  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics and scenery to what is live). */
   getContentArray(type: DraftContentType, snapshot: ContentSnapshot): unknown[] {
     switch (type) {
       case 'monsters': return snapshot.monsters;
@@ -1422,6 +1479,7 @@ export class DraftEditor {
       case 'cutscenes': return cutscenesOf(snapshot, liveContentOf(this.liveContent())) ?? [];
       case 'lore': return loreOf(snapshot, liveContentOf(this.liveContent())) ?? [];
       case 'themes': return snapshot.themes ?? Object.values(this.liveContent().getAllThemes());
+      case 'cosmetics': return snapshot.cosmetics ?? Object.values(this.liveContent().getAllCosmetics());
     }
   }
 
@@ -1451,6 +1509,7 @@ export class DraftEditor {
       case 'cutscenes': return this.upsertCutsceneCore(snapshot, entry as CutsceneDefinition);
       case 'lore': return this.upsertLoreCore(snapshot, entry as LoreDefinition);
       case 'themes': return this.upsertThemeCore(snapshot, entry as ThemeDefinition);
+      case 'cosmetics': return this.upsertCosmeticCore(snapshot, entry as CosmeticDefinition);
     }
   }
 
@@ -1503,6 +1562,7 @@ export class DraftEditor {
       case 'cutscenes': return this.deleteCutscene(versionId, id);
       case 'lore': return this.deleteLore(versionId, id);
       case 'themes': return this.deleteTheme(versionId, id);
+      case 'cosmetics': return this.deleteCosmetic(versionId, id);
     }
   }
 }

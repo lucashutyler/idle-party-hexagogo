@@ -40,6 +40,8 @@ export function fakeSkillContent() {
     getAllCutscenes: () => ({}),
     getAllLore: () => ({}),
     getGameRules: () => ({}),
+    getCosmetic: () => undefined,
+    hasCosmetics: () => false,
     hasTimedRoomEffects: () => false,
   };
 }

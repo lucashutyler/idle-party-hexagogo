@@ -161,6 +161,10 @@ import type {
   ItemDefinition,
   SetDefinition,
   PricedShop,
+  ClientSetCosmeticsMessage,
+  CosmeticDefinition,
+  OwnCosmetics,
+  PlayerLook,
   ShopDefinition,
   SkillLoadout,
   SkillContent,
@@ -209,6 +213,7 @@ import type { LevelBand } from './RoomLevels.js';
 import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shared';
 import { ContactBook, withRenamedUser } from './social/ContactBook.js';
 import { renamed } from './UsernameKeyed.js';
+import { Wardrobe } from './cosmetics/Wardrobe.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/CutsceneIndex.js';
@@ -311,6 +316,7 @@ export class PlayerSession {
   private activeElixir: ActiveElixir | null = null;
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
+  private wardrobe = new Wardrobe();
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
   private harvestReadyAt = new Map<string, number>();
@@ -1083,13 +1089,62 @@ export class PlayerSession {
   /** The same shop with every price filled in, which is what players see and pay. */
   getPricedShop(): PricedShop | undefined {
     const shop = this.getCurrentShop();
-    return shop && pricedShop(shop, id => this.content.getItem(id));
+    return shop && pricedShop(shop, id => this.content.getItem(id), this.cosmeticOf);
   }
 
   /** What selling pays, as a percent of an item's value: in this room, and from the bags anywhere else. */
   private sellPercents(): { here: number; bag: number } {
     const economy = activeEconomy(this.content.getGameRules());
     return { here: salePercent(economy, this.getCurrentShop()), bag: salePercent(economy) };
+  }
+
+  private get cosmeticOf(): (id: string) => CosmeticDefinition | undefined {
+    return id => this.content.getCosmetic(id);
+  }
+
+  /** What other players see of the cosmetics worn. */
+  getLook(): PlayerLook | undefined {
+    return this.wardrobe.look(this.cosmeticOf);
+  }
+
+  private ownCosmetics(): OwnCosmetics | undefined {
+    if (!this.content.hasCosmetics()) return undefined;
+    const sold = this.codex.shopIds().flatMap(id => {
+      const shop = this.content.getShop(id);
+      const lines = shop?.cosmetics ? pricedShop({ ...shop, inventory: [] }, () => undefined, this.cosmeticOf).cosmetics : undefined;
+      return (lines ?? []).map(line => ({ line, shop: shop!.name }));
+    });
+    return this.wardrobe.view(this.content.cosmeticList(), this.cosmeticOf, sold);
+  }
+
+  /** Gives a cosmetic, whether or not it can be drawn today. False when they had it already. */
+  grantCosmetic(id: string): boolean {
+    if (!this.wardrobe.add(id)) return false;
+    const cosmetic = this.content.getCosmetic(id);
+    if (cosmetic) this.addLogEntry(`You got a ${cosmetic.kind}: ${cosmetic.name}. Wear it from Look in Hero.`, 'unlock');
+    return true;
+  }
+
+  setCosmetics(change: Omit<ClientSetCosmeticsMessage, 'type'>): string | null {
+    return this.wardrobe.wear(change, this.cosmeticOf);
+  }
+
+  /** Why it wasn't bought, or null once it is. */
+  buyCosmetic(id: string, seenPrice: number): string | null {
+    if (!this.character) return 'Pick a class first.';
+    const shop = this.getPricedShop();
+    if (!shop) return 'No shop here';
+    const line = shop.cosmetics?.find(({ cosmeticId }) => cosmeticId === id);
+    if (!line) return 'Not available in this shop';
+    if (this.wardrobe.has(id)) return 'You already have that';
+    if (line.price > seenPrice) return 'The price has gone up since you looked';
+    if (this.getGold() < line.price) return 'Not enough gold';
+
+    this.deductGold(line.price, 'gold_cosmetics');
+    this.wardrobe.add(id);
+    this.noteCodexShop(shop.id);
+    this.addLogEntry(`Bought ${line.cosmetic.name} for ${line.price} gold`, 'victory');
+    return null;
   }
 
   getShopServiceRecipes(): Record<string, RecipeDefinition> | undefined {
@@ -1487,6 +1542,7 @@ export class PlayerSession {
       shopDefinition: this.getPricedShop(),
       sellPercent: sell.here === 100 ? undefined : sell.here,
       bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
+      cosmetics: this.ownCosmetics(),
       shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
@@ -2694,6 +2750,7 @@ export class PlayerSession {
       this.character = createCharacter(this.character.className, this.skillContent());
     }
     this.loadouts = [];
+    this.wardrobe.masterReset(this.cosmeticOf);
     this.knownRecipes.clear();
     this.boundRoomId = null;
     this.recallReadyAt = 0;
@@ -2790,6 +2847,7 @@ export class PlayerSession {
       activeElixir: isElixirActive(this.activeElixir, Date.now()) ? { ...this.activeElixir } : undefined,
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
+      cosmetics: this.wardrobe.toSave(),
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
@@ -2962,6 +3020,7 @@ export class PlayerSession {
 
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
     session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
+    session['wardrobe'] = Wardrobe.fromSave(data.cosmetics);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)

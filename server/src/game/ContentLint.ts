@@ -19,6 +19,7 @@ import {
   THEME_COLORS,
   activeGuildLevels,
   guildPointsAt,
+  isSoldCosmetic,
   themeProblems,
   activeEconomy,
   itemSellValue,
@@ -126,6 +127,9 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
   add('tile-look-ground', 'tileTypes', 'Tile types whose map look has a ground that isn\'t a field, or takes a field that has a ground of its own', withOddGround(tileTypes));
   add('tile-type-look-lost', 'tileTypes', 'Tile types that have a map look live and none in this version, so deploying it takes the look away',
     tileTypes.filter(type => type.look === undefined && liveTypes[type.id]?.look !== undefined));
+
+  const sold = new Set(shops.filter(s => placedShops.has(s.id)).flatMap(s => (s.cosmetics ?? []).map(line => line.cosmeticId)));
+  add('cosmetic-unsold', 'cosmetics', 'Dyes and companions no shop in a room sells', (snapshot.cosmetics ?? []).filter(c => isSoldCosmetic(c) && !sold.has(c.id)));
 
   add('theme-lookalike', 'themes', 'Themes whose colours are nearly the same as another\'s', lookalikeThemes(snapshot.themes ?? []));
 

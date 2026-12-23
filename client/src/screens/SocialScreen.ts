@@ -13,6 +13,7 @@ import { openGuildManage } from '../ui/GuildManageWindow';
 import { openGuildProgress } from '../ui/GuildProgressWindow';
 import { canCancelGuildEvent, guildEventHtml, openGuildEventForm, unansweredGuildEvents } from '../ui/guildEvents';
 import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, mentorOf, playerBadgesHtml, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
+import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, rosterLookOf } from '../ui/look';
 import { placeText } from '../ui/playerPlace';
 import { openGuildFinder } from '../ui/GuildFinder';
 import { openGuildWar } from '../ui/GuildWarWindow';
@@ -731,7 +732,7 @@ export class SocialScreen implements Screen {
       .map(p => p.username).sort();
     const key = JSON.stringify({
       partyId: party?.id ?? null,
-      members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}:${guildTagOf(social, m.username) ?? ''}`),
+      members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}:${guildTagOf(social, m.username) ?? ''}:${JSON.stringify(rosterLookOf(social, m.username)) ?? ''}`),
       henchmen: (party?.henchmen ?? []).map(h => `${h.instanceId}:${h.name ?? ''}:${h.gridPosition}`),
       pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}:${i.tripBlocked ?? ''}:${i.comingForYou ? 1 : 0}`),
       outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}:${i.canPickUp ? 1 : 0}:${i.pickUpBlocked ?? ''}`),
@@ -821,7 +822,7 @@ export class SocialScreen implements Screen {
   }
 
   private playerRowHtml(o: PlayerRowOptions): string {
-    return playerRowHtml({ guildTag: guildTagOf(this.lastSocial, o.username), ...o });
+    return playerRowHtml({ guildTag: guildTagOf(this.lastSocial, o.username), look: rosterLookOf(this.lastSocial, o.username), ...o });
   }
 
   private sectionLabel(text: string, count?: number): string {
@@ -1105,7 +1106,8 @@ export class SocialScreen implements Screen {
     return `<div class="user-popup-header">
       <span class="user-popup-avatar">${this.classIcon(className)}${statusDotHtml(online)}</span>
       <span class="user-popup-id">
-        <span class="user-popup-name">${taggedNameHtml(username, guildTagOf(this.lastSocial, username))}</span>
+        <span class="user-popup-name">${taggedNameHtml(username, guildTagOf(this.lastSocial, username))}${lookBadgeHtml(rosterLookOf(this.lastSocial, username))}</span>
+        ${lookTitleHtml(rosterLookOf(this.lastSocial, username))}
         ${meta ? `<span class="user-popup-meta">${meta}</span>` : ''}
       </span>
       <button type="button" class="user-popup-close" aria-label="Close">✕</button>
@@ -3024,7 +3026,7 @@ export class SocialScreen implements Screen {
     const equipHtml = `
       <div class="profile-equip-panel">
         <div class="profile-equip-col profile-equip-left">${leftSlotsHtml}</div>
-        <div class="profile-equip-figure profile-portrait">${portraitHtml}</div>
+        <div class="profile-equip-figure profile-portrait"${dyeAttrs(profile.look)}>${portraitHtml}${companionHtml(profile.look)}</div>
         <div class="profile-equip-col profile-equip-right">${rightSlotsHtml}</div>
       </div>`;
 
@@ -3074,11 +3076,12 @@ export class SocialScreen implements Screen {
     modal.innerHTML = `
       <div class="profile-header">
         <span class="profile-class-icon">${icon}</span>
-        <span class="profile-name">${this.escapeHtml(profile.username)}</span>
+        <span class="profile-name">${this.escapeHtml(profile.username)}${lookBadgeHtml(profile.look)}</span>
         <span class="profile-level">Lv ${profile.level}</span>
         <button type="button" class="social-modal-close profile-close-btn" aria-label="Close">✕</button>
       </div>
       <div class="player-profile-body">
+        ${lookTitleHtml(profile.look)}
         <div class="profile-class">${this.escapeHtml(profile.className)} ${playerBadgesHtml(profile)}</div>
         <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}${profile.guildLevel === undefined ? '' : ` · Guild level ${profile.guildLevel}`}` : 'No Guild'}</div>
         ${this.profileApplyHtml(profile)}
