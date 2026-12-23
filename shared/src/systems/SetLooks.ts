@@ -62,14 +62,27 @@ export function isSetLook(look: unknown): look is SetLook {
   return setLookProblems(look).length === 0;
 }
 
-/** The problems of every look on a set, each saying where it is. */
-export function setLooksProblems({ id, breakpoints }: SetDefinition): string[] {
-  return breakpoints.flatMap(({ look }, index) => (look === undefined ? [] : setLookProblems(look).map(problem => `Set '${id}' breakpoint ${index} ${problem}`)));
+/** The problems of every look on a set, each naming its tier. Pass the set as it was sent: `migrateLegacySet` drops a look that is on no tier. */
+export function setLooksProblems(set: Pick<SetDefinition, 'id'> & { breakpoints?: SetBreakpoint[]; look?: unknown }): string[] {
+  const tiers = Array.isArray(set.breakpoints) ? set.breakpoints : [];
+  return [
+    ...(set.look == null ? [] : [`Set '${set.id}' look belongs on a tier: put it in one of the breakpoints.`]),
+    ...tiers.flatMap(({ piecesRequired, look }) => (look == null ? [] : setLookProblems(look).map(problem => `Set '${set.id}' tier for ${piecesRequired} worn: ${problem}`))),
+  ];
 }
 
 /** Whether either colour of a look is too dark to show on the default panel colour. */
 export function isFaintSetLook({ color, color2 = color }: SetLook): boolean {
   return [color, color2].some(shown => hexContrast(shown, DEFAULT_THEME_COLORS.panel) < MIN_SET_LOOK_CONTRAST);
+}
+
+/** The look this set gives with this many pieces worn: a tier without one leaves the look of the tier under it. */
+export function setLookAt({ breakpoints }: Pick<SetDefinition, 'breakpoints'>, pieces: number): SetLook | undefined {
+  let best: SetBreakpoint | undefined;
+  for (const tier of breakpoints ?? []) {
+    if (tier.piecesRequired <= pieces && isSetLook(tier.look) && (!best || tier.piecesRequired > best.piecesRequired)) best = tier;
+  }
+  return best?.look;
 }
 
 /** The one look this gear gives: that of the tier with the most pieces, then of the lower set id. A tier without one leaves the look of the tier under it. */

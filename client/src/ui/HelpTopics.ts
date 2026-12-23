@@ -83,7 +83,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     body: [
       'Dyes, companions, titles and badges change how others see you and nothing else: they make nobody stronger. Where there are any, Hero, then Stats, has a Look button. Tap one to wear it, or None to take it off.',
       'A dye colours your portrait and a companion sits on its corner. A title and a badge go with your name. Tap a player and choose View Player to see what they wear.',
-      'Some shops sell dyes and companions for gold, under Looks. They are yours to keep and can\'t be sold or traded. Titles and badges have to be earned. Some item sets put a glow or sparks around your portrait in battle when you wear enough pieces. Tap a piece to see what its set gives. Settings, then Player Options, can turn these effects off on your device.',
+      'Some shops sell dyes and companions for gold, under Looks. They are yours to keep and can\'t be sold or traded. Titles and badges have to be earned.',
+    ],
+  },
+  {
+    id: 'set-looks',
+    title: 'Item set looks',
+    body: [
+      'Where an item set has a look, wearing enough of its pieces puts an effect such as a glow or sparks around your portrait in battle. It makes nobody stronger. Tap a piece to see what its set gives.',
+      'Settings, then Player Options, then Gear effects turns these effects off on your device.',
     ],
   },
   {

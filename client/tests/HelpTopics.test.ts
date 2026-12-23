@@ -37,6 +37,11 @@ describe('helpHtml', () => {
     }
   });
 
+  it('mentions set looks only where a set has one, since a world may have none', () => {
+    expect(HELP_TOPICS.find(t => t.id === 'set-looks')!.body[0]).toMatch(/^Where an item set has a look/);
+    expect(HELP_TOPICS.find(t => t.id === 'looks')!.body.join(' ')).not.toMatch(/item set/);
+  });
+
   it('says rooms, never tiles', () => {
     expect(HELP_TOPICS.flatMap(t => [t.title, ...t.body]).join(' ')).not.toMatch(/\btiles?\b/i);
   });

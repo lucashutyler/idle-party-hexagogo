@@ -142,8 +142,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
 
   const liveSets = live?.getAllSets();
   add('set-look-faint', 'sets', 'Sets with a look whose colour is too dark to show on a card', sets.filter(s => looksOf(s).some(isFaintSetLook)));
-  add('set-look-lost', 'sets', 'Sets that have a look live and none in this version, so deploying it takes the look away',
-    sets.filter(s => looksOf(s).length === 0 && looksOf(liveSets?.[s.id]).length > 0));
+  add('set-look-lost', 'sets', 'Sets with fewer looks than they have live, so deploying it takes the look away from a tier',
+    sets.filter(s => looksOf(s).length < looksOf(liveSets?.[s.id]).length));
 
   add('theme-lookalike', 'themes', 'Themes whose colours are nearly the same as another\'s', lookalikeThemes(snapshot.themes ?? []));
 

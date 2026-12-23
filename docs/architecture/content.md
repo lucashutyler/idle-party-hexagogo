@@ -137,9 +137,9 @@ A set tier can have a `look` (`SetLook`, `shared/src/systems/SetLooks.ts`): `{ e
 
 - **Which one shows.** One per player: of all active tiers with a look, the one with the most pieces, then the lower set id (`activeSetLook`). A tier without a look leaves the look of the tier under it, so finishing a set never takes the effect away. Enhanced copies and class restrictions count as they do for bonuses (`wornSets`).
 - **Beside a dye.** The dye owns the border and backdrop. The effect sits behind the portrait, and `outline` becomes a soft glow on a dyed one.
-- **Checks.** `setLookProblems` is the only check, used by the set route, the draft editor, imports, publishing and `validate_draft`. It refuses unknown fields, so a look can't carry a stat. `normalizeBreakpoints` copies a look as it is, wrong ones too, so the check can name what is wrong.
-- **Advice**: a colour under 2:1 against the default panel colour (`set-look-faint`), and a set with a look live and none in this version (`set-look-lost`), because a draft from before looks takes them away when it is deployed.
-- **What players get.** `combat.md` → Looks, and `client.md` → Set looks. The tier's line in the item popup reads "Look: Ember Aura".
+- **Checks.** `setLookProblems` is the only check, used by the set route, the draft editor, imports, publishing and `validate_draft`. It refuses unknown fields, so a look can't carry a stat. `setLooksProblems` runs it on every tier and names the tier by its pieces. It reads the set as it was sent, before `migrateLegacySet`, so a look put on the set instead of a tier is refused and not dropped. `normalizeBreakpoints` copies a look as it is, wrong ones too, so the check can name what is wrong.
+- **Advice**: a colour under 2:1 against the default panel colour (`set-look-faint`), and a set with fewer looks than it has live (`set-look-lost`), because a draft from before looks takes them away when it is deployed.
+- **What players get.** `combat.md` → Looks, and `client.md` → Set looks. The tier's line in the item popup reads "Look: Ember Aura", and so do the lines of higher tiers without a look of their own (`setLookAt`).
 
 ## Skill system (content)
 

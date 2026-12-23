@@ -1020,7 +1020,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     const set = migrateLegacySet(raw);
-    const setProblems = [...setElementResistProblems(set), ...setLooksProblems(set)];
+    const setProblems = [...setElementResistProblems(set), ...setLooksProblems(raw)];
     if (setProblems.length > 0) {
       res.status(400).json({ error: setProblems.join(' ') });
       return;

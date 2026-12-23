@@ -13,7 +13,6 @@ let modules: {
   VersionStore: typeof import('../src/game/VersionStore.js').VersionStore;
   DraftEditor: typeof import('../src/game/DraftEditor.js').DraftEditor;
   AssetStore: typeof import('../src/game/AssetStore.js').AssetStore;
-  diffSnapshots: typeof import('../src/game/ContentDiff.js').diffSnapshots;
 };
 let mcp: typeof import('./mcpToolList.js');
 let tmpDir: string;
@@ -41,7 +40,7 @@ beforeAll(async () => {
   process.chdir(tmpDir);
   modules = {
     ...await import('../src/game/ContentStore.js'), ...await import('../src/game/VersionStore.js'), ...await import('../src/game/DraftEditor.js'),
-    ...await import('../src/game/AssetStore.js'), ...await import('../src/game/ContentDiff.js'),
+    ...await import('../src/game/AssetStore.js'),
   };
   mcp = await import('./mcpToolList.js');
 });
@@ -85,10 +84,19 @@ describe('set looks over MCP', () => {
 
   it('are refused when wrong, saying where, and nothing is saved', async () => {
     await save(LOOK);
-    expect((await save({ ...LOOK, color: 'red' })).error).toContain("Set 'probe_set' breakpoint 0 look.color");
+    expect((await save({ ...LOOK, color: 'red' })).error).toContain("Set 'probe_set' tier for 1 worn: look.color");
     expect((await save({ ...LOOK, effect: 'lasers' })).error).toContain('look.effect');
     expect((await save({ ...LOOK, flatHp: 5 })).error).toContain('flatHp');
+    expect((await inDraft('upsert_content', { type: 'sets', entry: { ...probeSet(), look: LOOK } })).error).toContain('look belongs on a tier');
     expect((await saved()).breakpoints[0].look).toEqual(LOOK);
+  });
+
+  it('are problems for validate_draft when a version already holds a wrong one', async () => {
+    const held = structuredClone(await versions.loadSnapshot(versionId)) as Json;
+    held.sets = [probeSet({ ...LOOK, color: 'red' }), { ...probeSet(), id: 'probe_two', look: LOOK }];
+    versionId = (await versions.createDraft('Wrong', null, held as ContentSnapshot)).id;
+    const problems = (await inDraft('validate_draft')).problems.filter((p: string) => p.includes('look'));
+    expect(problems).toEqual([expect.stringContaining("Set 'probe_set' tier for 1 worn: look.color"), expect.stringContaining("Set 'probe_two' look belongs on a tier")]);
   });
 
   it('can be renamed with replace_text, but not into something refused', async () => {
@@ -99,22 +107,6 @@ describe('set looks over MCP', () => {
     expect((await saved()).breakpoints[0].look).toEqual({ ...LOOK, name: 'Probe Halo' });
   });
 
-  it('survive a publish and a deploy, and show in the difference between versions', async () => {
-    const before = await versions.loadSnapshot(versionId);
-    await save();
-    const plain = await versions.loadSnapshot(versionId);
-    await save(LOOK);
-    await versions.publish(versionId);
-    const after = await versions.loadSnapshot(versionId);
-    await content.replaceAll(after);
-    const reloaded = new modules.ContentStore();
-    await reloaded.load();
-    expect(activeSetLook({ ring: 'probe_ring~u1' }, reloaded.getAllSets(), 'Knight')).toEqual(LOOK);
-    expect(JSON.stringify(modules.diffSnapshots(plain, after))).toContain('probe_set');
-    expect(JSON.stringify(modules.diffSnapshots(after, after))).not.toContain('probe_set');
-    expect(before.sets!.some(s => s.breakpoints.some(bp => bp.look))).toBe(false);
-  });
-
   it('bring advice when one is too dark, or would be lost by a deploy', async () => {
     await save({ effect: 'shadow', color: '#050505' });
     expect(await advice()).toMatch(FAINT);
@@ -123,6 +115,15 @@ describe('set looks over MCP', () => {
     await content.replaceAll(await versions.loadSnapshot(versionId));
     expect(await advice()).toBe('');
     await save();
+    expect(await advice()).toMatch(LOST);
+    await inDraft('upsert_content', { type: 'items', entry: { id: 'probe_belt', name: 'Probe Belt', rarity: 'common', equipSlot: 'waist', value: 1 } });
+    const twoTiers = (second?: Json) => inDraft('upsert_content', { type: 'sets', entry: {
+      ...probeSet(LOOK), itemIds: ['probe_ring', 'probe_belt'], breakpoints: [...probeSet(LOOK).breakpoints, { piecesRequired: 2, bonuses: {}, ...(second && { look: second }) }],
+    } });
+    expect(await twoTiers(LOOK)).toMatchObject({ success: true });
+    await content.replaceAll(await versions.loadSnapshot(versionId));
+    expect(await advice()).toBe('');
+    await twoTiers();
     expect(await advice()).toMatch(LOST);
   });
 

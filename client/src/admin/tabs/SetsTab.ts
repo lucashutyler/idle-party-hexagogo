@@ -17,6 +17,7 @@ import {
 import type { SetDefinition, SetBreakpoint, SetBonuses, SetEffect, SetLook, SkillDefinition } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+import { reducedMotion } from '../../ui/motion';
 import { setLookHtml } from '../../ui/setLook';
 
 export class SetsTab implements Tab {
@@ -399,7 +400,10 @@ function lookFieldsHtml(look: SetLook | undefined): string {
         <label data-look class="admin-checkbox"><input type="checkbox" class="sf-look-two"${color2 ? ' checked' : ''}> Add a second colour</label>
         <label data-look class="sf-look-second">Second colour<input type="color" class="sf-look-color2" value="${escapeHtml(color2 ?? color)}"></label>
       </div>
-      <div data-look><span class="set-look-preview"></span><span class="admin-form-hint sf-look-about"></span></div>
+      <div data-look><span class="set-look-preview"></span><span class="admin-form-hint sf-look-about"></span>
+        <button type="button" class="admin-btn admin-btn-sm admin-btn-secondary sf-look-replay">Play again</button>
+        <span class="admin-form-hint sf-look-still">Shown still, because this device or your Motion setting asks for less motion.</span>
+      </div>
     </div>`;
 }
 
@@ -425,9 +429,16 @@ function wireLookFields(row: HTMLElement): void {
     if (!look) return;
     if (!look.color2) section.querySelector<HTMLElement>('.sf-look-second')!.style.display = 'none';
     section.querySelector('.sf-look-about')!.textContent = SET_EFFECT_INFO[look.effect]?.description ?? '';
+    const animated = look.effect !== 'outline';
+    section.querySelector<HTMLElement>('.sf-look-replay')!.style.display = animated && !reducedMotion() ? '' : 'none';
+    section.querySelector<HTMLElement>('.sf-look-still')!.style.display = animated && reducedMotion() ? '' : 'none';
     const html = `${setLookHtml(look, true)}<span class="set-look-preview-face" aria-hidden="true">🛡️</span>`;
     if (html !== shown) section.querySelector('.set-look-preview')!.innerHTML = shown = html;
   };
+  section.querySelector('.sf-look-replay')!.addEventListener('click', () => {
+    shown = '';
+    refresh();
+  });
   section.addEventListener('input', refresh);
   section.addEventListener('change', refresh);
   refresh();

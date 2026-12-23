@@ -791,7 +791,7 @@ export type {
   SetDefinition,
 } from './systems/SetTypes.js';
 export {
-  MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO, activeSetLook, getSetTierText, isFaintSetLook, isSetLook, setLookName, setLookProblems, setLooksProblems,
+  MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO, activeSetLook, getSetTierText, isFaintSetLook, isSetLook, setLookAt, setLookName, setLookProblems, setLooksProblems,
 } from './systems/SetLooks.js';
 export type { SetEffect, SetEffectInfo, SetLook } from './systems/SetLooks.js';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_SET_LOOK_NAME, SET_EFFECTS, activeSetLook, getSetTierText, isFaintSetLook, setLookName, setLookProblems, setLooksProblems,
+  MAX_SET_LOOK_NAME, SET_EFFECTS, activeSetLook, getSetTierText, isFaintSetLook, setLookAt, setLookName, setLookProblems, setLooksProblems,
 } from '../src/systems/SetLooks';
 import type { SetLook } from '../src/systems/SetLooks';
 import { computeActiveSetBonuses, migrateLegacySet, normalizeBreakpoints } from '../src/systems/SetTypes';
@@ -37,8 +37,20 @@ describe('what a set look may be', () => {
   });
 
   it('says which set and tier a problem is in', () => {
-    expect(setLooksProblems(set('sun', [tier(1), tier(2, { ...FROST, color: 'blue' })]))).toEqual([expect.stringContaining("Set 'sun' breakpoint 1 look.color")]);
+    expect(setLooksProblems(set('sun', [tier(1), tier(2, { ...FROST, color: 'blue' })]))).toEqual([expect.stringContaining("Set 'sun' tier for 2 worn: look.color")]);
     expect(setLooksProblems(set('sun', [tier(1), tier(2, FROST)]))).toEqual([]);
+  });
+
+  it('names the tier by its pieces, however the tiers were sent', () => {
+    expect(setLooksProblems(set('sun', [tier(2, { ...FROST, color: 'blue' }), tier(1)]))).toEqual([expect.stringContaining('tier for 2 worn: look.color')]);
+  });
+
+  it('refuses a look on the set itself, which tidying would drop', () => {
+    const misplaced = { ...set('sun', [tier(1)]), look: FROST };
+    expect(setLooksProblems(misplaced)).toEqual([expect.stringContaining("Set 'sun' look belongs on a tier")]);
+    expect(migrateLegacySet(misplaced)).not.toHaveProperty('look');
+    expect(setLooksProblems({ id: 'old', look: FROST })).toHaveLength(1);
+    expect(setLooksProblems({ id: 'old' })).toEqual([]);
   });
 
   it('calls a colour that hardly shows faint', () => {
@@ -56,6 +68,11 @@ describe('the look gear gives', () => {
     expect(activeSetLook(wearing('sun_a', 'sun_b'), byId(sun))).toEqual(FROST);
     expect(activeSetLook(wearing('sun_a', 'sun_b', 'sun_c'), byId(sun))).toEqual(FROST);
     expect(activeSetLook({ slot0: null }, byId(sun))).toBeNull();
+  });
+
+  it('is known for any number of pieces of one set', () => {
+    expect([0, 1, 2, 3].map(pieces => setLookAt(sun, pieces))).toEqual([undefined, undefined, FROST, FROST]);
+    expect(setLookAt(set('sun', [tier(3, EMBER), tier(1, FROST)]), 3)).toEqual(EMBER);
   });
 
   it('is one: the tier with the most pieces, then the lower set id, in any order', () => {

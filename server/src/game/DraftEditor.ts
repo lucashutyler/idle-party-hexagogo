@@ -308,9 +308,9 @@ export class DraftEditor {
 
   private upsertSetCore(snapshot: ContentSnapshot, raw: SetDefinition): string | null {
     if (!snapshot.sets) snapshot.sets = [];
-    const set = migrateLegacySet(raw);
-    const lookProblems = setLooksProblems(set);
+    const lookProblems = setLooksProblems(raw);
     if (lookProblems.length > 0) return lookProblems.join(' ');
+    const set = migrateLegacySet(raw);
 
     const setGrantIds: string[] = [];
     for (const bp of set.breakpoints ?? []) {
@@ -1419,7 +1419,7 @@ export class DraftEditor {
 
   private changedSetProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
     const changedIds = new Set(changes.filter(c => c.type === 'sets').map(c => c.id));
-    const problems = (snapshot.sets ?? []).flatMap(set => (changedIds.has(set.id) ? setLooksProblems(migrateLegacySet(set)) : []));
+    const problems = (snapshot.sets ?? []).flatMap(set => (changedIds.has(set.id) ? setLooksProblems(set) : []));
     return problems.length > 0 ? problems.join(' ') : null;
   }
 

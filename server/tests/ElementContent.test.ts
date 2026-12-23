@@ -185,6 +185,9 @@ describe('elements over REST', () => {
     expect(await refused('items', { ...CLOAK, darkResistPercent: 41 })).toContain('darkResistPercent');
     expect(await refused('items', { ...TONIC, elixir: { durationMinutes: 1, bonuses: { fireResistPercent: 'x' } } })).toContain('elixir fireResistPercent');
     expect(await refused('sets', { ...SET, breakpoints: [{ piecesRequired: 1, bonuses: { natureResistPercent: 41 } }] })).toContain('natureResistPercent');
+    const look = { effect: 'frost', color: '#8fd8ff' };
+    expect(await refused('sets', { ...SET, breakpoints: [{ piecesRequired: 1, bonuses: {}, look: { ...look, color: 'red' } }] })).toContain('tier for 1 worn: look.color');
+    expect(await refused('sets', { ...SET, look })).toContain('look belongs on a tier');
     expect(await refused('henchmen', { ...HIRE, damageType: 'ice' })).toContain('damageType');
     expect(await refused('skills', { ...BOLT, damageType: 'ice' })).toContain('Unknown damage type');
   });

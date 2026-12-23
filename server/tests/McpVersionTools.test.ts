@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameLoop as GameLoopType } from '../src/game/GameLoop.js';
+import { activeSetLook } from '@idle-party-rpg/shared';
 import { DraftEditor } from '../src/game/DraftEditor.js';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 import type { McpToolDeps } from '../src/mcp/tools/McpToolDeps.js';
@@ -88,6 +89,34 @@ describe('MCP version tools', () => {
 
     expect(await callTool(client, 'deploy_version', { versionId: first, liveVersionId: id })).toMatchObject({ success: true });
     expect(firstItemName()).toBe(before);
+  });
+
+  it('takes the look of a set live, and shows it in the comparison', async () => {
+    deps.draftEditor = new DraftEditor(loop.versionStore, () => loop.contentStore);
+    const [first, id] = [live(), await draft('Looks')];
+    const look = { effect: 'embers', color: '#ff8a3d', name: 'Probe Aura' };
+    const save = (type: string, entry: object) => callTool(client, 'upsert_content', { versionId: id, type, entry });
+    const saveSet = (tier: object) => save('sets', { id: 'probe_set', name: 'Probe Set', itemIds: ['probe_ring'], breakpoints: [{ piecesRequired: 1, bonuses: {}, ...tier }] });
+    await save('items', { id: 'probe_ring', name: 'Probe Ring', rarity: 'common', equipSlot: 'ring', value: 1 });
+    await saveSet({});
+    const plain = (await loop.versionStore.createDraft('Plain', null, await loop.versionStore.loadSnapshot(id))).id;
+    expect(await saveSet({ look })).toMatchObject({ success: true });
+
+    expect(await callTool(client, 'compare_versions', { versionId: id, against: plain })).toMatchObject({
+      sections: [{ type: 'sets', changed: 1, entries: [{ change: 'changed', id: 'probe_set' }] }],
+    });
+    expect(await callTool(client, 'publish_version', { versionId: id })).toMatchObject({ success: true });
+    expect(await callTool(client, 'deploy_version', { versionId: id, liveVersionId: first })).toMatchObject({ success: true });
+    const reloaded = new (await import('../src/game/ContentStore.js')).ContentStore();
+    await reloaded.load();
+    expect(activeSetLook({ ring: 'probe_ring~u1' }, reloaded.getAllSets(), 'Knight')).toEqual(look);
+  });
+
+  it('refuses to publish a wrong set look', async () => {
+    const id = await draft('Wrong look', s => {
+      s.sets = [{ id: 'probe_set', name: 'Probe Set', itemIds: [s.items[0].id], breakpoints: [{ piecesRequired: 1, bonuses: {}, look: { effect: 'embers', color: 'red' } }] }];
+    });
+    expect((await callTool(client, 'publish_version', { versionId: id })).problems).toEqual([expect.stringContaining('look.color')]);
   });
 
   it('refuses to publish a draft with problems, and names them', async () => {

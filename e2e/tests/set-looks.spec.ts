@@ -94,6 +94,7 @@ test('a set look shows in battle, on the profile and in words, and can be turned
   await page.locator('.hero-segments').getByText('Gear', { exact: true }).click();
   await page.getByRole('button', { name: /Test Rime Helm/ }).first().click();
   await expect(page.locator('.item-popup-set-bp').first()).toContainText(`Look: ${LOOK_NAME}`);
+  await expect(page.locator('.item-popup-set-bp.active'), 'the full set keeps the look').toContainText(`Look: ${LOOK_NAME}`);
   await expectNoAxeProblems(page, 'item popup with a look', ['.item-popup-overlay']);
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('set-look-popup.png') });
@@ -141,6 +142,16 @@ test('the World Manager shows a look while it is picked', async ({ page }) => {
     await tier.locator('.set-look-preview').scrollIntoViewIfNeeded();
     await tier.locator('.sf-bp-look').screenshot({ path: test.info().outputPath(`set-look-form-${effect}.png`) });
   }
+  await expect(tier.locator('.sf-look-still')).toBeVisible();
+  await expect(tier.locator('.sf-look-replay')).toBeHidden();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await tier.locator('.sf-look-effect').selectOption('embers');
+  const moving = () => tier.locator('.set-look').evaluate(el => el.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length);
+  await tier.locator('.set-look').evaluate(el => el.getAnimations({ subtree: true }).forEach(a => a.finish()));
+  expect(await moving()).toBe(0);
+  await tier.locator('.sf-look-replay').click();
+  await expect.poll(moving).toBeGreaterThan(0);
+  await tier.locator('.sf-bp-look').screenshot({ path: test.info().outputPath('set-look-form-replay.png') });
   await expectNoSidewaysScroll(page);
   await page.locator('#sf-save').click();
   await expect(page.locator('#sf-save')).toHaveCount(0);

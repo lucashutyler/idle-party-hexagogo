@@ -8,6 +8,7 @@ import { MonstersTab } from '../src/admin/tabs/MonstersTab';
 import { SetsTab } from '../src/admin/tabs/SetsTab';
 import { SkillsTab } from '../src/admin/tabs/SkillsTab';
 import type { Tab } from '../src/admin/tabs/Tab';
+import { setReducedMotionOverride } from '../src/ui/motion';
 import type { ContentData } from '../src/admin/types';
 
 const RESISTS = Object.fromEntries(ELEMENT_RESIST_FIELDS.map((field, i) => [field, i + 3]));
@@ -98,6 +99,7 @@ afterEach(() => {
   closeAllModals();
   container.remove();
   vi.unstubAllGlobals();
+  setReducedMotionOverride(null);
 });
 
 describe('opening an entry with elements and saving it changes nothing', () => {
@@ -114,6 +116,7 @@ describe('opening an entry with elements and saving it changes nothing', () => {
 });
 
 describe('the look of a set tier', () => {
+  const isShown = (modal: HTMLElement) => ['.sf-look-replay', '.sf-look-still'].map(part => modal.querySelector<HTMLElement>(part)!.style.display !== 'none');
   const tiers = (entry: Record<string, unknown>) => entry.breakpoints as { look?: object }[];
 
   it('is shown while it is picked, and saved', async () => {
@@ -123,6 +126,27 @@ describe('the look of a set tier', () => {
     expect(modal.querySelector('.set-look')!.getAttribute('data-effect')).toBe('frost');
     expect(modal.querySelector('.sf-look-about')!.textContent).toContain('crystals');
     expect(tiers(await save(modal, '#sf-save'))[0].look).toEqual({ effect: 'frost', color: '#8fd8ff', color2: '#ffd27a', name: 'Ember Aura' });
+  });
+
+  it('can be played again, where it moves', () => {
+    setReducedMotionOverride(false);
+    const modal = open(new SetsTab(), 'set');
+    set(modal, '.sf-look-effect', 'frost');
+    const replay = modal.querySelector<HTMLButtonElement>('.sf-look-replay')!;
+    const layer = modal.querySelector('.set-look');
+    expect(isShown(modal)).toEqual([true, false]);
+    replay.click();
+    expect(modal.querySelector('.set-look')).not.toBe(layer);
+    expect(modal.querySelectorAll('.set-look')).toHaveLength(1);
+    set(modal, '.sf-look-effect', 'outline');
+    expect(isShown(modal)).toEqual([false, false]);
+  });
+
+  it('says why it is still when motion is reduced', () => {
+    setReducedMotionOverride(true);
+    const modal = open(new SetsTab(), 'set');
+    set(modal, '.sf-look-effect', 'frost');
+    expect(isShown(modal)).toEqual([false, true]);
   });
 
   it('is gone from the tier when None is picked', async () => {
