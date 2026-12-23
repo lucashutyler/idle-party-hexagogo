@@ -498,7 +498,7 @@ A version without the `bossSchedules` key keeps the live ones (`bossSchedulesOf`
 
 **Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, a usual ground that isn't a field, walkable rooms no style fits (not on a map whose walkable rooms all go without one), and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore, themes and cosmetics it would keep, and one without tile types with the live tile types (`loadForChecks`).
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore, themes, cosmetics and emotes it would keep, and one without tile types with the live tile types (`loadForChecks`).
 
 **Checking many entries.** An entry at every limit takes a few milliseconds to check and a version can hold 500, so `checkSceneryAhead` (`SceneryChecks.ts`) checks them with pauses and remembers each result, and `sceneryProblems` answers from that. It is remembered per object: replace an entry, never edit one in place. Call `checkSceneryAhead` before anything that goes through a whole version's scenery at once.
 
@@ -536,6 +536,25 @@ Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-autho
 - The draft is written first and the submission marked after. The theme's id comes from the submission's, so trying again after a failure writes the same entry, not a second one.
 - `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
 - A renamed player keeps their submissions, with their limits and the choice staff made. A credit already written into a draft or live stays as it was (`social.md` → Renames).
+
+## Emotes and victory poses
+
+One list, because both are a fighter's portrait making a short move. `EmoteDefinition` (`shared/src/systems/EmoteTypes.ts`, `data/emotes/emotes.json`, never seeded) says where each may be used. They change no fight and cost nothing. What is content is every emote: name, emoji, line, motion, order and which class does it after a win. What is code is the list of motions (`EMOTE_MOTIONS`) and how each one moves.
+
+| Field | Rule |
+| --- | --- |
+| `uses` | one or both of `emote` (in a room) and `victory` (after a win) |
+| `line` | up to 80 characters of plain text, needed for `emote` and refused without it: "waves hello." |
+| `defaultFor` | poses only: classes that do it when the player picked nothing. A class can be on one entry |
+| `classArt` | poses only: classes with a `class-pose` picture. Coverage asks for exactly these, and the client should request no others |
+
+- **Limits**: 60 entries, 24 of them for rooms.
+- **Checks.** `emoteProblems` checks one entry and `emoteFitProblem` one among others. `server/src/game/EmoteContent.ts` adds the word filter to the name and the line, because everyone in the room reads them. Admin routes, the draft editor, imports, publishing and `validate_draft` all go through that file.
+- **Players** load the list from `GET /api/emotes` at sign-in, like skills. With nothing in it there is no emote button and no pose to pick.
+- **Emotes** are lines in room chat: see `social.md` → Emotes.
+- **Poses.** `set_victory_pose { emoteId }` picks one, and `null` goes back to the class's own. `state.victoryPose` is the pick while content has it. `PlayerSession.getCombatLook` works out the pose to show (the pick, else the class's own, else none, which is drawn as a plain hop), and it travels as `pose` on full combat snapshots like a set look (`combat.md` → Looks), so a change shows from the next fight. Hires have none. The server doesn't know who will be standing at the end, so the client leaves out the fallen.
+- **Lost content.** A pick that content no longer has stays saved and comes back with it. A class change and a master reset keep the pick.
+- **Drafts from before emotes.** A snapshot without the `emotes` key keeps the live ones when it is deployed, and reads and checks show them; `[]` clears them.
 
 ## Cosmetics
 
@@ -687,6 +706,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `cutscene` | Pictures drawn for cutscenes: backdrops, layers and portraits | an id of its own, named by a scene's art | any |
 | `lore` | Optional picture above a lore page; anyone who guesses the id can open it | lore page id | any |
 | `cosmetic` | Companions and badges, over their emoji | `CosmeticDefinition.id` | square |
+| `class-pose` | A class in a victory pose, in place of its portrait for a moment | `<class in lowercase>-<EmoteDefinition.id>` (`classPoseArtId`) | square |
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |

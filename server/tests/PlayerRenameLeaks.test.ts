@@ -153,6 +153,7 @@ async function busyWorld(): Promise<World> {
   }
 
   pm.cosmeticGrants.add(OLD, 'moss_dye');
+  pm['emoteLimits'].take(OLD);
 
   refusal(pm.friends.sendRequest('Bo', OLD) === 'created' ? null : 'request');
   refusal(pm.friends.acceptRequest(OLD, 'Bo'));

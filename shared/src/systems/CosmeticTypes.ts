@@ -89,7 +89,7 @@ export function textProblems(value: unknown, label: string, max: number): string
   return fine ? [] : [`${label} must be 1 to ${max} visible characters on one line, without HTML.`];
 }
 
-function idProblems(id: unknown): string[] {
+export function idProblems(id: unknown): string[] {
   const fine = isTextUpTo(id, MAX_COSMETIC_ID) && isValidAssetId(id) && !(id in Object.prototype);
   return fine ? [] : [`id must be 1 to ${MAX_COSMETIC_ID} letters, digits, spaces, '_', '-' and '.', start with a letter or digit, and not be a reserved word.`];
 }

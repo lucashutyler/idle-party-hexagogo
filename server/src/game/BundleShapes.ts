@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, MAX_BOSS_SCHEDULES, bossScheduleProblems, MAX_SET_LOOK_NAME, SET_EFFECTS, isHexColor, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, MAX_EMOTES, MAX_BOSS_SCHEDULES, bossScheduleProblems, MAX_SET_LOOK_NAME, SET_EFFECTS, isHexColor, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems, GAME_RULES_SECTIONS,
   tileLookProblems,
@@ -11,6 +11,7 @@ import type {
   TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition, GameRulesSection,
 } from '@idle-party-rpg/shared';
 import { z } from 'zod';
+import { emoteEntryProblems } from './EmoteContent.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 /**
@@ -314,6 +315,7 @@ const lore = selfChecked(loreProblems, /id$/i);
 const bossSchedule = selfChecked(bossScheduleProblems, /id$/i);
 const theme = selfChecked(themeProblems, /^id$/);
 const cosmetic = selfChecked(cosmeticProblems, /^id$/);
+const emote = selfChecked(emoteEntryProblems, /^id$/);
 export const gameRulesShape = (section: GameRulesSection): z.ZodType => selfChecked(GAME_RULES_SECTIONS[section].problemsOf, /id$/i);
 /** Every map has at most one entry, under its own id. */
 const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes|usualGround)$/);
@@ -363,4 +365,5 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   lore: { entry: lore, max: MAX_LORE_PAGES, keptWhenAbsent: true },
   themes: { entry: theme, max: MAX_THEMES, keptWhenAbsent: true },
   cosmetics: { entry: cosmetic, max: MAX_COSMETICS, keptWhenAbsent: true },
+  emotes: { entry: emote, max: MAX_EMOTES, keptWhenAbsent: true },
 };

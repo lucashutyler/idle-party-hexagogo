@@ -60,6 +60,7 @@ import {
   setElementResistProblems,
   zoneProblems,
 } from '../admin/contentChecks.js';
+import { findEmoteIssues } from './EmoteContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { findBossIssues } from './BossContent.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
@@ -380,6 +381,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   });
   const tooManyCosmetics = cosmeticCountProblem(cosmetics.length);
   if (tooManyCosmetics) problems.push(tooManyCosmetics);
+
+  // --- Emotes ---
+  for (const { id, message } of findEmoteIssues(snapshot.emotes ?? [])) {
+    problems.about('emotes', id);
+    problems.push(message);
+  }
 
   // --- Cutscenes ---
   for (const { id, message } of findCutsceneIssues(snapshot)) {

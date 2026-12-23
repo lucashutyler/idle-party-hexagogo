@@ -319,6 +319,11 @@ app.get('/api/skills', requireAuth, (_req, res) => {
   });
 });
 
+// Emotes and victory poses (full catalog — sent once at login)
+app.get('/api/emotes', requireAuth, (_req, res) => {
+  res.json({ emotes: gameLoop.contentStore.getAllEmotes() });
+});
+
 // Dungeon definitions (full catalog — used by the room popup + entry confirm UI)
 app.get('/api/dungeons', requireAuth, (_req, res) => {
   res.json({ dungeons: gameLoop.contentStore.getAllDungeons() });
@@ -876,6 +881,12 @@ wss.on('connection', (ws, req) => {
         const refusal = playerManager.getSessionByUsername(username)?.buyCosmetic(msg.cosmeticId, msg.seenPrice);
         if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
         playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'set_victory_pose') {
+        const refusal = playerManager.setVictoryPose(username, msg.emoteId);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
         return;
       }
 
@@ -1791,6 +1802,12 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'send_chat' && typeof msg.text === 'string') {
         const refusal = playerManager.sendPlayerChat(username, msg.channelType, msg.channelId, msg.text);
         if (refusal) ws.send(JSON.stringify(chatRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'use_emote') {
+        const refusal = playerManager.useEmote(username, msg.emoteId);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal, code: 'emote_refused' }));
         return;
       }
 

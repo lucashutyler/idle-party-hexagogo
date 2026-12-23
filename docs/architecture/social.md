@@ -254,6 +254,12 @@ Six emoji (`CHAT_REACTIONS`), at most 30 per message counting each player's each
 
 Limits: 10 changes in 10 seconds and 40 in a minute (`REACTION_LIMITS`), refused with `code: 'reaction_refused'`. Removing a message drops its reactions. A reaction sends no notification. A changed line keeps `reactedAt`, so `sync_chat` can send `reactions` for up to 200 lines that a page already holds and that changed since its last line. Reports copy only a message's text.
 
+### Emotes
+
+`use_emote { emoteId }` does an emote from content (`content.md` → Emotes and victory poses) for everyone in the player's room. `PlayerManager.useEmote` sends it as a room chat line with the emote's own text, `kind: 'action'` and `emoteId`, so it reaches exactly who a room message would, keeps to the same blocks and history, and can be reported. The client sends no text. It works anywhere, in a fight or on the way, and interrupts nothing. The client plays the move only for a live `chat_message`, never from `sync_chat`. A removed line loses its `emoteId`. It mentions nobody.
+
+Limits: 3 in 10 seconds (`EMOTE_LIMIT`), and each one also counts against the send limits of chat. The check for repeated messages is skipped, or a second friendly wave would be refused. A refusal has `code: 'emote_refused'`, not `chat_refused`, which would tell the chat window that its oldest unanswered message was turned away.
+
 ### Repeated messages
 
 `ChatSpamGuard` (`server/src/game/social/ChatSpamGuard.ts`) runs before the send limits, on public channels only (global, zone, room). Party, guild, alliance and direct messages and `/roll` are never checked. It refuses:

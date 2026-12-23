@@ -29,6 +29,7 @@ import type {
   LoreDefinition,
   ThemeDefinition,
   CosmeticDefinition,
+  EmoteDefinition,
   GameRules,
   WorldTileDefinition,
   WorldMapChange,
@@ -41,6 +42,7 @@ import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { deletedCosmeticProblem, soldCosmeticProblem } from './CosmeticShops.js';
+import { emoteEntryProblems, emoteRefusal } from './EmoteContent.js';
 import { bossSchedulesOf, cutscenesOf, liveContentOf, loreOf, mapSceneryOf } from './LiveContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
@@ -59,7 +61,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents', 'bossSchedules', 'mapScenery', 'cutscenes', 'lore', 'themes', 'cosmetics',
+  'skills', 'designNotes', 'worldEvents', 'bossSchedules', 'mapScenery', 'cutscenes', 'lore', 'themes', 'cosmetics', 'emotes',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -1073,6 +1075,42 @@ export class DraftEditor {
     });
   }
 
+  // --- Emote CRUD ---
+
+  private emotesOf(snapshot: ContentSnapshot): EmoteDefinition[] {
+    snapshot.emotes ??= Object.values(this.liveContent().getAllEmotes());
+    return snapshot.emotes;
+  }
+
+  private upsertEmoteCore(snapshot: ContentSnapshot, emote: EmoteDefinition): string | null {
+    const emotes = this.emotesOf(snapshot);
+    const refusal = emoteRefusal(emote, emotes);
+    if (refusal) return `Emote '${emote.id}': ${refusal}`;
+    const idx = emotes.findIndex(e => e.id === emote.id);
+    if (idx >= 0) emotes[idx] = emote; else emotes.push(emote);
+    return null;
+  }
+
+  upsertEmote(versionId: string, emote: EmoteDefinition): Promise<DraftResult<EmoteDefinition>> {
+    return this.editDraft<DraftResult<EmoteDefinition>>(versionId, async snapshot => {
+      const err = this.upsertEmoteCore(snapshot, emote);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: this.emotesOf(snapshot) };
+    });
+  }
+
+  deleteEmote(versionId: string, id: string): Promise<DraftResult<EmoteDefinition>> {
+    return this.editDraft<DraftResult<EmoteDefinition>>(versionId, async snapshot => {
+      const emotes = this.emotesOf(snapshot);
+      const idx = emotes.findIndex(e => e.id === id);
+      if (idx < 0) return { success: false, status: 400, error: 'Emote not found.' };
+      emotes.splice(idx, 1);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: emotes };
+    });
+  }
+
   // --- Cutscene CRUD ---
 
   /** Like `worldEventsOf`, with room triggers pointed at the draft's own rooms. */
@@ -1421,11 +1459,12 @@ export class DraftEditor {
         return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
       }
       if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
-      const borrowed = (['cutscenes', 'lore', 'themes', 'cosmetics', 'bossSchedules'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
+      const borrowed = (['cutscenes', 'lore', 'themes', 'cosmetics', 'emotes', 'bossSchedules'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
       if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
       if (borrowed.includes('lore')) this.loreOf(snapshot);
       if (borrowed.includes('themes')) snapshot.themes = structuredClone(this.themesOf(snapshot));
       if (borrowed.includes('cosmetics')) snapshot.cosmetics = structuredClone(this.cosmeticsOf(snapshot));
+      if (borrowed.includes('emotes')) snapshot.emotes = structuredClone(this.emotesOf(snapshot));
       if (borrowed.includes('bossSchedules')) snapshot.bossSchedules = this.bossesFor(snapshot);
       const borrowsPerks = types.includes('guildPerks') && snapshot.gameRules?.guildLevels === undefined;
       if (borrowsPerks) snapshot.gameRules = { ...snapshot.gameRules, guildLevels: structuredClone(this.gameRulesOf(snapshot).guildLevels) };
@@ -1438,7 +1477,7 @@ export class DraftEditor {
       plan.apply();
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
-        ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes) ?? this.changedSetProblems(snapshot, plan.changes)
+        ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedEmoteProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes) ?? this.changedSetProblems(snapshot, plan.changes)
         ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
@@ -1501,6 +1540,15 @@ export class DraftEditor {
     return null;
   }
 
+  private changedEmoteProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'emotes').map(c => c.id));
+    for (const emote of snapshot.emotes ?? []) {
+      const problems = changedIds.has(emote.id) ? emoteEntryProblems(emote) : [];
+      if (problems.length > 0) return `Emote '${emote.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
   private changedCosmeticProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
     const changedIds = new Set(changes.filter(c => c.type === 'cosmetics').map(c => c.id));
     for (const cosmetic of snapshot.cosmetics ?? []) {
@@ -1530,7 +1578,7 @@ export class DraftEditor {
 
   // --- Generic dispatch (MCP write tools) ---
 
-  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics, timed bosses and scenery to what is live). */
+  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics, emotes, timed bosses and scenery to what is live). */
   getContentArray(type: DraftContentType, snapshot: ContentSnapshot): unknown[] {
     switch (type) {
       case 'monsters': return snapshot.monsters;
@@ -1554,6 +1602,7 @@ export class DraftEditor {
       case 'lore': return loreOf(snapshot, liveContentOf(this.liveContent())) ?? [];
       case 'themes': return snapshot.themes ?? Object.values(this.liveContent().getAllThemes());
       case 'cosmetics': return snapshot.cosmetics ?? Object.values(this.liveContent().getAllCosmetics());
+      case 'emotes': return snapshot.emotes ?? Object.values(this.liveContent().getAllEmotes());
     }
   }
 
@@ -1585,6 +1634,7 @@ export class DraftEditor {
       case 'lore': return this.upsertLoreCore(snapshot, entry as LoreDefinition);
       case 'themes': return this.upsertThemeCore(snapshot, entry as ThemeDefinition);
       case 'cosmetics': return this.upsertCosmeticCore(snapshot, entry as CosmeticDefinition);
+      case 'emotes': return this.upsertEmoteCore(snapshot, entry as EmoteDefinition);
     }
   }
 
@@ -1639,6 +1689,7 @@ export class DraftEditor {
       case 'lore': return this.deleteLore(versionId, id);
       case 'themes': return this.deleteTheme(versionId, id);
       case 'cosmetics': return this.deleteCosmetic(versionId, id);
+      case 'emotes': return this.deleteEmote(versionId, id);
     }
   }
 }

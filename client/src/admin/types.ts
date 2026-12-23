@@ -24,6 +24,7 @@ import type {
   LoreDefinition,
   ThemeDefinition,
   CosmeticDefinition,
+  EmoteDefinition,
   GameRules,
 } from '@idle-party-rpg/shared';
 
@@ -135,6 +136,7 @@ export interface ContentData {
   lore: Record<string, LoreDefinition>;
   themes: Record<string, ThemeDefinition>;
   cosmetics: Record<string, CosmeticDefinition>;
+  emotes: Record<string, EmoteDefinition>;
   gameRules: GameRules;
   world: WorldData;
 }

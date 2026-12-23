@@ -48,6 +48,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   lore: 'lore',
   themes: 'themes',
   cosmetics: 'cosmetics',
+  emotes: 'versions',
   gameRules: 'game-rules',
   designNotes: 'versions',
 };

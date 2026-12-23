@@ -428,6 +428,13 @@ export type {
   CosmeticKind, CosmeticKindInfo, CosmeticDefinition, PlayerCosmetics, PlayerLook, WornNames, OwnCosmetics, ClientSetCosmeticsMessage, ClientBuyCosmeticMessage,
 } from './systems/CosmeticTypes.js';
 
+// Emotes and victory poses
+export {
+  EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTES, MAX_ROOM_EMOTES, MAX_EMOTE_NAME, MAX_EMOTE_LINE, MAX_EMOTE_ORDER,
+  canUseEmote, classPose, classPoseArtId, emoteFitProblem, emoteProblems, emotesFor,
+} from './systems/EmoteTypes.js';
+export type { ClientSetVictoryPoseMessage, ClientUseEmoteMessage, EmoteDefinition, EmoteMotion, EmoteUse } from './systems/EmoteTypes.js';
+
 // Cutscenes
 export {
   CUTSCENE_ART_KINDS,
