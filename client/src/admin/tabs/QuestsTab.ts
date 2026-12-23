@@ -12,6 +12,8 @@ import type {
 import { MAX_PARTY_SIZE, MONSTER_TIERS, QUEST_SCREENS, isQuestScreen, objectiveStage, questStageCount } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+import { factionTargets, gateOptions, readGate } from '../components/FactionFields';
+import { targetOptions } from '../components/TargetOptions';
 
 export class QuestsTab implements Tab {
   /** Mutable working draft inside the modal — replaced on each open. */
@@ -39,6 +41,7 @@ export class QuestsTab implements Tab {
         if (r.kind === 'xp') return `${r.amount} XP`;
         if (r.kind === 'gold') return `${r.amount}g`;
         if (r.kind === 'recipe') return `Recipe: ${content.recipes?.[r.recipeId]?.name ?? r.recipeId}`;
+        if (r.kind === 'reputation') return `${r.amount > 0 ? '+' : ''}${r.amount} standing: ${content.factions?.[r.factionId]?.name ?? r.factionId}`;
         return `${r.quantity}× ${r.itemId}`;
       }).join(', ');
       return `<tr>
@@ -230,6 +233,11 @@ export class QuestsTab implements Tab {
           .sort((a, b) => a.name.localeCompare(b.name))
           .map(recipe => `<option value="${escapeHtml(recipe.id)}" ${recipe.id === r.recipeId ? 'selected' : ''}>${escapeHtml(recipe.name)}</option>`).join('');
         body = `<select class="qf-rwd-recipe" data-idx="${i}"><option value="">(recipe that must be learned…)</option>${options}</select>`;
+      } else if (r.kind === 'reputation') {
+        body = `
+          <select class="qf-rwd-faction" data-idx="${i}" aria-label="Faction">${targetOptions(factionTargets(content.factions), r.factionId)}</select>
+          <label>Standing <input type="number" class="qf-rwd-standing" data-idx="${i}" step="1" value="${r.amount}"></label>
+        `;
       } else {
         body = `
           <select class="qf-rwd-item" data-idx="${i}"><option value="">(item…)</option>${itemOpts.replace(`value="${r.itemId}"`, `value="${r.itemId}" selected`)}</select>
@@ -245,6 +253,7 @@ export class QuestsTab implements Tab {
       `;
     }).join('');
 
+    const canGate = w.requiredReputation !== undefined || Object.keys(content.factions ?? {}).length > 0;
     const prereqIds = new Set(w.prerequisiteQuestIds ?? []);
     const prereqHtml = Object.values(content.quests ?? {})
       .filter(q => q.id !== w.id)
@@ -272,11 +281,13 @@ export class QuestsTab implements Tab {
               <option value="weekly" ${w.repeat === 'weekly' ? 'selected' : ''}>Weekly</option>
             </select>
           </label>
+          ${canGate ? `<label>Needs standing <select id="qf-required-reputation">${gateOptions(content.factions, w.requiredReputation)}</select></label>` : ''}
           <label>Level limit <input type="number" id="qf-level-cap" min="2" value="${w.levelCap ?? ''}" placeholder="(none)"></label>
           <label class="admin-checkbox"><input type="checkbox" id="qf-ends-tutorial" ${w.endsTutorial ? 'checked' : ''}> Finishing this quest ends the tutorial</label>
         </div>
         <div class="admin-form-hint">Ends the tutorial: a friend who came by an invite link joins their friend's party once they turn this quest in, and players can invite friends from then on. Players who never turned it in can't invite until they do, whatever their level, so pick a quest established players have done. Analytics counts it as finishing the tutorial too, unless staff chose another quest there; moving the mark dates that step again for everyone. Tick it on one quest at most.</div>
         <div class="admin-form-hint">Level limit: players gain no XP once they reach this level, until they turn this quest in. Use it on a main-story quest they can finish before that level.</div>
+        ${canGate ? '<div class="admin-form-hint">Needs standing: players can take the quest only while a faction thinks well enough of them. Not for the main story, a quest with a level limit, the one that ends the tutorial, or any quest those wait for.</div>' : ''}
         <label>Description
           <textarea id="qf-description" rows="3">${escapeHtml(w.description)}</textarea>
         </label>
@@ -305,6 +316,7 @@ export class QuestsTab implements Tab {
             <button class="admin-btn admin-btn-sm qf-add-reward" data-kind="gold" type="button">+ Gold</button>
             <button class="admin-btn admin-btn-sm qf-add-reward" data-kind="item" type="button">+ Item</button>
             <button class="admin-btn admin-btn-sm qf-add-reward" data-kind="recipe" type="button">+ Recipe</button>
+            <button class="admin-btn admin-btn-sm qf-add-reward" data-kind="reputation" type="button">+ Standing</button>
           </div>
         </fieldset>
         <fieldset class="admin-form-fieldset">
@@ -335,6 +347,7 @@ export class QuestsTab implements Tab {
     if (kind === 'xp') this.working.rewards.push({ kind: 'xp', amount: 100 });
     else if (kind === 'gold') this.working.rewards.push({ kind: 'gold', amount: 50 });
     else if (kind === 'recipe') this.working.rewards.push({ kind: 'recipe', recipeId: '' });
+    else if (kind === 'reputation') this.working.rewards.push({ kind: 'reputation', factionId: '', amount: 100 });
     else this.working.rewards.push({ kind: 'item', itemId: '', quantity: 1 });
     this.renderForm(root, ctx);
   }
@@ -362,6 +375,8 @@ export class QuestsTab implements Tab {
     else if (target.id === 'qf-required-level') {
       const v = parseInt(target.value, 10);
       this.working.requiredLevel = isNaN(v) || v <= 0 ? undefined : v;
+    } else if (target.id === 'qf-required-reputation') {
+      this.working.requiredReputation = readGate(target.value);
     } else if (target.id === 'qf-level-cap') {
       const v = parseInt(target.value, 10);
       this.working.levelCap = isNaN(v) || v <= 0 ? undefined : v;
@@ -431,6 +446,12 @@ export class QuestsTab implements Tab {
     } else if (target.classList.contains('qf-rwd-recipe')) {
       const r = this.working.rewards[parseInt(target.dataset.idx ?? '-1', 10)];
       if (r?.kind === 'recipe') r.recipeId = target.value;
+    } else if (target.classList.contains('qf-rwd-faction')) {
+      const r = this.working.rewards[parseInt(target.dataset.idx ?? '-1', 10)];
+      if (r?.kind === 'reputation') r.factionId = target.value;
+    } else if (target.classList.contains('qf-rwd-standing')) {
+      const r = this.working.rewards[parseInt(target.dataset.idx ?? '-1', 10)];
+      if (r?.kind === 'reputation') r.amount = Number(target.value);
     } else if (target.classList.contains('qf-rwd-qty')) {
       const idx = parseInt(target.dataset.idx ?? '-1', 10);
       const r = this.working.rewards[idx];
@@ -459,6 +480,8 @@ export class QuestsTab implements Tab {
     for (const r of w.rewards) {
       if (r.kind === 'item' && !r.itemId) { alert('Each item reward needs an item.'); return; }
       if (r.kind === 'recipe' && !r.recipeId) { alert('Each recipe reward needs a recipe.'); return; }
+      if (r.kind === 'reputation' && !r.factionId) { alert('Each standing reward needs a faction.'); return; }
+      if (r.kind === 'reputation' && (!Number.isInteger(r.amount) || r.amount === 0)) { alert('Standing must be a whole number, and not 0.'); return; }
     }
     const id = w.id || crypto.randomUUID();
     const payload: QuestDefinition = { ...w, id };

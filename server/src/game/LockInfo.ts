@@ -54,7 +54,7 @@ export function questNextStep(content: LockContent, session: PlayerSession, ques
   const step = nextQuestStep(
     questId,
     content.getQuestCatalog(),
-    { completed: session.quests.getCompletedQuestIds(), active: session.quests.getActiveQuestIds(), level: session.getLevel() },
+    { completed: session.quests.getCompletedQuestIds(), active: session.quests.getActiveQuestIds(), level: session.getLevel(), reputation: session.reputationContext },
     id => (givers.get(id)?.npcIds.length ?? 0) > 0,
   );
   if (!step) return undefined;

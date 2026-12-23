@@ -5,6 +5,7 @@ import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import type { ClientRequestSeasonMessage, ServerSeasonMessage } from './SeasonTypes.js';
 import type { ClientRequestDungeonRecordsMessage, ServerDungeonRecordsMessage } from './DungeonRecordTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
+import type { Standings } from './FactionTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { PricedShop } from './ShopTypes.js';
 import type { HenchmanOffer } from './HenchmanTypes.js';
@@ -161,6 +162,8 @@ export interface ClientCharacterState {
   boundRoomId?: string;
   /** When this player can next return to town (epoch ms). Absent when they can now. */
   recallReadyAt?: number;
+  /** Standing by faction id, for the factions that know this player. Absent when none do. */
+  reputation?: Standings;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -279,6 +282,7 @@ export interface ServerStateMessage {
     dungeons?: Record<string, string>;
     /** Names of recipes given as rewards. */
     recipes?: Record<string, string>;
+    factions?: Record<string, string>;
   };
   /** Active dungeon run state (floor progress) — present only while the party is inside a dungeon. */
   dungeon?: DungeonRunInfo;

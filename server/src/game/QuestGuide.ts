@@ -6,6 +6,7 @@ import type {
   QuestAcceptContext,
   QuestDefinition,
   QuestGuide,
+  ReputationContext,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
@@ -30,6 +31,7 @@ export interface MainStoryInput {
   currentMapId: string;
   /** The quest holding the player's level limit; it and the quests it waits on stay in the steps and lead their group. */
   limitQuestId?: string;
+  reputation?: ReputationContext;
 }
 
 type GiverContent = Pick<ContentStore, 'contentEpoch' | 'getQuestRevision' | 'getAllNpcs' | 'getWorld'>;
@@ -188,6 +190,7 @@ function stepStatus(quest: QuestDefinition, input: MainStoryInput): MainStorySte
     completedQuestIds: input.completedIds,
     weeklyCompletions: input.weeklyCompletions,
     now: input.now,
+    reputation: input.reputation,
   };
   if (canAcceptQuest(quest, ctx) === null) return 'available';
   if (canAcceptQuest(quest, { ...ctx, playerLevel: Infinity }) === null) return 'needs_level';

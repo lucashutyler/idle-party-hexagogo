@@ -1,4 +1,6 @@
 import { MAX_GOLD } from './CharacterStats.js';
+import { reputationRequirementProblems } from './FactionTypes.js';
+import type { ReputationRequirement } from './FactionTypes.js';
 import { hasKey, isBetween, isFields, isWhole, unknownFields } from './FieldChecks.js';
 
 /** Bets on what two dice add up to, and how many of the 36 equally likely rolls win each. */
@@ -21,6 +23,8 @@ export interface DiceTable {
   evenPays: number;
   /** The same for Exactly 7. */
   sevenPays: number;
+  /** Standing needed to play. */
+  requiredReputation?: ReputationRequirement;
 }
 
 /** Gold staked so far on one UTC day. */
@@ -82,7 +86,10 @@ export function diceLossPer100(bet: DiceBet, pays: number): number {
 export function diceTableProblems(table: unknown): string[] {
   if (!isFields(table)) return ['diceTable must be { stakes, dailyStakeLimit, evenPays, sevenPays }, or left out.'];
   const { stakes, dailyStakeLimit, evenPays, sevenPays } = table;
-  const problems = unknownFields(table, ['stakes', 'dailyStakeLimit', 'evenPays', 'sevenPays'], 'diceTable');
+  const problems = [
+    ...unknownFields(table, ['stakes', 'dailyStakeLimit', 'evenPays', 'sevenPays', 'requiredReputation'], 'diceTable'),
+    ...reputationRequirementProblems(table.requiredReputation).map(problem => `diceTable.${problem}`),
+  ];
   const goodLimit = isWhole(dailyStakeLimit, 1, MAX_GOLD);
   if (!goodLimit) problems.push(`diceTable.dailyStakeLimit must be a whole number from 1 to ${MAX_GOLD}.`);
   const goodStakes = Array.isArray(stakes) && stakes.length >= 1 && stakes.length <= MAX_DICE_STAKES

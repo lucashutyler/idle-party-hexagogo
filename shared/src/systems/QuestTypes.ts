@@ -1,3 +1,5 @@
+import { reputationRefusal } from './FactionTypes.js';
+import type { ReputationChange, ReputationContext, ReputationRequirement } from './FactionTypes.js';
 import type { MonsterTier } from './MonsterTypes.js';
 
 // --- Quest types ---
@@ -90,8 +92,10 @@ export interface GoldReward { kind: 'gold'; amount: number; }
 export interface ItemReward { kind: 'item'; itemId: string; quantity: number; }
 /** Teaches a recipe that has to be learned. */
 export interface RecipeReward { kind: 'recipe'; recipeId: string; }
+/** Standing with a faction, gained or lost. */
+export interface ReputationReward extends ReputationChange { kind: 'reputation'; }
 
-export type QuestReward = XpReward | GoldReward | ItemReward | RecipeReward;
+export type QuestReward = XpReward | GoldReward | ItemReward | RecipeReward | ReputationReward;
 
 export interface QuestDefinition {
   id: string;
@@ -104,6 +108,8 @@ export interface QuestDefinition {
   prerequisiteQuestIds?: string[];
   /** Minimum player level required to accept. */
   requiredLevel?: number;
+  /** Standing needed to accept. Never on the main story, or on a quest it waits for. */
+  requiredReputation?: ReputationRequirement;
   /** Repeat cadence. Defaults to 'once'. */
   repeat?: QuestRepeat;
   /** NPC speech shown to the player after they turn in this quest. */
@@ -338,7 +344,11 @@ export interface QuestAcceptContext {
   now?: Date;
   /** Player members only (henchmen don't count). Omit to skip the solo-scope check. */
   partySize?: number;
+  /** Omit for a player with no standing anywhere, which keeps gated quests shut. */
+  reputation?: ReputationContext;
 }
+
+const NO_REPUTATION: ReputationContext = { standings: {}, factionOf: () => undefined };
 
 /**
  * Check whether a player can accept a quest right now.
@@ -369,6 +379,9 @@ export function canAcceptQuest(quest: QuestDefinition, ctx: QuestAcceptContext):
       if (diffMs < WEEKLY_COOLDOWN_MS) return 'Available again next week.';
     }
   }
+
+  const standingProblem = reputationRefusal(quest.requiredReputation, ctx.reputation ?? NO_REPUTATION);
+  if (standingProblem) return standingProblem;
 
   if (quest.scope === 'solo' && ctx.partySize !== undefined && ctx.partySize > 1) {
     return SOLO_QUEST_IN_PARTY_REASON;

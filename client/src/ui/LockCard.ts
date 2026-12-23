@@ -137,7 +137,7 @@ function stepNote(step: QuestStepInfo): string | null {
     case 'active': return "It's in your Quest Log.";
     case 'available': return null;
     case 'needs_level': return step.requiredLevel !== undefined ? `Reach level ${step.requiredLevel} to take it.` : null;
-    case 'unavailable': return 'No one offers it yet.';
+    case 'unavailable': return step.refusal ?? 'No one offers it yet.';
   }
 }
 

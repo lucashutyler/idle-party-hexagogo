@@ -37,6 +37,7 @@ import { bossesWithBigXp, shortBosses } from './BossContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { givesNothing, isPastSeason, leavesLevelsOut, prizesLost } from './SeasonContent.js';
 import type { PrizesInPlay } from './SeasonContent.js';
+import { unreachableGates, untouchedFactions } from './FactionContent.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -157,6 +158,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   add('season-level-gap', 'seasons', 'Seasons with levels in none of their player ladders, so XP earned at those levels counts on none', seasons.filter(leavesLevelsOut));
   if (live) add('season-prize-lost', 'cosmetics', 'Prizes of the season under way that this version lacks or sells, so once it is live the winners get nothing they can wear', prizesLost(snapshot, live.prizesInPlay));
 
+  add('faction-untouched', 'factions', 'Factions no quest or monster changes a player\'s standing with', untouchedFactions(snapshot));
+
   const liveSets = live?.getAllSets();
   add('set-look-faint', 'sets', 'Sets with a look whose colour is too dark to show on a card', sets.filter(s => looksOf(s).some(isFaintSetLook)));
   add('set-look-lost', 'sets', 'Sets with fewer looks than they have live, so deploying it takes the look away from a tier',
@@ -179,6 +182,9 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const canStart = (recipe: RecipeDefinition) => !recipe.stationTypeIds || recipe.stationTypeIds.some(id => reachableTypes.has(id));
   add('recipe-station-nowhere', 'recipes', 'Recipes that start in a kind of room players can\'t get to', recipes.filter(r => !canStart(r)));
   const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
+  const shut = unreachableGates(snapshot.factions, { monsters: monsters.filter(m => foughtMonsters.has(m.id)), quests: quests.filter(q => offered.has(q.id)) }, { quests, shops });
+  add('quest-standing-unreachable', 'quests', 'Quests that need more standing with a faction than any quest or kill can give', shut.quests);
+  add('shop-standing-unreachable', 'shops', 'Shops with something that needs more standing with a faction than any quest or kill can give', shut.shops);
   const obtainable = indexItemSources({
     monsters: monsters.filter(m => foughtMonsters.has(m.id)), dungeons: dungeons.filter(d => placedDungeons.has(d.id)),
     shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes: recipes.filter(canStart), items,

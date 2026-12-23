@@ -25,6 +25,7 @@ import type {
   ThemeDefinition,
   CosmeticDefinition,
   SeasonDefinition,
+  FactionDefinition,
   EmoteDefinition,
   GameRules,
 } from '@idle-party-rpg/shared';
@@ -138,6 +139,7 @@ export interface ContentData {
   themes: Record<string, ThemeDefinition>;
   cosmetics: Record<string, CosmeticDefinition>;
   seasons: Record<string, SeasonDefinition>;
+  factions: Record<string, FactionDefinition>;
   emotes: Record<string, EmoteDefinition>;
   gameRules: GameRules;
   world: WorldData;
@@ -185,6 +187,7 @@ export type TabId =
   | 'themes'
   | 'cosmetics'
   | 'seasons'
+  | 'factions'
   | 'emotes'
   | 'simulator'
   | 'maps'
@@ -232,6 +235,7 @@ export const TABS: TabDef[] = [
   { id: 'themes',     label: 'Themes',     icon: '◐' },
   { id: 'cosmetics',  label: 'Cosmetics',  icon: '✿' },
   { id: 'seasons',    label: 'Seasons',    icon: '⌛' },
+  { id: 'factions',   label: 'Factions',   icon: '🏳️' },
   { id: 'emotes',     label: 'Emotes',     icon: '☻' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },

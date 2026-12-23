@@ -1,5 +1,5 @@
 import { canAcceptQuest, isMainQuest } from '@idle-party-rpg/shared';
-import type { NpcDefinition, QuestChainNext, QuestChainView, QuestDefinition } from '@idle-party-rpg/shared';
+import type { NpcDefinition, QuestChainNext, QuestChainView, QuestDefinition, ReputationContext } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
 
 /** Finished steps named before an active quest; older ones are only counted. */
@@ -18,6 +18,7 @@ export interface QuestChainInput {
   /** Everyone placed in a room who hands the quest out, with those rooms. */
   givers: ReadonlyMap<string, readonly QuestGiverRooms[]>;
   isRoomFound: (roomId: string) => boolean;
+  reputation?: ReputationContext;
 }
 
 export interface QuestGiverRooms {
@@ -87,6 +88,7 @@ export function questsOpenedNext(input: QuestChainInput): QuestChainNext[] {
       completedQuestIds: input.completedIds,
       weeklyCompletions: input.weeklyCompletions,
       now: input.now,
+      reputation: input.reputation,
     };
     if (canAcceptQuest(quest, ctx) !== null) continue;
 

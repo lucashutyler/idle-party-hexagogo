@@ -27,6 +27,15 @@ function progress(completed: string[] = [], active: string[] = [], level = 5): Q
 const everyoneOffers = () => true;
 
 describe('nextQuestStep', () => {
+  it('says what standing a quest waits for, and only then', () => {
+    const owls = { id: 'owls', name: 'Owls', description: '', min: 0, max: 9, killFloor: 0, killCap: 9, tiers: [{ name: 'New', at: 0 }, { name: 'Friend', at: 5 }] };
+    const quests = catalog({ ...quest('a'), requiredReputation: { factionId: 'owls', tier: 1 } });
+    const step = (standing: number, offered = true) => nextQuestStep('a', quests, { ...progress(), reputation: { standings: { owls: standing }, factionOf: () => owls } }, () => offered);
+    expect(step(4)).toMatchObject({ state: 'unavailable', refusal: 'Needs Friend with Owls.' });
+    expect(step(5)).toMatchObject({ state: 'available' });
+    expect(step(5, false)).not.toHaveProperty('refusal');
+  });
+
   it('picks the first unfinished quest of a straight chain, counting what is left', () => {
     const quests = catalog(quest('a'), quest('b', ['a']), quest('c', ['b']));
     expect(nextQuestStep('c', quests, progress(), everyoneOffers)).toEqual({

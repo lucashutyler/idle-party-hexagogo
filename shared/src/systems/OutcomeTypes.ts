@@ -36,6 +36,8 @@ export type ItemOutcome = keyof typeof ITEM_OUTCOMES;
 export const GAME_EVENTS = {
   level_up: 'Levels gained',
   quest_done: 'Quests turned in',
+  faction_tier_up: 'Faction tiers gained',
+  faction_tier_down: 'Faction tiers lost',
   dungeon_entered: 'Dungeon runs started',
   dungeon_cleared: 'Dungeon runs cleared',
   dungeon_wiped: 'Dungeon runs lost',

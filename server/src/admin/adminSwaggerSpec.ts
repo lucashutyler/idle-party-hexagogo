@@ -12,6 +12,7 @@ import {
   COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS, MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO,
   MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS, MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MAX_SEASON_DAYS, MIN_SEASON_DAYS, SEASON_BOARD_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
+  MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
   ECONOMY_RULE_INFO, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MENTORING_RULE_INFO, MONSTER_TIERS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
@@ -177,6 +178,10 @@ const sharedComponents = {
         xp: { type: 'number' },
         goldMin: { type: 'number' },
         goldMax: { type: 'number' },
+        reputation: {
+          type: 'array', maxItems: MAX_REPUTATION_CHANGES, description: 'Standing every paid player gains or loses for each one killed. Each faction once',
+          items: { type: 'object', required: ['factionId', 'amount'], properties: { factionId: { type: 'string' }, amount: { type: 'integer', description: 'Not 0' } } },
+        },
         drops: {
           type: 'array',
           items: {
@@ -548,6 +553,41 @@ const sharedComponents = {
                 },
               },
             },
+          },
+        },
+      },
+    },
+    FactionDefinition: {
+      type: 'object',
+      description: 'A group whose opinion of a player goes up and down with quests and kills. Everyone starts at 0. Unknown fields are refused.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'tiers', 'min', 'max', 'killFloor', 'killCap'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_wardens', description: 'Keep it once live: saves hold it' },
+        name: { type: 'string', maxLength: MAX_FACTION_NAME },
+        description: { type: 'string', maxLength: MAX_FACTION_DESCRIPTION },
+        icon: { type: 'string', description: 'One emoji' },
+        min: { type: 'integer', minimum: -MAX_STANDING, maximum: 0 },
+        max: { type: 'integer', minimum: 0, maximum: MAX_STANDING },
+        killFloor: { type: 'integer', description: 'From min to 0. Kills never bring a standing below it; quests can' },
+        killCap: { type: 'integer', description: 'From 0 to max. Kills never lift a standing above it; quests can' },
+        tiers: {
+          type: 'array', minItems: MIN_FACTION_TIERS, maxItems: MAX_FACTION_TIERS,
+          description: 'Lowest first; the first starts at min. Quests and shops name a tier by its place here, counted from 0',
+          items: {
+            type: 'object', additionalProperties: false, required: ['name', 'at'],
+            properties: {
+              name: { type: 'string', maxLength: MAX_FACTION_TIER_NAME },
+              at: { type: 'integer', description: 'The standing it starts at' },
+              cosmeticId: { type: 'string', description: 'A title, given for keeps on reaching the tier. Only on a tier that starts above 0' },
+            },
+          },
+        },
+        opposes: {
+          type: 'array', maxItems: MAX_FACTIONS - 1, description: 'Factions that lose standing when this one gains',
+          items: {
+            type: 'object', additionalProperties: false, required: ['factionId', 'percent'],
+            properties: { factionId: { type: 'string' }, percent: { type: 'integer', minimum: 1, maximum: 100, description: 'Of the gain' } },
           },
         },
       },
@@ -976,6 +1016,7 @@ export const adminSwaggerSpec = {
     { name: 'Game rules', description: 'World-wide numbers in one object, one section per feature' },
     { name: 'Sets', description: 'Item sets, their bonuses and looks' },
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
+    { name: 'Factions', description: 'Groups players gain and lose standing with' },
     { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
     { name: 'Emotes', description: 'Emotes and victory poses' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
@@ -1568,6 +1609,29 @@ export const adminSwaggerSpec = {
         description: 'Players who own it keep it in their save, unseen, and have it again if the id comes back.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
         responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it, or a season gives it or is still running with it as a prize' } },
+      },
+    },
+    // ── Factions ──
+    '/api/admin/factions': {
+      get: { tags: ['Factions'], summary: 'List all factions', responses: { 200: { description: 'All factions keyed by ID' } } },
+    },
+    '/api/admin/factions/{id}': {
+      put: {
+        tags: ['Factions'],
+        summary: 'Add or update a faction',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the rivals, titles and gates are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/FactionDefinition' } } } },
+        responses: { 200: { description: 'Faction saved, returns all factions' }, 400: { description: 'The problems found, or a quest or shop that asks for a tier it no longer has' } },
+      },
+      delete: {
+        tags: ['Factions'],
+        summary: 'Delete a faction',
+        description: 'Players keep their standing with it in their save, unseen, and have it again if the id comes back.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Faction deleted, returns all factions' }, 400: { description: 'Faction not found, or a monster, quest, shop or other faction names it' } },
       },
     },
     // ── Seasons ──

@@ -17,7 +17,8 @@ import { deletedCosmeticProblem, soldCosmeticProblem } from './CosmeticShops.js'
 import { deletedPrizeProblem, givenCosmeticProblem } from './SeasonContent.js';
 import type { PrizesInPlay } from './SeasonContent.js';
 import { emoteRefusal } from './EmoteContent.js';
-import type { SeasonDefinition, BossSchedule, CosmeticDefinition, CutsceneDefinition, DesignNote, EmoteDefinition, LoreDefinition, MapSceneryDefinition, ThemeDefinition, WorldEventDefinition } from '@idle-party-rpg/shared';
+import { deletedFactionProblem, deletedFactionTitleProblem, factionTitleProblem } from './FactionContent.js';
+import type { FactionDefinition, SeasonDefinition, BossSchedule, CosmeticDefinition, CutsceneDefinition, DesignNote, EmoteDefinition, LoreDefinition, MapSceneryDefinition, ThemeDefinition, WorldEventDefinition } from '@idle-party-rpg/shared';
 import { SEED_MONSTERS, SEED_ITEMS, SEED_ZONES, SEED_ENCOUNTERS, SEED_TILE_TYPES, SEED_RECIPES, SEED_NPCS, SEED_HENCHMEN, SEED_DUNGEONS, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, migrateLegacySet, migrateLegacySkill, findSetConflicts, DEFAULT_MAP_ID, migrateWorldData } from '@idle-party-rpg/shared';
 import { TileType } from '@idle-party-rpg/shared';
 import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
@@ -70,11 +71,12 @@ const LORE_FILE = path.join(DATA_DIR, 'lore', 'pages.json');
 const THEMES_FILE = path.join(DATA_DIR, 'themes.json');
 const COSMETICS_FILE = path.join(DATA_DIR, 'cosmetics', 'cosmetics.json');
 const SEASONS_FILE = path.join(DATA_DIR, 'seasons', 'seasons.json');
+const FACTIONS_FILE = path.join(DATA_DIR, 'factions', 'factions.json');
 const EMOTES_FILE = path.join(DATA_DIR, 'emotes', 'emotes.json');
 const GAME_RULES_FILE = path.join(DATA_DIR, 'game-rules.json');
 const OPTIONAL_CONTENT_FILES = [
   ENCOUNTERS_FILE, SETS_FILE, SHOPS_FILE, HENCHMEN_FILE, TILE_TYPES_FILE, RECIPES_FILE, NPCS_FILE, QUESTS_FILE,
-  DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE, MAP_SCENERY_FILE, CUTSCENES_FILE, LORE_FILE, THEMES_FILE, COSMETICS_FILE, EMOTES_FILE, GAME_RULES_FILE, BOSS_SCHEDULES_FILE, SEASONS_FILE,
+  DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE, MAP_SCENERY_FILE, CUTSCENES_FILE, LORE_FILE, THEMES_FILE, COSMETICS_FILE, EMOTES_FILE, GAME_RULES_FILE, BOSS_SCHEDULES_FILE, SEASONS_FILE, FACTIONS_FILE,
 ];
 const CONTENT_FILES = [MONSTERS_FILE, ITEMS_FILE, ZONES_FILE, WORLD_FILE, ...OPTIONAL_CONTENT_FILES];
 
@@ -112,6 +114,7 @@ export class ContentStore {
   private seasons = new Map<string, SeasonDefinition>();
   /** Set by the game loop. The season under way outlives its entry here, so its prizes have to stay too. */
   prizesInPlay: PrizesInPlay = () => new Map();
+  private factions = new Map<string, FactionDefinition>();
   private emotes = new Map<string, EmoteDefinition>();
   private gameRules: GameRules = everyGameRule();
   private timedEffects: { epoch: number; found: boolean } | null = null;
@@ -317,6 +320,14 @@ export class ContentStore {
 
   seasonList(): Iterable<SeasonDefinition> {
     return this.seasons.values();
+  }
+
+  getAllFactions(): Record<string, FactionDefinition> {
+    return Object.fromEntries(this.factions);
+  }
+
+  getFaction(id: string): FactionDefinition | undefined {
+    return this.factions.get(id);
   }
 
   getAllEmotes(): Record<string, EmoteDefinition> {
@@ -947,7 +958,7 @@ export class ContentStore {
   // --- Cosmetic CRUD ---
 
   async addOrUpdateCosmetic(cosmetic: CosmeticDefinition): Promise<{ success: boolean; error?: string }> {
-    const error = soldCosmeticProblem(cosmetic, this.shops.values()) ?? givenCosmeticProblem(cosmetic, [...this.seasons.values()], this.prizesInPlay);
+    const error = soldCosmeticProblem(cosmetic, this.shops.values()) ?? factionTitleProblem(cosmetic, this.factions.values()) ?? givenCosmeticProblem(cosmetic, [...this.seasons.values()], this.prizesInPlay);
     if (error) return { success: false, error };
     this.cosmetics.set(cosmetic.id, cosmetic);
     await this.save();
@@ -956,7 +967,7 @@ export class ContentStore {
 
   async deleteCosmetic(id: string): Promise<{ success: boolean; error?: string }> {
     if (!this.cosmetics.has(id)) return { success: false, error: 'Cosmetic not found.' };
-    const error = deletedCosmeticProblem(id, this.shops.values()) ?? deletedPrizeProblem(id, [...this.seasons.values()], this.prizesInPlay);
+    const error = deletedCosmeticProblem(id, this.shops.values()) ?? deletedFactionTitleProblem(id, this.factions.values()) ?? deletedPrizeProblem(id, [...this.seasons.values()], this.prizesInPlay);
     if (error) return { success: false, error };
     this.cosmetics.delete(id);
     await this.save();
@@ -972,6 +983,23 @@ export class ContentStore {
 
   async deleteSeason(id: string): Promise<{ success: boolean; error?: string }> {
     if (!this.seasons.delete(id)) return { success: false, error: 'Season not found.' };
+    await this.save();
+    return { success: true };
+  }
+
+  // --- Faction CRUD ---
+
+  async addOrUpdateFaction(faction: FactionDefinition): Promise<void> {
+    this.factions.set(faction.id, faction);
+    await this.save();
+  }
+
+  async deleteFaction(id: string): Promise<{ success: boolean; error?: string }> {
+    const error = !this.factions.has(id) ? 'Faction not found.' : deletedFactionProblem(id, {
+      factions: [...this.factions.values()], monsters: [...this.monsters.values()], quests: [...this.quests.values()], shops: [...this.shops.values()],
+    });
+    if (error) return { success: false, error };
+    this.factions.delete(id);
     await this.save();
     return { success: true };
   }
@@ -1096,7 +1124,7 @@ export class ContentStore {
   // --- Snapshot ---
 
   /** Export current live state as a ContentSnapshot. */
-  toSnapshot(): { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters: EncounterDefinition[]; sets: SetDefinition[]; shops: ShopDefinition[]; henchmen: HenchmanDefinition[]; tileTypes: TileTypeDefinition[]; recipes: RecipeDefinition[]; npcs: NpcDefinition[]; quests: QuestDefinition[]; dungeons: DungeonDefinition[]; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[]; designNotes: DesignNote[]; worldEvents: WorldEventDefinition[]; bossSchedules: BossSchedule[]; mapScenery: MapSceneryDefinition[]; cutscenes: CutsceneDefinition[]; lore: LoreDefinition[]; themes: ThemeDefinition[]; cosmetics: CosmeticDefinition[]; seasons: SeasonDefinition[]; emotes: EmoteDefinition[]; gameRules: GameRules; world: WorldData } {
+  toSnapshot(): { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters: EncounterDefinition[]; sets: SetDefinition[]; shops: ShopDefinition[]; henchmen: HenchmanDefinition[]; tileTypes: TileTypeDefinition[]; recipes: RecipeDefinition[]; npcs: NpcDefinition[]; quests: QuestDefinition[]; dungeons: DungeonDefinition[]; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[]; designNotes: DesignNote[]; worldEvents: WorldEventDefinition[]; bossSchedules: BossSchedule[]; mapScenery: MapSceneryDefinition[]; cutscenes: CutsceneDefinition[]; lore: LoreDefinition[]; themes: ThemeDefinition[]; cosmetics: CosmeticDefinition[]; seasons: SeasonDefinition[]; factions: FactionDefinition[]; emotes: EmoteDefinition[]; gameRules: GameRules; world: WorldData } {
     return {
       monsters: Array.from(this.monsters.values()),
       items: Array.from(this.items.values()),
@@ -1121,6 +1149,7 @@ export class ContentStore {
       themes: Array.from(this.themes.values()),
       cosmetics: Array.from(this.cosmetics.values()),
       seasons: Array.from(this.seasons.values()),
+      factions: Array.from(this.factions.values()),
       emotes: Array.from(this.emotes.values()),
       gameRules: everyGameRule(this.gameRules),
       world: JSON.parse(JSON.stringify(this.world)),
@@ -1128,7 +1157,7 @@ export class ContentStore {
   }
 
   /** Bulk-replace all content from a snapshot (used for deploy). */
-  async replaceAll(snapshot: { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters?: EncounterDefinition[]; sets?: SetDefinition[]; shops?: ShopDefinition[]; henchmen?: HenchmanDefinition[]; tileTypes?: TileTypeDefinition[]; recipes?: RecipeDefinition[]; npcs?: NpcDefinition[]; quests?: QuestDefinition[]; dungeons?: DungeonDefinition[]; skills?: SkillDefinition[]; skillSlotSchedules?: { className: string; slots: SkillSlot[] }[]; designNotes?: DesignNote[]; worldEvents?: WorldEventDefinition[]; bossSchedules?: BossSchedule[]; mapScenery?: MapSceneryDefinition[]; cutscenes?: CutsceneDefinition[]; lore?: LoreDefinition[]; themes?: ThemeDefinition[]; cosmetics?: CosmeticDefinition[]; seasons?: SeasonDefinition[]; emotes?: EmoteDefinition[]; gameRules?: GameRules; world: WorldData }): Promise<void> {
+  async replaceAll(snapshot: { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters?: EncounterDefinition[]; sets?: SetDefinition[]; shops?: ShopDefinition[]; henchmen?: HenchmanDefinition[]; tileTypes?: TileTypeDefinition[]; recipes?: RecipeDefinition[]; npcs?: NpcDefinition[]; quests?: QuestDefinition[]; dungeons?: DungeonDefinition[]; skills?: SkillDefinition[]; skillSlotSchedules?: { className: string; slots: SkillSlot[] }[]; designNotes?: DesignNote[]; worldEvents?: WorldEventDefinition[]; bossSchedules?: BossSchedule[]; mapScenery?: MapSceneryDefinition[]; cutscenes?: CutsceneDefinition[]; lore?: LoreDefinition[]; themes?: ThemeDefinition[]; cosmetics?: CosmeticDefinition[]; seasons?: SeasonDefinition[]; factions?: FactionDefinition[]; emotes?: EmoteDefinition[]; gameRules?: GameRules; world: WorldData }): Promise<void> {
     this.epoch++;
     this.monsters.clear();
     for (const m of snapshot.monsters) this.monsters.set(m.id, m);
@@ -1232,6 +1261,8 @@ export class ContentStore {
     // keep-when-absent: an absent `cosmetics` key keeps live cosmetics; `[]` clears them.
     if (snapshot.seasons) this.seasons = new Map(snapshot.seasons.map(season => [season.id, season]));
     // keep-when-absent: an absent `seasons` key keeps live seasons; `[]` clears them.
+    if (snapshot.factions) this.factions = new Map(snapshot.factions.map(faction => [faction.id, faction]));
+    // keep-when-absent: an absent `factions` key keeps live factions; `[]` clears them.
     if (snapshot.emotes) this.emotes = new Map(snapshot.emotes.map(emote => [emote.id, emote]));
     // keep-when-absent: an absent `emotes` key keeps live emotes; `[]` clears them.
     // keep-when-absent, section by section: null turns one off.
@@ -1304,6 +1335,7 @@ export class ContentStore {
       [THEMES_FILE, json(Array.from(this.themes.values()))],
       [COSMETICS_FILE, json(Array.from(this.cosmetics.values()))],
       [SEASONS_FILE, json(Array.from(this.seasons.values()))],
+      [FACTIONS_FILE, json(Array.from(this.factions.values()))],
       [EMOTES_FILE, json(Array.from(this.emotes.values()))],
       [GAME_RULES_FILE, json(this.gameRules)],
     ];
@@ -1359,7 +1391,7 @@ export class ContentStore {
     for (const z of zonesArr) this.zones.set(z.id, z);
     this.world = world;
 
-    const [encountersArr, setsArr, shopsArr, henchmenArr, tileTypesArr, recipesArr, npcsArr, questsArr, dungeonsArr, designNotesArr, skillsArr, slotsArr, worldEventsArr, mapSceneryArr, cutscenesArr, loreArr, themesArr, cosmeticsArr, emotesArr, gameRules, bossSchedulesArr, seasonsArr] = await Promise.all([
+    const [encountersArr, setsArr, shopsArr, henchmenArr, tileTypesArr, recipesArr, npcsArr, questsArr, dungeonsArr, designNotesArr, skillsArr, slotsArr, worldEventsArr, mapSceneryArr, cutscenesArr, loreArr, themesArr, cosmeticsArr, emotesArr, gameRules, bossSchedulesArr, seasonsArr, factionsArr] = await Promise.all([
       readContentList<EncounterDefinition>(ENCOUNTERS_FILE),
       readContentList<SetDefinition>(SETS_FILE),
       readContentList<ShopDefinition>(SHOPS_FILE),
@@ -1382,6 +1414,7 @@ export class ContentStore {
       readGameRules(GAME_RULES_FILE),
       readContentList<BossSchedule>(BOSS_SCHEDULES_FILE),
       readContentList<SeasonDefinition>(SEASONS_FILE),
+      readContentList<FactionDefinition>(FACTIONS_FILE),
     ]);
 
     for (const e of encountersArr ?? []) this.encounters.set(e.id, e);
@@ -1414,6 +1447,7 @@ export class ContentStore {
     for (const t of themesArr ?? []) this.themes.set(t.id, t);
     for (const c of cosmeticsArr ?? []) this.cosmetics.set(c.id, c);
     for (const season of seasonsArr ?? []) this.seasons.set(season.id, season);
+    for (const faction of factionsArr ?? []) this.factions.set(faction.id, faction);
     for (const e of emotesArr ?? []) this.emotes.set(e.id, e);
     this.gameRules = { ...everyGameRule(), ...gameRules };
 

@@ -1,6 +1,7 @@
-import { harvestLoot, seasonProblems, tileLookProblems } from '@idle-party-rpg/shared';
+import { factionProblems, harvestLoot, seasonProblems, tileLookProblems } from '@idle-party-rpg/shared';
 import type { DefendableRoom, DungeonReward, EncounterTableEntry, HarvestOverride } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
+import { dropUnknownFactionLinks } from './FactionContent.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
 import { dropUnknownPrizes } from './SeasonContent.js';
@@ -57,6 +58,7 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   const skills = snapshot.skills && ids(snapshot.skills);
   const henchmen = snapshot.henchmen && ids(snapshot.henchmen);
   const cosmetics = snapshot.cosmetics && ids(snapshot.cosmetics);
+  const factions = snapshot.factions && ids(snapshot.factions);
   const mapOfRoom = new Map(snapshot.world.tiles.map(t => [t.id, t.mapId]));
 
   const stuck = unfixableTables(snapshot);
@@ -84,7 +86,16 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
     }
   }
   for (const monster of snapshot.monsters) {
-    if (wanted('monsters', monster.id)) keep(monster.drops, drop => items.has(drop.itemId));
+    if (!wanted('monsters', monster.id)) continue;
+    keep(monster.drops, drop => items.has(drop.itemId));
+    if (factions) keep(monster.reputation, change => factions.has(change.factionId));
+    if (monster.reputation?.length === 0) delete monster.reputation;
+  }
+  for (const quest of (factions && snapshot.quests) ?? []) {
+    if (wanted('quests', quest.id)) keep(quest.rewards, reward => reward.kind !== 'reputation' || factions!.has(reward.factionId));
+  }
+  for (const faction of snapshot.factions ?? []) {
+    if (wanted('factions', faction.id) && factionProblems(faction).length === 0) removed += dropUnknownFactionLinks(faction, factions!, cosmetics);
   }
   for (const dungeon of snapshot.dungeons ?? []) {
     if (!wanted('dungeons', dungeon.id)) continue;
