@@ -176,6 +176,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'roguelike-dungeons',
+    title: 'Dungeons that change every run',
+    body: [
+      'Some dungeons draw new floors each time, and some floors have a twist that changes the fight. After each floor your party picks a boon: a bonus for the whole party or for one class, which lasts until the run ends.',
+      'Everyone votes. The most votes win, and a tie goes to the party owner\'s vote. You have 20 seconds, and less once everyone here has chosen. Away from the game, the choice is made for you.',
+      'XP is yours at once. Coins and items go into your pot, and they are yours when your party clears the last floor. A defeat, leaving or losing a party member ends the run, and the pot goes with it. Tap the line under the Battle header to see your pot and boons.',
+    ],
+  },
+  {
     id: 'combat-scrolls',
     title: 'Combat scrolls',
     body: [

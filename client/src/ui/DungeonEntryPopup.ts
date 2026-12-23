@@ -24,6 +24,7 @@ const NO_ANSWER_MESSAGE = 'No answer from the server. Please try again.';
 const HENCHMEN_WAIT_MESSAGE = 'Your henchmen will wait at the entrance until you return.';
 const BLOCKED_LINE_ID = 'dungeon-entry-blocked';
 const DEFEAT_WARNING = 'If your party is defeated on any floor, the run ends and you\'ll be sent back to this entrance.';
+const POT_WARNING = 'Coins and items go into a pot, and it is yours once your party clears the last floor. A defeat, leaving or losing a party member ends the run, and the pot goes with it. You keep the XP.';
 const LEADERS_ONLY_MESSAGE = 'Only the party owner or a leader can enter.';
 
 export interface DungeonEntryOptions {
@@ -243,10 +244,10 @@ export class DungeonEntryPopup {
         </div>
         <div class="dungeon-entry-body">
           ${descHtml}
-          <div class="dungeon-entry-meta">${floors} floor${floors === 1 ? '' : 's'} · clear the final floor to complete the run</div>
+          <div class="dungeon-entry-meta">${floors} floor${floors === 1 ? '' : 's'} · ${dungeon.roguelike ? 'different every run · pick a boon after each floor' : 'clear the final floor to complete the run'}</div>
           <div class="dungeon-entry-forecast" data-state="loading" aria-live="polite"></div>
           <div class="dungeon-entry-reqs-slot"></div>
-          <div class="dungeon-entry-warning">${DEFEAT_WARNING}</div>
+          <div class="dungeon-entry-warning">${dungeon.roguelike ? POT_WARNING : DEFEAT_WARNING}</div>
           ${leaderNote}
           ${this.onFindGroup ? '<button class="dungeon-entry-find" type="button" aria-haspopup="dialog" hidden>👥 Find a group</button>' : ''}
           ${records}
@@ -303,7 +304,7 @@ export class DungeonEntryPopup {
       + (reasons.length > 0
         ? `<ul class="forecast-reasons">${reasons.map(r => `<li class="forecast-reason" data-tone="${r.tone}" data-code="${escapeHtml(r.code)}">${escapeHtml(r.text)}</li>`).join('')}</ul>`
         : '')
-      + `<div class="forecast-foot">${forecastSampleLine(result, 'dungeon')}${view.stale ? ' · updating…' : ''}</div>`);
+      + `<div class="forecast-foot">${forecastSampleLine(result, 'dungeon')}${dungeon.roguelike ? ', before boons and twists' : ''}${view.stale ? ' · updating…' : ''}</div>`);
   }
 
   private renderFloorStrip(dungeon: DungeonDefinition, result: ForecastResult | null): string {

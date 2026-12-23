@@ -216,9 +216,9 @@ export function recapWarnings(
   const latestRuns = new Map(ledger.dungeons.map(run => [run.dungeonId, run]));
   for (const run of latestRuns.values()) {
     if (run.outcome === 'ejected') {
-      warnings.push({ kind: 'ejected', text: `Your party was defeated in ${run.name}. Enter again to start a new run.` });
+      warnings.push({ kind: 'ejected', text: `Your party was defeated in ${run.name}${run.potLost ? ', and your pot was lost' : ''}. Enter again to start a new run.` });
     } else if (run.outcome === 'left') {
-      warnings.push({ kind: 'left', text: `Your party's run in ${run.name} ended early. Enter again to start a new run.` });
+      warnings.push({ kind: 'left', text: `Your party's run in ${run.name} ended early${run.potLost ? ', and your pot was lost' : ''}. Enter again to start a new run.` });
     }
   }
   if (ledger.itemsLost > 0) {

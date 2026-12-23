@@ -1153,8 +1153,9 @@ export class GameClient {
     this.sendRaw({ type: 'drink_elixir', itemId });
   }
 
-  sendVoteBoon(offerId: string, boonId: string): void {
-    this.sendRaw({ type: 'vote_boon', offerId, boonId });
+  /** Whether it went out. */
+  sendVoteBoon(offerId: string, boonId: string): boolean {
+    return this.sendRaw({ type: 'vote_boon', offerId, boonId });
   }
 
   /** Whether it went out. */

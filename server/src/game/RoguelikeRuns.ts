@@ -151,6 +151,10 @@ export class RoguelikeRuns {
     this.world.paid([...members]);
   }
 
+  hasPot(run: RoguelikeRunState | undefined, username: string): boolean {
+    return !!run && !isPotEmpty(potOf(run, username));
+  }
+
   /** Empties the pots of a run that was lost or left, telling each member who had something in one. */
   lose(run: RoguelikeRunState | undefined, members: Iterable<string>): Map<string, RunPot> {
     const lost = new Map<string, RunPot>();

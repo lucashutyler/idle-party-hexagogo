@@ -3102,7 +3102,7 @@ export class PartyBattleManager {
 
   /** Something outside the dungeon ended the run: tell every member. The caller moves the party out. */
   private announceRunEnded(entry: PartyBattleEntry, run: DungeonRunState, cause: 'party' | 'world'): void {
-    const name = this.recordRunOutcome(entry, run, 'left');
+    const name = this.recordRunOutcome(entry, run, 'left', cause === 'party');
     this.logRetreat(entry, `Your run in ${name} has ended because the ${cause} changed.`);
     for (const username of entry.members) this.getSession(username)?.addAwayMoment('run_ended', `Left ${name} when the ${cause} changed`);
     if (cause === 'party') this.roguelikes.lose(run.roguelike, entry.members);
@@ -3110,16 +3110,19 @@ export class PartyBattleManager {
   }
 
   /** Puts the run's outcome in each member's recap, even with its dungeon gone from content; returns the dungeon's name. */
-  private recordRunOutcome(entry: PartyBattleEntry, run: DungeonRunState, outcome: AwayDungeonOutcome): string {
+  private recordRunOutcome(entry: PartyBattleEntry, run: DungeonRunState, outcome: AwayDungeonOutcome, losesPot = true): string {
     const name = this.content.getDungeon(run.dungeonId)?.name ?? 'the dungeon';
-    this.recordDungeonOutcome(entry, { id: run.dungeonId, name }, outcome);
+    this.recordDungeonOutcome(entry, { id: run.dungeonId, name }, outcome, username => losesPot && this.roguelikes.hasPot(run.roguelike, username));
     return name;
   }
 
-  private recordDungeonOutcome(entry: PartyBattleEntry, dungeon: Pick<DungeonDefinition, 'id' | 'name'>, outcome: AwayDungeonOutcome): void {
+  private recordDungeonOutcome(entry: PartyBattleEntry, dungeon: Pick<DungeonDefinition, 'id' | 'name'>, outcome: AwayDungeonOutcome, losesPot: (username: string) => boolean = () => false): void {
     this.outcomes?.event(entry.members, DUNGEON_EVENTS[outcome]);
     const record = { dungeonId: dungeon.id, name: dungeon.name, outcome };
-    for (const username of entry.members) this.getSession(username)?.recordAway(l => recordAwayDungeon(l, record));
+    for (const username of entry.members) {
+      const full = losesPot(username) ? { ...record, potLost: true as const } : record;
+      this.getSession(username)?.recordAway(l => recordAwayDungeon(l, full));
+    }
   }
 
   /** The member's tally for the run under way; null outside a dungeon. */

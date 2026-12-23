@@ -231,7 +231,9 @@ describe('a roguelike run', () => {
     const potted = w.info()!.pot.gold;
     w.vote('alice', 'hide');
     w.nextFightAfter();
+    w.session.beginAway();
     w.wipe();
+    expect(w.session.getAwayLedger()!.dungeons).toMatchObject([{ outcome: 'ejected', potLost: true }]);
     expect(w.run()).toBeUndefined();
     expect(w.session.getGold()).toBe(gold);
     expect(w.session.getInventoryCount('gem')).toBe(0);
@@ -258,7 +260,9 @@ describe('a roguelike run', () => {
     w.enter();
     w.winFight();
     expect(w.info('bob')!.pot.gold).toBeGreaterThan(0);
+    w.session.beginAway();
     expect(w.pm.leaveParty('bob')).toBeNull();
+    expect(w.session.getAwayLedger()!.dungeons).toMatchObject([{ outcome: 'left', potLost: true }]);
     expect(w.run()).toBeUndefined();
     expect(w.players.map(player => player.getGold())).toEqual(gold);
   });

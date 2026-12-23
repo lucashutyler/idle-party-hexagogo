@@ -3653,7 +3653,7 @@ function sanitizeMasteryUp(v: Record<string, unknown>): AwayMasteryUp | null {
 function sanitizeDungeonEntry(v: Record<string, unknown>): AwayDungeonEntry | null {
   const outcome = AWAY_DUNGEON_OUTCOMES.find(o => o === v.outcome);
   if (typeof v.dungeonId !== 'string' || typeof v.name !== 'string' || !outcome) return null;
-  return { dungeonId: v.dungeonId, name: v.name, outcome };
+  return { dungeonId: v.dungeonId, name: v.name, outcome, ...(v.potLost === true ? { potLost: true as const } : {}) };
 }
 
 function sanitizeRetreatEntry(v: Record<string, unknown>): AwayRetreatEntry | null {
