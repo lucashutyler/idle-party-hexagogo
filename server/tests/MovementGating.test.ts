@@ -280,7 +280,7 @@ describe('Movement gating (PartyBattleManager via PlayerManager)', () => {
     equip(session, key);
 
     expect(moveTo(pm, partyId, VAULT_ID)).toEqual({ success: true });
-    expect(session.handleUnequipItem('relic')).toEqual({ success: false, lockedByTile: true });
+    expect(session.handleUnequipItem('relic')?.message).toMatch(/required for this route/);
 
     vi.advanceTimersByTime(20000);
     expect(pm.partyBattles.getTile(partyId)!.id).toBe(VAULT_ID);
@@ -481,7 +481,7 @@ describe('Movement gating (PartyBattleManager via PlayerManager)', () => {
     expect(locked).toContain('ember_charm'); // authored via entryRequirements.requiredItemId
     expect(locked).toContain('silver_key');  // authored via the legacy scalar field
     // A locked item cannot be taken off while the party still needs it.
-    expect(session.handleUnequipItem('necklace')).toEqual({ success: false, lockedByTile: true });
+    expect(session.handleUnequipItem('necklace')?.message).toMatch(/required for this route/);
   });
 
   // ── Refusals say why ────────────────────────────────────────

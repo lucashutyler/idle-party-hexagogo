@@ -791,6 +791,11 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        const locked = session.equipLockRefusal(msg.itemId);
+        if (locked) {
+          ws.send(JSON.stringify(locked));
+          return;
+        }
         if (!session.handleEquipItem(msg.itemId)) {
           // Check if blocked by full inventory for the equipped item
           const blockInfo = session.getEquipBlockInfo(msg.itemId);
@@ -838,17 +843,9 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        const unequipResult = session.handleUnequipItem(msg.slot);
-        if (!unequipResult.success) {
-          if (unequipResult.lockedByTile) {
-            const lockedIds = session.getLockedItemIds();
-            const lockedName = lockedIds.length > 0
-              ? (gameLoop.contentStore.getItem(lockedIds[0])?.name ?? 'this item')
-              : 'this item';
-            ws.send(JSON.stringify({ type: 'error', message: `Cannot unequip ${lockedName} — required for this route` }));
-          } else {
-            ws.send(JSON.stringify({ type: 'error', message: 'Cannot unequip item' }));
-          }
+        const refusal = session.handleUnequipItem(msg.slot);
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
           return;
         }
         playerManager.sendStateToParty(username);

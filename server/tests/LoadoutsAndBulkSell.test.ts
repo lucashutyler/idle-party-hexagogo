@@ -139,6 +139,23 @@ describe('loadouts', () => {
     expect(worn(session).foot).toBe('boots');
   });
 
+  it.each([['another helmet', 'cap', 'helm'], ['a two-handed weapon', 'sword', 'axe']])('refuses %s over what the route needs, and names it', async (_label, needed, other) => {
+    const { session } = await knight({ [needed]: 1, [other]: 1, boots: 1, [`${needed}~u1`]: 1 });
+    for (const id of ['boots', needed]) session.handleEquipItem(id);
+    session.getCurrentPath = () => ['boots', needed].map(id => ({ requiredItemId: id }) as HexTile);
+    const before = { worn: { ...worn(session) }, bags: bags(session) };
+    const message = `Cannot unequip Test ${needed} — required for this route`;
+
+    expect(session.equipLockRefusal(other)?.message).toBe(message);
+    expect(session.handleEquipItem(other)).toBe(false);
+    expect(session.handleEquipItemForceDestroy(other)?.message).toBe(message);
+    expect({ worn: worn(session), bags: bags(session) }).toEqual(before);
+
+    expect(session.handleEquipItem(`${needed}~u1`), 'a copy of the same item').toBe(true);
+    session.getCurrentPath = () => [];
+    expect(session.handleEquipItem(other)).toBe(true);
+  });
+
   it('keeps on an enhanced copy of what the room needs, however it would come off', async () => {
     const { session } = await knight({ 'boots~u1': 1, boots: 1 });
     const barefoot = save(session, 'Barefoot');
@@ -146,7 +163,7 @@ describe('loadouts', () => {
     const plain = save(session, 'Plain');
     session.handleEquipItem('boots~u1');
     session.getCurrentPath = () => [{ requiredItemId: 'boots' } as HexTile];
-    expect(session.handleUnequipItem('foot')).toEqual({ success: false, lockedByTile: true });
+    expect(session.handleUnequipItem('foot')?.message).toBe('Cannot unequip Test boots — required for this route');
     expect(session.handleApplyLoadout(barefoot)).toMatchObject({ skipped: [{ name: 'Test boots +1', reason: 'locked' }] });
     expect(worn(session).foot).toBe('boots~u1');
     expect(session.handleApplyLoadout(plain)).toMatchObject({ skipped: [] });

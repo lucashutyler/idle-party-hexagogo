@@ -6,8 +6,7 @@ const SIZES = [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width
 const UNKNOWN_DOOR = "A door to a room you haven't found";
 
 const sizeName = ({ width, height }: typeof SIZES[number]): string => `${width}x${height}`;
-/** Not the coloured buttons: like the game's other fills, white on the travel button's cyan is under 4.5:1. */
-const CARD_TEXT = ['.room-view-header', '.room-view-part-info'];
+const CARD_TEXT = ['.room-view-header', '.room-view-part-info', '.room-view-actions'];
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
 test.beforeEach(() => {

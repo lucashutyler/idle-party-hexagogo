@@ -1007,8 +1007,7 @@ button.map-status-retry {
   color: var(--gold);
 }
 .room-sheet-sub-level[data-danger="1"],
-.room-status-chip-level[data-danger="1"],
-.room-view-action-level[data-danger="1"] {
+.room-status-chip-level[data-danger="1"] {
   color: var(--red);
 }
 .room-sheet-sub-level[data-danger="1"]::before,
@@ -1582,7 +1581,6 @@ button.room-view-action-harvest {
 }
 .room-view-action-level {
   margin-left: 6px;
-  color: var(--text-2);
   font-size: var(--fs-xs);
 }
 @media (min-width: 768px) {
