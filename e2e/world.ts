@@ -8,7 +8,7 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil'];
@@ -33,6 +33,28 @@ export const UNFOUND_ROOM = { col: 4, row: 1 };
 const ELEMENT_ROOM = { col: 4, row: 3 };
 export const ELEMENT_RING = 'e2e_ember_ring';
 export const ELEMENT_WOLF = 'e2e_frost_wolf';
+
+/** Worn by the mate alone: nobody else has the gem set in it. */
+export const ENHANCED_VEST = 'leather_vest~u1~se2e_ruby';
+
+/** Where the visitor stands, beside the crowded room. These rooms are away from every other hero, who would find them by fighting nearby, and on the seed map, or a hero saved there starts in town. */
+const OLD_ROAD = { col: 7, row: 2 };
+
+/** A room with everything a room can have. */
+const CROWDED_ROOM = { col: 8, row: 2 };
+export const CROWDED_NAME = 'Old Dwarven Smelting Hall Crossroads';
+
+/** A room with five buttons, as many as an ordinary busy room has. */
+const BUSY_ROOM = { col: 10, row: 2 };
+export const BUSY_NAME = 'Market Cross';
+
+/** Pays no XP, and its only exit leads to a room nobody has found. */
+const NO_XP_ROOM = { col: 9, row: 2 };
+export const NO_XP_NAME = 'Old Mill';
+
+/** Behind one of the crowded room's doors, and found by nobody. */
+export const UNFOUND_CELLAR_NAME = 'Secret Cellar';
+const UNFOUND_CELLAR = { col: 1, row: 3 };
 
 /** The heroes' level is enough to mentor. */
 const HERO_LEVEL = 12;
@@ -59,7 +81,8 @@ const HARVEST_ROOM = { col: 3, row: 2 };
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -79,8 +102,8 @@ function roomOf(role: HeroRole, project: string): { col: number; row: number } {
 }
 
 function foundRooms(role: HeroRole): { col: number; row: number }[] {
-  if (role === 'elements') return [...EXPLORED, ELEMENT_ROOM];
-  return FINDER_ROLES.includes(role) ? [...EXPLORED, ...FINDER_DUNGEONS.map(({ room }) => room)] : EXPLORED;
+  if (FINDER_ROLES.includes(role)) return [...EXPLORED, ...FINDER_DUNGEONS.map(({ room }) => room)];
+  return [...EXPLORED, ...(EXTRA_ROOMS[role] ?? [])];
 }
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
@@ -120,7 +143,7 @@ export function writePlayers(dataDir: string): void {
         partyAutoRun: false,
         ...(role === 'elements' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
         character: {
-          className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : {}) },
+          className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
             : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
@@ -205,14 +228,16 @@ export async function writeContent(): Promise<void> {
   const { token } = await login.json() as { token: string };
   const verified = await fetch(`${base}/auth/verify?token=${token}`);
   const cookie = verified.headers.getSetCookie().map(line => line.split(';')[0]).join('; ');
-  const put = async (route: string, body: unknown): Promise<void> => {
+  const put = async (route: string, body: unknown): Promise<unknown> => {
     const res = await fetch(`${base}/api/admin/${route}`, { method: 'PUT', headers: { ...headers, cookie }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`Test content ${route}: ${res.status} ${await res.text()}`);
+    return res.json();
   };
   for (const rarity of ['epic', 'legendary'] as const) {
     const id = RARITY_SAMPLES[rarity];
     await put(`items/${id}`, { id, name: `Test ${rarity} ring`, rarity, equipSlot: 'ring', value: 5 });
   }
+  await put('items/e2e_ruby', { id: 'e2e_ruby', name: 'Test Ruby', rarity: 'rare', socketable: true, bonusAttackMin: 1, bonusAttackMax: 1 });
   await put('skills/e2e_embers', {
     id: 'e2e_embers', name: 'Test Embers', description: 'Hits leave a small fire.', className: 'Knight', type: 'passive', unlockLevel: null, sortOrder: 99,
     damageType: 'fire', passiveEffects: [{ kind: 'dot_on_auto', dotPercent: 0.1 }],
@@ -230,6 +255,8 @@ export async function writeContent(): Promise<void> {
     skills: [{ skillId: 'fireball', value: 3, cooldown: 3, castTime: 0, damageType: 'dark' }],
   });
   await put(`encounters/${ELEMENT_WOLF}`, { id: ELEMENT_WOLF, name: 'Test Wolf', type: 'random', roomMax: 1, monsterPool: [{ monsterId: ELEMENT_WOLF, min: 1, max: 1 }] });
+  await put('monsters/e2e_husk', { id: 'e2e_husk', name: 'Straw Husk', hp: 20, damage: 1, damageType: 'physical', xp: 0, goldMin: 1, goldMax: 1, level: 1 });
+  await put('encounters/e2e_husk', { id: 'e2e_husk', name: 'Test Husk', type: 'random', roomMax: 1, monsterPool: [{ monsterId: 'e2e_husk', min: 1, max: 1 }] });
   await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin', price: 20 }, { itemId: 'iron_battleaxe', price: 99999 }] });
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });
@@ -245,6 +272,24 @@ export async function writeContent(): Promise<void> {
   await put('items/e2e_rune', { id: 'e2e_rune', name: 'Teleport Rune', rarity: 'uncommon', value: 25, consumable: true, rune: true, iconEmoji: '🌀' });
   await put('recipes/e2e_carve', { id: 'e2e_carve', name: 'Carve a Teleport Rune', durationSeconds: 1, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'e2e_rune', quantity: 1 } });
   for (const room of ROOMS) await put('world/tile', room);
+  await put('dungeons/e2e_vault', {
+    id: 'e2e_vault', name: 'Test Vault', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: ELEMENT_WOLF, weight: 1 }] }],
+  });
+  const { world } = await put('world/tile', { ...UNFOUND_CELLAR, type: 'forest', zone: 'hatchetmill', name: UNFOUND_CELLAR_NAME }) as { world: { tiles: { id: string; col: number; row: number }[] } };
+  const doorTo = ({ col, row }: { col: number; row: number }) => ({ mapId: DEFAULT_MAP_ID, tileId: world.tiles.find(tile => tile.col === col && tile.row === row)!.id });
+  await put('world/tile', {
+    ...CROWDED_ROOM, type: 'e2e_forge', zone: 'hatchetmill', name: CROWDED_NAME, npcId: 'e2e_npc', shopId: 'e2e_shop', dungeonId: 'e2e_vault', waypoint: { cost: 0 },
+    harvest: { name: 'Iron vein', icon: '⛏️', verb: 'Mine', waitMinutes: 90, loot: [{ itemId: 'mangy_pelt', chance: 1 }] },
+    transitions: [doorTo(UNFOUND_CELLAR), doorTo(START)],
+    effects: [{ name: 'Choking Smoke', target: { kind: 'party' }, speedPercent: -5 }],
+    defendable: { gold: 250, to: 'bank' },
+  });
+  await put('world/tile', { ...OLD_ROAD, type: 'plains', zone: 'hatchetmill', name: 'Old Road' });
+  await put('world/tile', {
+    ...BUSY_ROOM, type: 'plains', zone: 'hatchetmill', name: BUSY_NAME, npcId: 'e2e_npc', shopId: 'e2e_shop', dungeonId: 'e2e_vault', waypoint: { cost: 0 },
+    transitions: [doorTo(START)],
+  });
+  await put('world/tile', { ...NO_XP_ROOM, type: 'plains', zone: 'hatchetmill', name: NO_XP_NAME, encounterTable: [{ encounterId: 'e2e_husk', weight: 1 }], transitions: [doorTo(UNFOUND_CELLAR)] });
   for (const { id, name, room } of FINDER_DUNGEONS) {
     await put(`dungeons/${id}`, {
       id, name, entryRequirements: { minLevel: 5, maxPartySize: 3 },

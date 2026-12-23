@@ -56,7 +56,7 @@
 :is(
   .charitems-content, .social-panel, .settings-content, .craft-screen, .class-select-content,
   .player-options-modal, .item-popup, .charitems-skill-popup, .trade-modal, .player-profile-modal,
-  .shop-popup, .npc-talk-modal, .trade-picker-list, .shop-items-grid, .room-view-parties,
+  .shop-popup, .npc-talk-modal, .trade-picker-list, .shop-items-grid, .room-view-info, .room-view-actions,
   .notif-dropdown-list, .chat-popout-timeline, .notif-prefs-body
 ) {
   scrollbar-width: thin;
@@ -212,8 +212,8 @@
 }
 
 .room-view-action-dungeon {
-  --mt-btn-bg: linear-gradient(180deg, #c08bff 0%, #7b3fe0 100%);
-  --mt-btn-edge: #43207f;
+  --mt-btn-bg: linear-gradient(180deg, #8a50e6 0%, #6a30cf 100%);
+  --mt-btn-edge: #391a70;
   --mt-btn-fg: #fff;
   --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
@@ -221,8 +221,8 @@
 .room-view-action-travel {
   --mt-btn-bg: linear-gradient(180deg, #5fe8ff 0%, #1c9fc4 100%);
   --mt-btn-edge: #0d5a70;
-  --mt-btn-fg: var(--text-1);
-  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  --mt-btn-fg: #04222c;
+  --mt-btn-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 :is(
@@ -3102,13 +3102,8 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 }
 
 .room-view-parties {
-  margin: 0 -10px;
-  padding: 6px 10px 10px;
-}
-
-.room-view-current .room-view-actions {
-  margin-top: auto;
-  padding-top: 4px;
+  margin: 0;
+  padding: 6px 0 10px;
 }
 
 .room-view-name {
@@ -3490,17 +3485,6 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 .room-view-forecast-details { margin-top: 6px; }
 .room-view-forecast-details .forecast-pop-head { display: none; }
 .room-view-forecast-details[hidden] { display: none; }
-
-.room-view-forecast-details {
-  max-height: min(46dvh, 320px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-@media (max-height: 480px) and (orientation: landscape) {
-  .room-view-forecast-details { max-height: 26dvh; }
-}
 
 .dungeon-entry-modal {
   max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));

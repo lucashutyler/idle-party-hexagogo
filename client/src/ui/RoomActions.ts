@@ -31,6 +31,8 @@ export interface RoomAction {
   locked?: boolean;
   /** Travel only: the monsters behind this exit are far above the party. */
   danger?: boolean;
+  /** Travel only: the player hasn't found the room behind this exit, so `name` doesn't give it away. */
+  unknownDoor?: boolean;
   /** Harvest only: what the player does there, "Mine". */
   verb?: string;
   /** Harvest only: why this player can't harvest now, "Ready in 42 min". */
@@ -54,6 +56,8 @@ export interface RoomActionLookups {
   getDungeon(id: string): DungeonDefinition | undefined;
   getTileByGuid(id: string): WorldTileDefinition | undefined;
   getMaps(): WorldMapMeta[];
+  /** Without it, exits name the room behind them, found or not. */
+  isRoomFound?(id: string): boolean;
   getTileTypeDef?(typeId: string): Pick<TileTypeDefinition, 'harvest'> | undefined;
   /** The node of the party's room as the server sees it for this player. Without this, the room's own data answers. */
   getHarvest?(): ClientHarvest | undefined;
@@ -79,12 +83,15 @@ export const ROOM_ICONS = {
 } as const;
 
 export const LOCKED_DETAIL = 'Locked';
+export const UNKNOWN_DOOR_TEXT = "A door to a room you haven't found";
 
 export const QUEST_READY_DETAIL = 'Quest ready to turn in';
 export const QUEST_AVAILABLE_DETAIL = 'New quest available';
 export const QUEST_MAIN_DETAIL = 'Main story quest available';
 export const HIRE_DETAIL = 'Henchmen for hire';
 export const LEVEL_DANGER_TEXT = 'Far above your party';
+
+const MAX_COMPACT_ICONS = 3;
 
 const NO_QUEST_MARKS: QuestMarks = { ready: new Set(), available: new Set(), main: new Set() };
 
@@ -115,11 +122,13 @@ export function getRoomActions(
   for (const link of room.transitions ?? []) {
     const dest = lookups.getTileByGuid(link.tileId);
     const levels = dest ? lookups.getRoomLevels?.(dest) : undefined;
+    const unknownDoor = lookups.isRoomFound?.(link.tileId) === false;
     actions.push({
       kind: 'travel',
       icon: ROOM_ICONS.travel,
-      name: transitionName(link, dest, lookups),
+      name: unknownDoor ? UNKNOWN_DOOR_TEXT : transitionName(link, dest, lookups),
       targetId: link.tileId,
+      ...(unknownDoor ? { unknownDoor } : {}),
       ...(levels ? { detail: levelBandText(levels) } : {}),
       ...(levels && lookups.isLevelDanger?.(levels) ? { danger: true } : {}),
     });
@@ -159,11 +168,19 @@ export function actionLabel(action: RoomAction): string {
     case 'npc': return `Talk to ${action.name}`;
     case 'shop': return action.name;
     case 'dungeon': return `Enter ${action.name}`;
-    case 'travel': return `Travel to ${action.name}`;
+    case 'travel': return action.unknownDoor ? "Travel to a room you haven't found" : `Travel to ${action.name}`;
     case 'bind': return 'Make this your town';
     case 'waypoint': return 'Travel by waypoint';
     case 'harvest': return `${action.verb} ${action.name}`;
   }
+}
+
+/** What a small surface has room for: a few actions, with several exits as one (an open one when there is one), and how many are left out. */
+export function compactActions(actions: readonly RoomAction[]): { shown: RoomAction[]; more: number } {
+  const exits = actions.filter(({ kind }) => kind === 'travel');
+  const exit = exits.find(({ locked }) => !locked) ?? exits[0];
+  const icons = [...actions.filter(({ kind }) => kind !== 'travel'), ...(exit ? [exit] : [])];
+  return { shown: icons.slice(0, MAX_COMPACT_ICONS), more: Math.max(0, icons.length - MAX_COMPACT_ICONS) };
 }
 
 /** One word for where a chip has no room for the full label. */

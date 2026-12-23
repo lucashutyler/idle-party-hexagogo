@@ -8,8 +8,10 @@ import type { LockCardAction, LockCardContext } from './LockCard';
 import { registerDismiss, release } from './ModalStack';
 import { escapeHtml } from './ItemIcon';
 import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, PARTY_FOG_NOTE } from './partyFog';
+import { STATION_TEXT } from './craftStation';
+import type { Station } from './craftStation';
 import { deferWhilePressed, setHtml } from './render';
-import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, questPipClass } from './RoomActions';
+import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, compactActions, questPipClass } from './RoomActions';
 import type { RoomAction } from './RoomActions';
 import type { RoomForecastProvider, RoomForecastState } from './RoomView';
 import type { TileClickInfo } from './ThreeWorldMap';
@@ -48,8 +50,8 @@ export interface RoomSheetModel {
   partyFog?: boolean;
   /** What the room does to fights in it; shown once it is explored. */
   effects?: RoomEffectLine[];
-  /** That recipes start in this kind of room; shown once it is explored. */
-  station?: string | null;
+  /** The kind of room this is, when recipes start in it; shown once it is explored. */
+  station?: Station | null;
   /** Who holds the room, when guilds fight over it and the viewer has found it. */
   guildRoom?: GuildRoomSummary;
   /** Why the party can't go in, one line per unmet requirement; null when nothing the client can see stops it. */
@@ -104,6 +106,29 @@ function effectsHtml(effects: readonly RoomEffectLine[] = []): string {
   if (open.length === 0) return '';
   const title = open.map(effect => effect.text).join('\n');
   return `<span class="room-sheet-sub-effects" title="${escapeHtml(title)}">${ROOM_EFFECT_ICON} ${escapeHtml(open.map(effect => effect.short).join(', '))}</span>`;
+}
+
+/** Last on the line, so it never pushes a warning out; the bottom sheet leaves the kind of room out to fit more of it. */
+function stationHtml(station: Station | null | undefined): string {
+  if (!station) return '';
+  return `<span class="room-sheet-sub-station">${escapeHtml(station.icon)}<span class="room-sheet-station-kind">${escapeHtml(station.name)}: </span>${STATION_TEXT}</span>`;
+}
+
+/** Every action by name for the side sheet; the bottom sheet hides those marked as left out and shows their count. */
+function actionsHtml(actions: readonly RoomAction[]): string {
+  if (actions.length === 0) return '';
+  const { shown, more } = compactActions(actions);
+  const left = actions.filter(action => !shown.includes(action));
+  const icons = actions.map(action => {
+    const pip = questPipClass(action);
+    const detail = action.locked ? ` · ${LOCKED_DETAIL}` : action.detail ? ` · ${action.detail}` : '';
+    const classes = ['room-sheet-action', action.locked ? 'room-sheet-action-locked' : ''].filter(Boolean).join(' ');
+    return `<span class="${classes}"${left.includes(action) ? ' data-left-out="1"' : ''} title="${escapeHtml(action.name + detail)}">`
+      + `<span class="room-sheet-action-icon${pip ? ` ${pip}` : ''}">${escapeHtml(action.icon)}</span>`
+      + `<span class="room-sheet-action-name">${escapeHtml(action.name)}</span></span>`;
+  }).join('');
+  const count = more > 0 ? `<span class="room-sheet-actions-more" title="${escapeHtml(left.map(({ name }) => name).join(', '))}">+${more}</span>` : '';
+  return `<div class="room-sheet-actions">${icons}${count}</div>`;
 }
 
 /** Non-modal panel for the selected room, docked in the map screen so the map keeps panning behind it. */
@@ -397,25 +422,17 @@ export class RoomSheet {
   private exploredHead(model: RoomSheetModel): string {
     const { info, actions, othersHere, paysNoXp } = model;
     const count = othersHere > 0 ? ` · ${othersHere} ${othersHere === 1 ? 'player' : 'players'}` : '';
-    const first = actions[0] ? `<span class="room-sheet-sub-action">${escapeHtml(actionLabel(actions[0]))}</span>` : '';
+    const known = actions.find(action => !action.unknownDoor);
+    const first = known ? `<span class="room-sheet-sub-action">${escapeHtml(actionLabel(known))}</span>` : '';
     const note = this.lock ? null : routeNote(model);
     const route = note ? `<span class="room-sheet-sub-route">${escapeHtml(note)}</span>` : '';
     const noXp = paysNoXp ? '<span class="room-sheet-sub-noxp">Fights here pay no XP</span>' : '';
     const partyFog = model.partyFog
       ? `<span class="room-sheet-sub-party-fog" title="${escapeHtml(PARTY_FOG_NOTE)}">${PARTY_FOG_ICON} ${PARTY_FOG_DETAIL}</span>`
       : '';
-    const station = model.station ? `<span class="room-sheet-sub-station">${escapeHtml(model.station)}</span>` : '';
-    const icons = actions.map(action => {
-      const pip = questPipClass(action);
-      const detail = action.locked ? ` · ${LOCKED_DETAIL}` : action.detail ? ` · ${action.detail}` : '';
-      const classes = ['room-sheet-action', action.locked ? 'room-sheet-action-locked' : ''].filter(Boolean).join(' ');
-      return `<span class="${classes}" title="${escapeHtml(action.name + detail)}">`
-        + `<span class="room-sheet-action-icon${pip ? ` ${pip}` : ''}">${escapeHtml(action.icon)}</span>`
-        + `<span class="room-sheet-action-name">${escapeHtml(action.name)}</span></span>`;
-    }).join('');
     return this.nameHtml(info.roomName || 'Unnamed Room', this.roomLocked(model))
-      + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}${station}</div>`
-      + (icons ? `<div class="room-sheet-actions">${icons}</div>` : '');
+      + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${noXp}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${stationHtml(model.station)}</div>`
+      + actionsHtml(actions);
   }
 
   private playerList(info: TileClickInfo): string {

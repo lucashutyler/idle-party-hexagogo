@@ -104,6 +104,55 @@ describe('RoomView modal pipeline', () => {
     }
   });
 
+  it('keeps the name, the X and the buttons out of the part that scrolls', () => {
+    const view = new RoomView(document.body, () => {});
+    view.station = 'Forge: some recipes start here';
+    view.blockedLines = [];
+    for (const isCurrentTile of [true, false]) {
+      view.show(makeInfo({ isCurrentTile, playersHere: [{ username: 'ann' }] as TileClickInfo['playersHere'] }));
+      const info = document.querySelector('.room-view-info')!;
+      expect(info.querySelector('.room-view-parties')).not.toBeNull();
+      expect(info.querySelector('.room-view-station')).not.toBeNull();
+      for (const fixed of ['.room-view-close', '.room-view-name', '.room-view-actions']) {
+        expect(document.querySelector(fixed)).not.toBeNull();
+        expect(info.querySelector(fixed)).toBeNull();
+      }
+    }
+  });
+
+  it('says while there is more to scroll to, and lets Tab reach it only then', () => {
+    const view = new RoomView(document.body, () => {});
+    view.show(makeInfo());
+    const info = document.querySelector<HTMLElement>('.room-view-info')!;
+    const part = info.parentElement!;
+    expect(part.dataset.more).toBe('0');
+    expect(info.hasAttribute('tabindex')).toBe(false);
+    Object.defineProperty(info, 'scrollHeight', { value: 500 });
+    Object.defineProperty(info, 'clientHeight', { value: 200 });
+    info.dispatchEvent(new Event('scroll'));
+    expect(part.dataset.more).toBe('1');
+    expect(info.tabIndex).toBe(0);
+    info.scrollTop = 300;
+    info.dispatchEvent(new Event('scroll'));
+    expect(part.dataset.more).toBe('0');
+    expect(info.tabIndex).toBe(0);
+  });
+
+  it('repaints inside the scrolling part without replacing it', () => {
+    const view = new RoomView(document.body, () => {}, undefined, undefined, () => 'loading');
+    view.roomId = 'room-1';
+    view.forecastTileId = 'room-1';
+    view.guildRoom = { roomId: 'room-1', owner: 'No guild holds it', detail: '', own: false };
+    view.show(makeInfo());
+    const info = document.querySelector<HTMLElement>('.room-view-info')!;
+    info.scrollTop = 40;
+    view.updateMetMonsters('room-1', ['Rat']);
+    view.updateGuildRoom({ roomId: 'room-1', owner: 'Owls', detail: '', own: false });
+    view.updateForecast('room-1', null);
+    expect(document.querySelector('.room-view-info')).toBe(info);
+    expect(info.scrollTop).toBe(40);
+  });
+
   it('waits for a press on a button to end before the monsters line moves it', () => {
     const view = new RoomView(document.body, () => {});
     view.roomId = 'room-1';

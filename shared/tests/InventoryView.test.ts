@@ -7,6 +7,8 @@ import {
   hasUnequipped,
   ownsItem,
   getEquippedItemIds,
+  getEquippedBaseIds,
+  holdsAnyCopy,
   getOwnedItemIds,
   listUnequippedEntries,
 } from '../src/systems/InventoryView';
@@ -207,5 +209,20 @@ describe('InventoryView — lists', () => {
     it('returns empty array for empty inventory', () => {
       expect(listUnequippedEntries({})).toEqual([]);
     });
+  });
+});
+
+describe('InventoryView — enhanced copies', () => {
+  const worn = { ...emptyEquipment, foot: 'boots~u1', head: 'helm' };
+
+  it('keeps exact keys in one view and base ids in the other', () => {
+    expect([...getEquippedItemIds(worn)].sort()).toEqual(['boots~u1', 'helm']);
+    expect([...getEquippedBaseIds(worn)].sort()).toEqual(['boots', 'helm']);
+  });
+
+  it('finds any copy, worn or in the bags', () => {
+    expect(holdsAnyCopy('boots', {}, worn)).toBe(true);
+    for (const key of ['boots', 'boots~u2', 'boots~sruby,_', 'boots~eflame']) expect(holdsAnyCopy('boots', { [key]: 1 }, emptyEquipment)).toBe(true);
+    expect(holdsAnyCopy('boots', { 'boots~u1': 0, boots_of_ice: 1, 'helm~sboots': 1 }, emptyEquipment)).toBe(false);
   });
 });
