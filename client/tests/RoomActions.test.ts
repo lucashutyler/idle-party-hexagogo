@@ -210,6 +210,18 @@ describe('waypoints', () => {
   });
 });
 
+describe('inns', () => {
+  const lookups = { getNpc: () => undefined, getShop: () => undefined, getDungeon: () => undefined, getTileByGuid: () => undefined, getMaps: () => [] };
+
+  it('go by their name, else "Inn", and a malformed one is none', () => {
+    const [named] = getRoomActions({ inn: { open: true, name: 'The Lantern' } }, lookups);
+    expect(named).toMatchObject({ kind: 'inn', icon: '🛏️', name: 'The Lantern' });
+    expect([actionLabel(named), actionShortLabel(named)]).toEqual(['The Lantern', 'Inn']);
+    expect(getRoomActions({ inn: { open: true } }, lookups)).toMatchObject([{ name: 'Inn' }]);
+    expect(getRoomActions({ inn: { open: false } as never }, lookups)).toEqual([]);
+  });
+});
+
 describe('actionLabel', () => {
   it('phrases each kind as something to do', () => {
     const actions = getRoomActions({

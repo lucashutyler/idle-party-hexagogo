@@ -1,6 +1,6 @@
 import {
   ALL_CLASS_NAMES, COMBAT_SCROLL_KINDS, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, MAX_EMOTES, MAX_DICE_STAKES, MAX_BOSS_SCHEDULES, MAX_SEASONS, MAX_ARENAS, arenaProblems, MAX_FACTIONS, MAX_REPUTATION_CHANGES, bossScheduleProblems, factionProblems, seasonProblems, MAX_SET_LOOK_NAME, SET_EFFECTS, isHexColor, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
-  MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
+  MAX_ROOM_REWARD_ITEMS, MAX_INN_NAME, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems, GAME_RULES_SECTIONS,
   tileLookProblems,
   MAX_BOON_DESCRIPTION, ROGUELIKE_LIMITS,
@@ -9,7 +9,7 @@ import type { BoonBonuses, RoguelikeBand, RoguelikeBoon, RoguelikeRules, Rogueli
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
   GuildWarSettings, HarvestNode, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
-  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetBreakpoint, SetDefinition, SetLook, DiceTable, ShopCosmetic, ShopDefinition, ShopItem, SkillDefinition,
+  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomInn, RoomRewardItem, SetBonuses, SetBreakpoint, SetDefinition, SetLook, DiceTable, ShopCosmetic, ShopDefinition, ShopItem, SkillDefinition,
   TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition, GameRulesSection,
 } from '@idle-party-rpg/shared';
 import { z } from 'zod';
@@ -310,12 +310,15 @@ const guildWar = object<GuildWarSettings>({
   timeLimitSeconds: warNumber('timeLimitSeconds'), headStartSeconds: warNumber('headStartSeconds'),
 });
 
+const inn = object<RoomInn>({ open: z.literal(true), name: text(MAX_INN_NAME).optional() });
+
 const room = object<WorldTileDefinition>({
   id: safeId, mapId: safeId, col: coordinate, row: coordinate, type: safeId, zone: safeId, name,
   zoneName: name.optional(), noXp: flag.optional(), levels: z.tuple([number, number]).optional(),
   encounterTable: encounterTable.optional(), shopId: safeId.optional(), npcId: safeId.optional(), dungeonId: safeId.optional(), requiredItemId: safeId.optional(), entryRequirements,
   transitions: list(object<MapTransitionLink>({ mapId: safeId, tileId: safeId, entryRequirements }), 100).optional(),
   waypoint: z.strictObject({ cost: number }).optional(),
+  inn: inn.optional(),
   effects: checkWith(value => (value === 'none' ? z.literal('none') : roomEffects), '').optional(),
   harvest: checkWith(value => (value === 'none' ? z.literal('none') : harvest), '').optional(),
   defendable: defendable.optional(),

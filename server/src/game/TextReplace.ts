@@ -14,7 +14,7 @@ export const REPLACE_TEXT_FIELDS = {
   sets: ['name', 'breakpoints[].look.name'],
   zones: ['displayName'],
   encounters: ['name'],
-  rooms: ['name', 'harvest.name', 'harvest.verb'],
+  rooms: ['name', 'inn.name', 'harvest.name', 'harvest.verb'],
   tileTypes: ['name', 'harvest.name', 'harvest.verb'],
   worldEvents: ['name', 'description'],
   bossSchedules: ['name', 'description'],

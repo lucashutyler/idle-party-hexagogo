@@ -1,4 +1,4 @@
-import { RECALL_COOLDOWN_MS } from '@idle-party-rpg/shared';
+import { RECALL_COOLDOWN_MS, townNameOf } from '@idle-party-rpg/shared';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
@@ -49,13 +49,14 @@ export interface RecallOption {
 export function recallRow(state: ServerStateMessage | null, rooms: Pick<WorldCache, 'getTileByGuid'>, canMove: boolean, now: number): RecallRow | null {
   const room = rooms.getTileByGuid(state?.character?.boundRoomId ?? '');
   if (!state || !room) return null;
-  const refused = (detail: string): RecallRow => ({ roomName: room.name, detail, ready: false });
+  const roomName = townNameOf(room);
+  const refused = (detail: string): RecallRow => ({ roomName, detail, ready: false });
   if (state.dungeon) return refused('Leave the dungeon first.');
   if (state.currentMapId === room.mapId && state.party.col === room.col && state.party.row === room.row) return refused('Your party is here.');
   if (!canMove) return refused('Only the party owner or a leader can do this.');
   const wait = (state.character?.recallReadyAt ?? 0) - now;
   if (wait > 0) return refused(`Ready again in ${Math.min(RECALL_MINUTES, Math.ceil(wait / 60_000))} min.`);
-  return { roomName: room.name, detail: `Takes your whole party. Free, once every ${RECALL_MINUTES} minutes.`, ready: true };
+  return { roomName, detail: `Takes your whole party. Free, once every ${RECALL_MINUTES} minutes.`, ready: true };
 }
 
 /** The Maps sheet: pick a map to look at, or go back to town. Closes on Back, Escape, a pick or a tap outside. */

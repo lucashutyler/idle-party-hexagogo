@@ -1,4 +1,4 @@
-import { publicHarvestOf } from '@idle-party-rpg/shared';
+import { innOf, publicHarvestOf } from '@idle-party-rpg/shared';
 import { stationTypeIds } from './craftStation';
 import type { DungeonDefinition, NpcDefinition, ServerStateMessage, ShopSummary, TileTypeDefinition, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 
@@ -98,10 +98,12 @@ export function foundRoomHere(
 
 function contentNames(room: WorldTileDefinition, lookups: MapSearchLookups, stations: ReadonlySet<string>): string[] {
   const type = lookups.getTileTypeDef(room.type);
+  const inn = innOf(room);
   const names = [
     room.npcId ? lookups.getNpc(room.npcId)?.name : undefined,
     room.shopId ? lookups.getShop(room.shopId)?.name : undefined,
     room.dungeonId ? lookups.getDungeon(room.dungeonId)?.name : undefined,
+    ...(inn ? ['Inn', inn.name] : []),
     room.waypoint ? 'Waypoint' : undefined,
     publicHarvestOf(room, type)?.name,
     stations.has(room.type) ? type?.name : undefined,

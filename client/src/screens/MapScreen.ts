@@ -10,7 +10,7 @@ import type {
   ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { cubeToPixel, isRoomGateEmpty, offsetToCube, sameLockTarget, toShopSummary } from '@idle-party-rpg/shared';
+import { cubeToPixel, innOf, isRoomGateEmpty, offsetToCube, sameLockTarget, toShopSummary, townNameOf } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
@@ -1217,7 +1217,7 @@ export class MapScreen implements Screen {
       isLevelDanger: band => isLevelDanger(band, best),
       getHarvest: () => state.harvest,
     };
-    const room = state.dungeon ? { npcId: tile.npcId, shopId: shop?.id } : { ...tile, shopId: shop?.id };
+    const room = state.dungeon ? { npcId: tile.npcId, shopId: shop?.id } : { ...tile, shopId: shop?.id, inn: undefined };
     return this.withTravelLocks(getRoomActions(room, lookups, questMarks(state)), room, state);
   }
 
@@ -1285,7 +1285,7 @@ export class MapScreen implements Screen {
     if (!state || !room) return;
     const hires = doorHiresText(state, this.worldCache.getMaps(), room.mapId);
     const go = await confirmDialog({
-      title: `Return to ${room.name}?`,
+      title: `Return to ${townNameOf(room)}?`,
       body: 'Your whole party goes there right away. You can do this again in 30 minutes.',
       note: hires ? { text: hires, danger: true } : undefined,
       confirmLabel: 'Return',
@@ -1394,8 +1394,11 @@ export class MapScreen implements Screen {
 
   private confirmBind(state: ServerStateMessage): void {
     if (!this.pendingBindRoomId || state.character?.boundRoomId !== this.pendingBindRoomId) return;
+    const room = this.worldCache.getTileByGuid(this.pendingBindRoomId);
     this.pendingBindRoomId = null;
-    this.showMoveToast('This is now your town. Town portals and Return to town bring you here.');
+    this.showMoveToast(room && innOf(room)
+      ? `Return to town and town portals now bring you to ${townNameOf(room)}.`
+      : 'This is now your town. Town portals and Return to town bring you here.');
   }
 
   private talkTo(npcId: string): void {

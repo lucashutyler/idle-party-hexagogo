@@ -34,6 +34,7 @@ import {
   isMainQuest,
   isQuestScreen,
   isTileTraversable,
+  innProblems,
   isWaypointCost,
   suggestTierFromHp,
   migrateLegacySet,
@@ -482,6 +483,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       }
       if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) {
         problems.push(`Room '${tile.name}' (${tile.id}) is a waypoint but can't be walked into.`);
+      }
+    }
+    if (tile.inn) {
+      problems.push(...innProblems(tile.inn).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));
+      if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) {
+        problems.push(`Room '${tile.name}' (${tile.id}) is an inn but can't be walked into.`);
       }
     }
     if (tile.defendable) checkDefendable(tile, tile.defendable);

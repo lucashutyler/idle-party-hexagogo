@@ -210,7 +210,7 @@ import type {
   WorldMapMeta,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { knowsRecipe, planSalvage, rollSalvage } from '@idle-party-rpg/shared';
+import { isTownLike, knowsRecipe, planSalvage, rollSalvage, townNameOf } from '@idle-party-rpg/shared';
 import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
 import type { SetBonuses } from '@idle-party-rpg/shared';
 import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition } from '@idle-party-rpg/shared';
@@ -226,7 +226,7 @@ import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
-import { TOWN_ROOM_TYPE, portalDestination } from './TownPortal.js';
+import { portalDestination } from './TownPortal.js';
 import { waypointsOf } from './Waypoints.js';
 import { harvestWaitsToSave, restoreHarvestWaits } from './HarvestWaits.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
@@ -664,15 +664,15 @@ export class PlayerSession {
     return [...this.knownRecipes];
   }
 
-  /** Make the town room the party stands in this player's portal destination. */
+  /** Make the town or inn the party stands in this player's portal destination. */
   handleBindTown(): ServerErrorMessage | null {
     if (!this.character) return itemRefusal('Pick a class first.');
     if (this.getDungeonState?.()) return itemRefusal('Leave the dungeon first.');
     const roomId = this.getCurrentTile?.()?.id;
     const room = roomId ? this.content.getTileById(roomId) : undefined;
-    if (room?.type !== TOWN_ROOM_TYPE) return itemRefusal('Only a town can be your town.');
+    if (!room || !isTownLike(room)) return itemRefusal('Only a town or an inn can be your town.');
     this.boundRoomId = room.id;
-    this.addLogEntry(`${room.name} is now your town. Returning to town and town portals bring you here.`, 'unlock');
+    this.addLogEntry(`${townNameOf(room)} is now your town. Returning to town and town portals bring you here.`, 'unlock');
     return null;
   }
 

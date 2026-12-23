@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, guildLevelsProblems, mapsWithout, roomRewarding, shopPriceProblems } from '@idle-party-rpg/shared';
+import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, guildLevelsProblems, innProblems, mapsWithout, roomRewarding, shopPriceProblems } from '@idle-party-rpg/shared';
 import type { RoguelikeBoon } from '@idle-party-rpg/shared';
 import { dungeonRoguelikeProblems } from '../admin/contentChecks.js';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
@@ -1470,6 +1470,8 @@ export class DraftEditor {
   private upsertTileCore(snapshot: ContentSnapshot, input: Omit<WorldTileDefinition, 'id'> & { id?: string }): string | null {
     const zoneConflict = zoneMapConflict(snapshot.world.tiles, input);
     if (zoneConflict) return zoneConflict;
+    const wrongInn = innProblems(input.inn);
+    if (wrongInn.length > 0) return wrongInn.join(' ');
     const effectProblems = input.effects === 'none' ? [] : roomEffectProblems(input.effects);
     if (effectProblems.length > 0) return effectProblems.join(' ');
     const wrongHarvest = input.harvest === 'none' ? [] : harvestProblems(input.harvest);
@@ -1664,7 +1666,7 @@ export class DraftEditor {
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
         ?? this.changedSeasonProblems(snapshot, plan.changes) ?? this.changedArenaProblems(snapshot, plan.changes) ?? this.changedFactionProblems(snapshot, plan.changes) ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedEmoteProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes) ?? this.changedSetProblems(snapshot, plan.changes)
-        ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes) ?? this.changedDungeonProblems(snapshot, plan.changes);
+        ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedInnProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes) ?? this.changedDungeonProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1713,6 +1715,15 @@ export class DraftEditor {
     for (const { key, label, harvest } of places) {
       const problems = changed.has(key) ? harvestProblems(harvest) : [];
       if (problems.length > 0) return `${label} would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
+  private changedInnProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'rooms' && c.field === 'inn.name').map(c => c.id));
+    for (const room of snapshot.world.tiles) {
+      const problems = changedIds.has(room.id) ? innProblems(room.inn) : [];
+      if (problems.length > 0) return `Room '${room.name}' (${room.id}) would fail validation: ${problems.join(' ')}`;
     }
     return null;
   }

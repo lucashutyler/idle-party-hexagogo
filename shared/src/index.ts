@@ -39,6 +39,8 @@ export { WORLD_VIEW_CELLS, changedMap, layoutWorld, mapPlacementProblem, mapsWit
 export type { PlacedMap, WorldLayout, WorldMapChange } from './hex/MapPlacement.js';
 export { MAX_WAYPOINT_COST, isWaypointCost, waypointOf } from './hex/Waypoint.js';
 export type { ClientWaypoint, RoomWaypoint } from './hex/Waypoint.js';
+export { MAX_INN_NAME, cleanInn, innOf, innProblems, isTownLike, townNameOf } from './hex/Inn.js';
+export type { RoomInn } from './hex/Inn.js';
 export {
   MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, ROOM_REWARD_TARGETS, cleanDefendable, defendableProblems, roomRewarding,
 } from './hex/DefendableRoom.js';

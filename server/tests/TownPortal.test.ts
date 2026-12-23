@@ -36,6 +36,23 @@ describe('binding to a town', () => {
     expect(t.sessions.ann.getState([]).character?.boundRoomId).toBe(ROOM.e1);
   });
 
+  it('works at an inn in any kind of room, and forgets it once the inn is gone', async () => {
+    const t = await portalWorld(['ann'], []);
+    const inn = t.world.tiles.find(room => room.id === ROOM.e1)!;
+    inn.inn = { open: true, name: 'The Lantern' };
+    t.bump();
+    bindAt(t, 'ann', 'e1');
+    expect(t.logOf('ann')).toContain('The Lantern is now your town. Returning to town and town portals bring you here.');
+    t.placeParty('ann', 'w0');
+    expect(t.pm.handleRecall('ann')).toEqual({ success: true });
+    expect(t.roomOf('ann')).toBe(ROOM.e1);
+    expect(PlayerSession.fromSaveData(JSON.parse(JSON.stringify(t.sessions.ann.toSaveData())) as PlayerSaveData, t.sessions.ann['grids'], t.content).getPortalRoomId()).toBe(ROOM.e1);
+    delete inn.inn;
+    t.bump();
+    expect(t.sessions.ann.getPortalRoomId()).toBe(ROOM.w0);
+    expect(t.sessions.ann.handleBindTown()).toMatchObject({ message: 'Only a town or an inn can be your town.' });
+  });
+
   it('falls back to the start room when the town is gone', async () => {
     const t = await portalWorld(['ann']);
     bindAt(t, 'ann', 'e1');

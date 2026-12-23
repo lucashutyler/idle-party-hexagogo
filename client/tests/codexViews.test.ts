@@ -239,6 +239,16 @@ describe('room entry', () => {
     expect(await here({ harvest: 'none' })).toBe('');
   });
 
+  it('names the inn here', async () => {
+    const here = async (inn: object) => {
+      const tiles = CODEX_WORLD.tiles.map(tile => (tile.id === 'g_field' ? { ...tile, inn } : tile));
+      world = await loadCodexWorld({ ...CODEX_WORLD, tiles } as typeof CODEX_WORLD);
+      return sectionText(render(codexEntryHtml({ kind: 'room', id: 'g_field' }, ctx(), false)), 'Here');
+    };
+    expect(await here({ open: true, name: 'The <b> Lantern' })).toBe('Here 🛏️ The <b> Lantern (inn)');
+    expect(await here({ open: true })).toBe('Here 🛏️ Inn');
+  });
+
   it('shows the party\'s own room without Go', () => {
     const el = render(codexEntryHtml({ kind: 'room', id: 'g_field' }, ctx(), false));
     expect(text(el.querySelector('.codex-chip-here'))).toBe('You are here');

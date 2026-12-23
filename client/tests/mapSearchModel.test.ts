@@ -43,6 +43,10 @@ describe('searchFoundRooms', () => {
     expect(ids('store')).toEqual(['cafe']);
     expect(search('crypt').shown[0]).toMatchObject({ roomId: 'deep', contents: ['Sunken Crypt'], place: 'Grotto · The Grotto' });
     expect(ids('waypoint')).toEqual(['door']);
+    const rooms = [...ROOMS, tile('quay', 'Quay', { inn: { open: true, name: 'The Lantern' } })];
+    const inns = (query: string) => searchFoundRooms(query, state(['quay']), lookups(rooms), () => false).shown;
+    expect(inns('inn')).toMatchObject([{ roomId: 'quay', contents: ['Inn'] }]);
+    expect(inns('lantern')).toMatchObject([{ roomId: 'quay', contents: ['The Lantern'] }]);
     expect(ids('green vale')).toHaveLength(3);
     expect(ids('mira green')).toEqual(['mill']);
   });
