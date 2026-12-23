@@ -22,7 +22,7 @@ Code: `shared/src/systems/ArenaTypes.ts` (types, limits, validation, ratings, pa
 
 - A team is a fixed set of players in one arena. It holds the rating, so a stranger can't lose anyone theirs. A player is in at most one team of each arena.
 - The party's owner or a leader proposes it (`arena_propose`), with exactly `teamSize` players in the party; hired helpers don't count. Everyone else has to agree (`arena_answer`). One no takes the proposal back, and it lapses after 24 hours. A captain has one proposal in each arena. When another leader proposes the same players meanwhile, that counts as their yes.
-- Two players of whom one has blocked the other can't sign up together. The refusal doesn't say who.
+- Two players of whom one has blocked the other can't sign up together, also when the block comes while the proposal waits. The refusal doesn't say who.
 - Any player in it can withdraw the team. The same players get their old rating back when they sign up again, for 90 days.
 - The captain can copy the party's places in the grid to the team (`arena_use_positions`), only while the party is exactly the team.
 - A team sits out, and its card says why, while a player is suspended, on the staff, without a character, outside the levels or away for more than 7 days, or while it breaks `teamSize` or `maxSameClass`. Being away counts from when they last signed in or left (`lastActiveAt`), or from now for someone who is connected.

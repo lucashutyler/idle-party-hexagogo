@@ -292,6 +292,42 @@ describe('groups the dungeon finder makes', () => {
     expect(w.pm.joinDungeonFinder('bob', ['made-up'])).toBe(refused);
   });
 
+  it('leaves a player with an offer or a gathering group alone, whatever invites they take', async () => {
+    const w = await finderWorld(['alice', 'bob', 'carol']);
+    w.placeParty('bob', 'summit');
+    w.placeParty('carol', 'ridge');
+    w.sessions.alice.setPartyAutoAccept({ invites: { everyone: true }, requests: {} });
+    const wantsParty = () => !!w.pm['wantsParty']('alice');
+    expect(w.pm.joinDungeonFinder('alice', [CRYPT])).toBeNull();
+    expect(wantsParty()).toBe(true);
+    look(w, 'bob');
+    expect(stateOf(w, 'alice')?.step).toBe('offer');
+    expect(wantsParty()).toBe(false);
+    sayYes(w, 'alice', 'bob');
+    expect(stateOf(w, 'alice')?.step).toBe('gathering');
+    expect(wantsParty()).toBe(false);
+
+    expect(w.pm.inviteToParty('carol', 'alice')).toBeNull();
+    w.pm.tickPartyTrips();
+    expect(w.pm.parties.getPendingInvites('alice')).toHaveLength(1);
+    expect(w.pm.parties.getAcceptedInvite('alice')).toBeUndefined();
+    expect(stateOf(w, 'bob')?.step).toBe('gathering');
+    expect(w.pm.leaveDungeonFinder('bob')).toBeNull();
+    expect(wantsParty()).toBe(true);
+  });
+
+  it('says until when an offer and a Ready question can be answered', async () => {
+    const w = await finderWorld(['alice', 'bob']);
+    for (const name of ['alice', 'bob']) w.placeParty(name, 'camp');
+    const notify = vi.spyOn(w.pm.notify, 'notify');
+    look(w, 'alice', 'bob');
+    sayYes(w, 'alice', 'bob');
+    w.pm.tickPartyTrips();
+    const until = (key: string) => notify.mock.calls.find(([name, eventKey]) => name === 'bob' && eventKey === key)![2].expiresAt;
+    expect(until('dungeon_group_found')).toBe(Date.now() + 45_000);
+    expect(until('dungeon_group_ready')).toBe(Date.now() + 60_000);
+  });
+
   it('keeps the seats of those on their way', async () => {
     const w = await finderWorld(['alice', 'bob', 'carol', 'dan', 'eve', 'fay'], { rules: { maxPartySize: 5 } });
     w.placeParty('alice', 'summit');

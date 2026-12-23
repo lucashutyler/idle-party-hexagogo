@@ -327,25 +327,45 @@ describe('a roguelike run', () => {
 
   it('sends gold past the most a purse holds to the mailbox', async () => {
     const w = await setup();
+    const event = vi.fn();
+    w.pm.outcomes = { event, item: vi.fn() } as never;
+    w.session.outcomes = w.pm.outcomes;
     w.session.grantGold(MAX_GOLD - 10 - w.session.getGold(), 'gold_dungeons');
     w.enter();
     w.run()!.pot.alice = { gold: 25, items: {} };
     w.world.dungeon = undefined;
     w.pm.partyBattles.endOrphanedRuns();
     expect(w.session.getGold()).toBe(MAX_GOLD);
-    expect(w.pm.mailboxes.getMailbox('alice').map(({ gold }) => gold)).toEqual([15]);
+    const [mail] = w.pm.mailboxes.getMailbox('alice');
+    expect(mail).toMatchObject({ gold: 15, goldReason: 'gold_dungeons' });
+    event.mockClear();
+    expect(w.pm.denyGift('alice', mail.id, true)).toBeNull();
+    expect(event).not.toHaveBeenCalled();
+
+    w.pm.mailboxes.addContents('alice', 'The Vault', { gold: 15 }, { returned: true, goldReason: 'gold_dungeons' });
+    w.session.deductGold(100, 'gold_shops');
+    event.mockClear();
+    expect(w.pm.acceptGift('alice', w.pm.mailboxes.getMailbox('alice')[0].id)).toBeNull();
+    expect(event.mock.calls.map(([, name, count]) => [name, count])).toEqual([['gold_dungeons', 15]]);
   });
 
   it('sends what no longer fits a stack to the mailbox', async () => {
     const w = await setup();
     w.session.addToInventory('gem', MAX_STACK - 1);
+    const item = vi.fn();
+    w.session.outcomes = { event: vi.fn(), item } as never;
+    const drops = vi.spyOn(w.session, 'noteDrops');
     w.enter();
-    w.run()!.pot.alice = { gold: 0, items: { gem: 150 } };
+    w.run()!.pot.alice = { gold: 0, items: { gem: 150 }, drops: { rat: { gem: 150 } } };
     w.world.dungeon = undefined;
     w.pm.partyBattles.endOrphanedRuns();
     expect(w.session.getInventoryCount('gem')).toBe(MAX_STACK);
     const mail = w.pm.mailboxes.getMailbox('alice');
     expect(mail.map(({ itemId, quantity }) => [itemId, quantity])).toEqual([['gem', 99], ['gem', 50]]);
+    const counted = () => item.mock.calls.filter(([, , outcome]) => outcome === 'reward').reduce((sum, [, , , count]) => sum + count, 0);
+    expect(counted()).toBe(150);
+    expect(drops.mock.calls).toEqual([['rat', 'gem', 150]]);
+    expect(counted()).toBe(150);
   });
 });
 

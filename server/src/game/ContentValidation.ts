@@ -571,6 +571,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       const label = 'floorNumber' in floor
         ? `Dungeon '${dungeon.id}' floor ${index} (floorNumber ${floor.floorNumber})`
         : `Dungeon '${dungeon.id}' roguelike band for floors ${floor.fromFloor} to ${floor.toFloor}`;
+      if ('floorNumber' in floor && !Array.isArray(floor.encounterTable)) problems.push(`${label} has no encounterTable.`);
       (floor.encounterTable ?? []).forEach((entry, entryIndex) => {
         if (!encounterIds.has(entry.encounterId)) {
           problems.brokenLink(`${label} encounter table references unknown encounter '${entry.encounterId}' (index ${entryIndex}).`, !stuckTables.has(floor.encounterTable));

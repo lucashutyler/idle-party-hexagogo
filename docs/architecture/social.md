@@ -51,7 +51,7 @@ Every player is always in a party (solo party auto-created, max 5 members). Thre
 
 **Auto-accept.** Each player keeps `PartyAutoAccept` rules (`PlayerSession.getPartyAutoAccept`, `set_party_auto_accept`, saved as `partyAutoAccept`; `sanitizePartyAutoAccept` reads anything unreadable as "ask me"): whose invites they take, and whose requests to join they say yes to, each by `everyone`, `friends` (mutual), `guild` or a list of up to `MAX_AUTO_ACCEPT_USERS` names (`autoAcceptMatches`).
 
-- **Invites** are accepted for the player (`autoAcceptInvite`) only when they are free to go (`isFreeToGo`): no other player in their party and no dungeon run. Hires don't stop it; they leave on joining, and the rules say so. A player already on a trip isn't taken off it. An invite answering their own request is accepted on the same terms, without a rule.
+- **Invites** are accepted for the player (`autoAcceptInvite`) only when they are free to go (`isFreeToGo`): no other player in their party, no dungeon run, and no dungeon group offered to them or gathering. Hires don't stop it; they leave on joining, and the rules say so. A player already on a trip isn't taken off it. An invite answering their own request is accepted on the same terms, without a rule.
 - **Requests** are answered yes by the first owner or leader of the party whose rules take the asker (`autoAcceptRequest`), within the invite cap.
 - **Changing the rules** applies them at once to the invites and requests already waiting.
 
@@ -190,7 +190,7 @@ One directory for finding players, replacing the old Friends and Ranks segments.
 
 **Recent** is the last 20 players someone shared a party with (`ContactBook.notePartied`, both ways, when a player joins, leaves or is removed), saved with the player and sent as `recentPartyMembers`. It leaves out anyone in the party now, without a session, or blocked by the viewer. A player who blocked the viewer stays listed, because their going missing would tell.
 
-**Wants a party** is an online player whose auto-accept rule takes invites from everyone and who is free to come: alone in their party, not in a dungeon and not already on a trip (`PlayerManager.wantsParty`, `PlayerListEntry.wantsParty` in the shared roster). It also shows as a tag on their row, in the room window and in the room sheet. The rule's own text says other players see it.
+**Wants a party** is an online player whose auto-accept rule takes invites from everyone and who is free to come: alone in their party, not in a dungeon, without a dungeon group and not already on a trip (`PlayerManager.wantsParty`, `PlayerListEntry.wantsParty` in the shared roster). It also shows as a tag on their row, in the room window and in the room sheet. The rule's own text says other players see it.
 
 ### Notice board
 
@@ -198,7 +198,7 @@ Every inn (`content.md` → Inns) shows the same board, where players say what t
 
 `request_inn_board` is answered with `inn_board { notices, more }`, refused away from an inn. `innBoard` (`server/src/game/social/InnBoard.ts`) builds it per viewer from the online and offline sessions that hold a notice:
 
-- **Hidden, not deleted**: a notice of someone who can't invite, whose party is full (hires and places kept for a dungeon group count) or in a dungeon. It shows again once that ends. Taking someone's place in a party clears the notice of the one who joined.
+- **Hidden, not deleted**: a notice of someone who can't invite, whose party is full (hires and places kept for a dungeon group count) or in a dungeon, or who is alone and has a dungeon group to answer or to meet (`DungeonFinder.isCommitted`). It shows again once that ends. Taking someone's place in a party clears the notice of the one who joined.
 - **Left out for this viewer**: their own party's, and those of players they blocked or who blocked them. Nothing says so.
 - **One row per party**, by its newest poster the viewer may see. Rows never say where anyone is.
 - **Order**: those who would join or accept at once (their auto-accept rule for everyone; in a party, that of an owner or leader without a block between them and the viewer), then the closest level, then the newest; at most `MAX_INN_BOARD_ROWS`, with `more` counting the rest.

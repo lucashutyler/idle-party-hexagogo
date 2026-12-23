@@ -613,6 +613,8 @@ export class DraftEditor {
     if (dungeon.roguelike && !dungeon.floors) dungeon.floors = [];
     const problems = dungeonRoguelikeProblems(dungeon);
     if (problems.length > 0) return problems.join(' ');
+    const bare = (dungeon.floors ?? []).findIndex(floor => !Array.isArray(floor?.encounterTable));
+    if (bare >= 0) return `Dungeon '${dungeon.id}' floor ${bare} (floorNumber ${dungeon.floors[bare]?.floorNumber}) needs an encounterTable: a list of {encounterId, weight}.`;
     if (!snapshot.dungeons) snapshot.dungeons = [];
     const idx = snapshot.dungeons.findIndex(d => d.id === dungeon.id);
     if (idx >= 0) snapshot.dungeons[idx] = dungeon; else snapshot.dungeons.push(dungeon);

@@ -42,6 +42,8 @@ export interface ArenaWorld {
   fighter(username: string): ArenaFighterInfo | undefined;
   lastSeenAt(username: string): number;
   tellTeam(news: ArenaTeamNews): void;
+  /** The team no longer waits for anyone's yes. */
+  proposalOver(teamId: string, members: readonly string[]): void;
 }
 
 /** What a team is held to: an arena as content has it, or as a tournament copied it. */
@@ -262,12 +264,14 @@ export class ArenaBook implements UsernameKeyed {
   }
 
   private setStatus(team: ArenaTeam, status: ArenaTeam['status']): void {
+    const isAnswered = team.status === 'proposed' && status !== 'proposed';
     team.status = status;
     team.since = this.now();
     if (status === 'withdrawn') {
       for (const run of this.state.tournaments) if (run.state === 'open') run.entrants = run.entrants.filter(id => id !== team.id);
     }
     this.changed();
+    if (isAnswered) this.world.proposalOver(team.id, team.members.map(({ username }) => username));
   }
 
   private isReferenced(team: ArenaTeam): boolean {

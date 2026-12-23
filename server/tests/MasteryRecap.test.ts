@@ -410,6 +410,18 @@ describe('Persistence of the new player state', () => {
     expect(restored.getAwayLedger()).toEqual(session.getAwayLedger());
   });
 
+  it('keeps the arena results of an absence, losses of rating too', async () => {
+    const { session, grids, content } = await setup();
+    const arena = { wins: 1, losses: 3, draws: 0, change: -24 };
+    const restore = (saved: unknown) => {
+      const ledger = { id: 'x', since: 1, arena: saved } as never;
+      const back = PlayerSession.fromSaveData({ ...session.toSaveData(), awayLedger: ledger, pendingRecap: ledger }, grids, content);
+      return [back.getAwayLedger()?.arena, back.getPendingRecap()?.arena];
+    };
+    expect(restore(arena)).toEqual([arena, arena]);
+    expect(restore({ wins: 1 })).toEqual([undefined, undefined]);
+  });
+
   it('restores defaults for absent or malformed fields', async () => {
     const { session, grids, content } = await setup();
     const saved = session.toSaveData();

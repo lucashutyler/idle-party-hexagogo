@@ -15,7 +15,9 @@ function* encounterTables(snapshot: ContentSnapshot): Iterable<{ type: ContentSe
     if (tile.encounterTable) yield { type: 'rooms', id: tile.id, table: tile.encounterTable };
   }
   for (const dungeon of snapshot.dungeons ?? []) {
-    for (const floor of floorSources(dungeon)) yield { type: 'dungeons', id: dungeon.id, table: floor.encounterTable };
+    for (const floor of floorSources(dungeon)) {
+      if (floor.encounterTable) yield { type: 'dungeons', id: dungeon.id, table: floor.encounterTable };
+    }
   }
 }
 

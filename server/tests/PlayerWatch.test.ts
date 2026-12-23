@@ -190,6 +190,20 @@ describe('viewing a player', () => {
     expect(ws.of('error')).toEqual([{ type: 'error', message: 'Busy.', code: 'season_refused' }]);
   });
 
+  it('answers what the inn window asks, and posts nothing', async () => {
+    const board = vi.spyOn(world.pm, 'buildInnBoard').mockReturnValueOnce({ type: 'inn_board', notices: [], more: 0 }).mockReturnValueOnce('Not here.');
+    const post = vi.spyOn(world.pm, 'postInnNotice');
+    const { ws } = await open();
+    ws.say({ type: 'request_inn_board' });
+    ws.say({ type: 'request_inn_board' });
+    expect(board).toHaveBeenCalledWith('Anna');
+    expect(ws.of('inn_board')).toHaveLength(1);
+    expect(ws.of('error')).toEqual([{ type: 'error', message: 'Not here.', code: 'party_refused' }]);
+    ws.say({ type: 'post_inn_notice', aims: ['level'] });
+    expect(ws.of('error').at(-1)).toMatchObject({ code: 'view_only' });
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('answers what the arena window asks, as the player, and signs up nobody', async () => {
     const arenas = vi.spyOn(world.pm, 'buildArenas').mockReturnValueOnce({ type: 'arenas', arenas: [] }).mockReturnValueOnce('Busy.');
     const match = vi.spyOn(world.pm, 'readArenaMatch').mockResolvedValue('Gone.');
