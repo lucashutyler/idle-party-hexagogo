@@ -588,6 +588,8 @@ export interface PlayerProfileMessage {
   level: number;
   guildName: string | null;
   guildTag?: string;
+  /** Absent in a world without guild levels. */
+  guildLevel?: number;
   /** The target's guild takes applications and the viewer could send one. */
   guildApply?: { guildId: string; full?: true };
   equipment: Record<string, string | null>;

@@ -1,10 +1,12 @@
 import { ECONOMY_RULE_INFO, MENTORING_RULE_INFO, changeGameRules } from '@idle-party-rpg/shared';
-import type { GameRules, GameRulesSection, WholeRuleInfo } from '@idle-party-rpg/shared';
+import type { GameRules, GameRulesSection, GuildLevelRules, WholeRuleInfo } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../AdminContext';
 import type { Tab } from './Tab';
 import { escapeHtml, escapeValue, putAdmin } from '../api';
+import { mountGuildLevelsForm, openPerkFields } from '../components/GuildLevelsForm';
 import { SHOP_PERCENT_FIELDS } from './ShopsTab';
 
+/** A section that is a switch and some whole numbers. */
 interface SectionForm {
   key: GameRulesSection;
   title: string;
@@ -26,7 +28,10 @@ const FORMS: readonly SectionForm[] = [
 
 /** World-wide numbers, one section per feature. */
 export class GameRulesTab implements Tab {
+  private container: HTMLElement | null = null;
+
   render(container: HTMLElement, ctx: AdminContext): void {
+    this.container = container;
     const content = ctx.getDisplayContent();
     if (!content) {
       container.innerHTML = '<div class="admin-page-empty">No data</div>';
@@ -38,8 +43,30 @@ export class GameRulesTab implements Tab {
         <div class="admin-page-header"><h2>Game Rules</h2></div>
         ${readOnly ? '<div class="admin-form-hint">Switch to a draft version to edit.</div>' : ''}
         ${FORMS.map(form => formHtml(form, content.gameRules[form.key] ?? null, readOnly)).join('')}
+        <section id="gr-guild-levels-section"></section>
       </div>`;
     for (const form of FORMS) this.wire(container.querySelector<HTMLElement>(`#gr-${form.key}`)!, form, ctx);
+    this.renderGuildLevels(container.querySelector<HTMLElement>('#gr-guild-levels-section')!, ctx, content.gameRules);
+  }
+
+  cleanup(): void {
+    this.container = null;
+  }
+
+  /** A guild perk's id, from the Check list. */
+  openEntry(id: string): void {
+    if (this.container) openPerkFields(this.container, id);
+  }
+
+  private renderGuildLevels(section: HTMLElement, ctx: AdminContext, { guildLevels }: GameRules): void {
+    mountGuildLevelsForm(section, {
+      rules: guildLevels ?? null,
+      readOnly: ctx.isReadOnly(),
+      save: async (rules: GuildLevelRules | null) => {
+        const gameRules = await this.put(ctx, { guildLevels: rules });
+        this.renderGuildLevels(section, ctx, gameRules);
+      },
+    });
   }
 
   private wire(root: HTMLElement, { key }: SectionForm, ctx: AdminContext): void {
@@ -57,6 +84,12 @@ export class GameRulesTab implements Tab {
     });
   }
 
+  private async put(ctx: AdminContext, patch: Record<string, unknown>): Promise<GameRules> {
+    const { gameRules } = await putAdmin<{ gameRules: GameRules }>(`/api/admin/game-rules${ctx.versionQueryParam()}`, patch);
+    ctx.patchVersionContent({ gameRules });
+    return gameRules;
+  }
+
   /** Doesn't repaint the tab, which would drop what was typed into the other forms. */
   private async save(root: HTMLElement, ctx: AdminContext, patch: Record<string, unknown>): Promise<void> {
     const errorEl = root.querySelector<HTMLElement>('.gr-error')!;
@@ -65,8 +98,7 @@ export class GameRulesTab implements Tab {
     const checked = changeGameRules({}, patch);
     if ('error' in checked) { errorEl.textContent = inLabels(checked.error); return; }
     try {
-      const { gameRules } = await putAdmin<{ gameRules: GameRules }>(`/api/admin/game-rules${ctx.versionQueryParam()}`, patch);
-      ctx.patchVersionContent({ gameRules });
+      await this.put(ctx, patch);
       errorEl.textContent = '';
       savedEl.textContent = 'Saved.';
     } catch (err) {

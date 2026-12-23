@@ -75,7 +75,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetGuildRank('Mira', 'officer'), c => c.sendTransferGuildLeadership('Mira'),
   c => c.sendSetGuildPermissions(DEFAULT_GUILD_PERMISSIONS, 'member'), c => c.sendRequestGuildLog(),
   c => c.sendRequestGuildBank('g1'), c => c.sendRequestGuildBank('g1', true), c => c.sendGuildBankDeposit('g1', 'sword', 3), c => c.sendGuildBankDeposit('g1', null, 500),
-  c => c.sendGuildBankWithdraw('g1', 'sword', 3), c => c.sendGuildBankWithdraw('g1', null, 500), c => c.sendRequestGuildAchievements(),
+  c => c.sendGuildBankWithdraw('g1', 'sword', 3), c => c.sendGuildBankWithdraw('g1', null, 500), c => c.sendRequestGuildAchievements(), c => c.sendRequestGuildProgress('g1'), c => c.sendBuyGuildPerk('g1', 'p1', 2),
   c => c.sendSetGuildBankLimits({ officer: { items: null, gold: 5 }, member: { items: 0, gold: 0 }, recruit: { items: 0, gold: 0 } }),
   c => c.sendRequestGuildWar(), c => c.sendSetGuildWarReady(true), c => c.sendSetGuildWarTeam('room-1', [{ username: LONG_NAME, position: 8 }]), c => c.sendSetGuildWarTeam('room-1', []),
   c => c.sendRequestGuildWarHistory(), c => c.sendRequestGuildWarHistory('room-1', 12),

@@ -1,6 +1,6 @@
 import type { AssignableGuildRank, GuildBankLimit, GuildBankLimits, GuildBankLogEntry, ItemDefinition, ServerGuildBankMessage, ServerStateMessage } from '@idle-party-rpg/shared';
 import {
-  ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_MAX_STACK, GUILD_BANK_SLOTS, GUILD_RANK_LABELS, MAX_GOLD, MAX_STACK, getEquippedItemIds, getUnequippedCount,
+  ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_MAX_STACK, GUILD_RANK_LABELS, MAX_GOLD, MAX_STACK, getEquippedItemIds, getUnequippedCount,
 } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
@@ -180,8 +180,8 @@ export function openGuildBank(gameClient: GameClient): void {
         ${goldHtml('Put in', gameClient.lastState?.character?.gold ?? 0)}
         ${rows.length > 0 ? rows.map(row => rowHtml(row, 'Put in', moving)).join('') : '<div class="ui-empty">Nothing in your bags can go in.</div>'}`;
     }
-    const { items, itemDefinitions, left, gold } = bank;
-    return `<div class="guild-bank-note">${escapeHtml(bankLeftText(left))} ${items.length} of ${GUILD_BANK_SLOTS} places used.</div>
+    const { items, itemDefinitions, left, gold, slots } = bank;
+    return `<div class="guild-bank-note">${escapeHtml(bankLeftText(left))} ${items.length} of ${slots} places used.</div>
       ${goldHtml('Take', gold)}
       ${items.length > 0
         ? sorted(items.map(({ itemId, quantity }) => ({ itemId, quantity, def: itemDefinitions[itemId] }))).map(row => rowHtml(row, 'Take', moving || left.items === 0)).join('')

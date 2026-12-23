@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changeGameRules, everyGameRule } from '@idle-party-rpg/shared';
-import type { GameRules } from '@idle-party-rpg/shared';
+import type { GameRules, GuildLevelRules } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { GameRulesTab } from '../src/admin/tabs/GameRulesTab';
 import type { ContentData } from '../src/admin/types';
@@ -102,6 +102,89 @@ describe('the Game Rules tab', () => {
 
   it('names the fields of a shop as the shop form does', () => {
     expect(host.textContent).toContain('A shop with a higher "Buyback (percent)" pays that in its own room.');
+  });
+
+  describe('guild levels', () => {
+    const LEVELS: GuildLevelRules = {
+      killXp: { trash: 1 }, clearXp: 50, memberDailyCap: 200, levels: [{ xp: 100 }, { xp: 300, points: 2 }],
+      perks: [
+        { id: 'p1', name: 'Shelves', description: 'Room.', level: 2, cost: 1, effect: { kind: 'bank_slots', amount: 10 } },
+        { id: 'p2', name: 'Cellar', description: 'More room.', icon: '📦', level: 3, cost: 2, requires: ['p1'], effect: { kind: 'event_slots', amount: 2 } },
+      ],
+    };
+    const part = (selector: string): HTMLInputElement => host.querySelector<HTMLInputElement>(selector)!;
+    const save = async (): Promise<void> => {
+      part('#gr-guild-levels').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve));
+    };
+    const click = (selector: string): void => host.querySelector<HTMLElement>(selector)!.click();
+    const problem = (): string => part('#gl-error').textContent!;
+    const last = <T>(list: ArrayLike<T>): T => list[list.length - 1]!;
+
+    it('keeps every field when nothing is changed', async () => {
+      gameRules = { guildLevels: LEVELS };
+      tab.render(host, ctx);
+      await save();
+      expect(put).toHaveBeenLastCalledWith('/api/admin/game-rules?versionId=draft', { guildLevels: LEVELS });
+    });
+
+    it('starts empty, says what is missing in its own words, and saves once it is complete', async () => {
+      part('#gl-on').checked = true;
+      await save();
+      expect(problem()).toContain('"XP for a dungeon clear" must be');
+      expect(problem()).toContain('Level 2: "XP needed" must be');
+      expect(put).not.toHaveBeenCalled();
+      for (const [selector, value] of [['[data-tier="boss"]', '20'], ['#gl-clear', '50'], ['#gl-cap', '200'], ['.gl-xp', '100']]) part(selector).value = value;
+      await save();
+      expect(put).toHaveBeenLastCalledWith(expect.any(String), { guildLevels: { killXp: { boss: 20 }, clearXp: 50, memberDailyCap: 200, levels: [{ xp: 100 }], perks: [] } });
+    });
+
+    it('adds levels and perks, and takes a deleted perk out of what others need', async () => {
+      gameRules = { guildLevels: LEVELS };
+      tab.render(host, ctx);
+      click('#gl-add-level');
+      last(host.querySelectorAll<HTMLInputElement>('.gl-xp')).value = '900';
+      click('#gl-add-perk');
+      await save();
+      expect(problem()).toContain('Perk "Unnamed perk" needs a name');
+      click('.gl-perk:last-child .gl-remove-perk');
+      click('.gl-perk:first-child .gl-remove-perk');
+      await save();
+      const { requires: _, ...cellar } = LEVELS.perks[1]!;
+      expect(put).toHaveBeenLastCalledWith(expect.any(String), { guildLevels: { ...LEVELS, levels: [...LEVELS.levels, { xp: 900 }], perks: [cellar] } });
+    });
+
+    it('names the perks that need each other', async () => {
+      gameRules = { guildLevels: LEVELS };
+      tab.render(host, ctx);
+      part('[data-perk-id="p1"] .gl-requires').checked = true;
+      await save();
+      expect(problem()).toBe('These perks can never be bought, because they require each other: "Shelves", "Cellar".');
+    });
+
+    it('asks before turning off what was written, and saving one section keeps what was typed in the other', async () => {
+      gameRules = { mentoring: MENTORING, guildLevels: LEVELS };
+      tab.render(host, ctx);
+      rule('xpPercent').value = '11';
+      const ask = vi.fn(() => false);
+      vi.stubGlobal('confirm', ask);
+      part('#gl-on').checked = false;
+      await save();
+      expect(put).not.toHaveBeenCalled();
+      ask.mockReturnValue(true);
+      await save();
+      expect(gameRules).toEqual({ mentoring: MENTORING, guildLevels: null });
+      expect(rule('xpPercent').value).toBe('11');
+    });
+
+    it('opens a perk from the Check list', () => {
+      gameRules = { guildLevels: LEVELS };
+      tab.render(host, ctx);
+      const perk = host.querySelector<HTMLDetailsElement>('[data-perk-id="p2"]')!;
+      perk.scrollIntoView = vi.fn();
+      tab.openEntry('p2');
+      expect(perk.open).toBe(true);
+    });
   });
 
   it('cannot change a version that is read only', async () => {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import {
-  GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, GUILD_LOG_STAFF, MAX_GUILD_EVENTS, MAX_GUILD_EVENT_TITLE,
+  GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, GUILD_LOG_STAFF, MAX_GUILD_EVENT_TITLE,
   cleanGuildEventTitle, isGuildEventAnswer, outranks,
 } from '@idle-party-rpg/shared';
 import type { GuildEventInfo, GuildLogEntry, ReportedGuildEvent } from '@idle-party-rpg/shared';
@@ -39,7 +39,8 @@ export class GuildEvents {
     if (!Number.isFinite(startsAt) || wait < GUILD_EVENT_MIN_LEAD_MS) return 'Pick a time at least 5 minutes from now.';
     if (wait > GUILD_EVENT_MAX_AHEAD_MS) return 'Pick a time in the next 60 days.';
     const planned = this.listed(guild);
-    if (planned.length >= MAX_GUILD_EVENTS) return `A guild can have ${MAX_GUILD_EVENTS} events planned. Cancel one first.`;
+    const { eventSlots } = this.guilds.limitsOf(guild);
+    if (planned.length >= eventSlots) return `A guild can have ${eventSlots} events planned. Cancel one first.`;
 
     const event: SavedGuildEvent = {
       id: randomUUID(),

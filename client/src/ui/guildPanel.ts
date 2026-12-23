@@ -54,7 +54,7 @@ function isLong(description: string): boolean {
 }
 
 /** The card at the top of the Guild panel: name, message of the day, description and the buttons this rank has. */
-export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: number, onlineCount: number, descriptionOpen: boolean, hasGuildRooms = false): string {
+export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: number, onlineCount: number, descriptionOpen: boolean, hasGuildRooms = false, level?: number): string {
   const motd = guild.motd
     ? `<div class="social-guild-motd">
         <div class="social-guild-label">Message of the day</div>
@@ -76,18 +76,16 @@ export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: n
   const tools = [
     tool('bank', 'Guild bank'),
     hasGuildRooms ? tool('rooms', 'Guild rooms') : '',
+    level === undefined ? '' : tool('progress', 'Level and perks'),
     tool('achievements', 'Achievements'),
-    guildRankAllows(guild, own, 'edit_info') ? tool('info', 'Edit guild page') : '',
-    own === 'leader' ? tool('tag', guild.tag ? 'Change tag' : 'Set a tag') : '',
-    own === 'leader' ? tool('ranks', 'Rank settings') : '',
-    own === 'leader' ? tool('bank_limits', 'Bank limits') : '',
-    own === 'leader' ? tool('finder', 'Guild finder') : '',
     tool('log', 'Guild log'),
+    own === 'leader' ? tool('manage', 'Manage guild') : guildRankAllows(guild, own, 'edit_info') ? tool('info', 'Edit guild page') : '',
   ].join('');
   return `
     <div class="social-guild-info">
       <div class="social-guild-name">${escapeHtml(guild.name)}${guildTagHtml(guild.tag)}</div>
       <div class="social-guild-leader">Leader: ${escapeHtml(guild.leaderUsername)}</div>
+      ${level === undefined ? '' : `<div class="social-guild-leader social-guild-level">Guild level ${level}</div>`}
       <div class="social-guild-leader">${memberCount} / ${MAX_GUILD_MEMBERS} members, ${onlineCount} online</div>
       ${guild.focus ? `<div class="social-guild-leader">Focus: ${GUILD_FOCUS_LABELS[guild.focus]}</div>` : ''}
       ${motd}

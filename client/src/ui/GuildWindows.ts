@@ -306,7 +306,7 @@ const LOG_FILTERS: readonly { id: string; label: string; kinds: readonly GuildLo
   { id: 'ranks', label: 'Ranks', kinds: ['rank', 'leader', 'permissions', 'bank_limits'] },
   { id: 'info', label: 'Message and tag', kinds: ['info', 'cleared'] },
   { id: 'chat', label: 'Chat', kinds: ['muted', 'unmuted', 'message_removed'] },
-  { id: 'events', label: 'Events', kinds: ['event_planned', 'event_cancelled', 'achievement'] },
+  { id: 'events', label: 'Events', kinds: ['event_planned', 'event_cancelled', 'achievement', 'level', 'perk'] },
   { id: 'rooms', label: 'Guild rooms', kinds: ['war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed'] },
 ];
 
@@ -341,6 +341,8 @@ export function guildLogText(entry: GuildLogEntry): string {
     case 'event_planned': return `${actor} planned an event: ${entry.detail ?? 'no name'}.`;
     case 'event_cancelled': return `${actor} cancelled an event: ${entry.detail ?? 'no name'}.`;
     case 'achievement': return `${actor} earned ${GUILD_ACHIEVEMENTS.find(a => a.id === entry.detail)?.name ?? 'an achievement'}.`;
+    case 'level': return `${actor} reached level ${entry.detail ?? '?'}.`;
+    case 'perk': return `${actor} chose a guild perk: ${entry.detail ?? 'no name'}.`;
     case 'war_team': return `${actor} changed the team for ${entry.detail ?? UNFOUND_ROOM}.`;
     case 'war_won': return `${actor} won ${entry.detail ?? UNFOUND_ROOM}.`;
     case 'war_kept': return `${actor} kept ${entry.detail ?? UNFOUND_ROOM}.`;

@@ -11,6 +11,7 @@ import type { ContentBundle } from '../src/game/ContentBundle.js';
 import { testTheme } from './testTheme.js';
 import type { ContentSnapshot, ContentVersion } from '../src/game/VersionStore.js';
 import { testScenery, withTestMap } from './sceneryFixture.js';
+import { GUILD_LEVELS } from './guildLevelsFixture.js';
 
 let createBundle: typeof import('../src/game/ContentBundle.js').createBundle;
 let packBundle: typeof import('../src/game/ContentBundle.js').packBundle;
@@ -137,11 +138,11 @@ describe('game rules', () => {
   const KEEPS = expect.stringContaining('keeps the ones that are live');
 
   it('travel with the sections that are off, so an import can turn one off', async () => {
-    const on = await importing({ mentoring, economy: { bagSalePercent: 25 } });
-    expect(on.content.gameRules).toEqual({ mentoring, economy: { bagSalePercent: 25 } });
+    const on = await importing({ mentoring, economy: { bagSalePercent: 25 }, guildLevels: GUILD_LEVELS });
+    expect(on.content.gameRules).toEqual({ mentoring, economy: { bagSalePercent: 25 }, guildLevels: GUILD_LEVELS });
     expect(on.warnings).not.toContainEqual(KEEPS);
-    const off = await importing({ mentoring: null, economy: null });
-    expect(off.content.gameRules).toEqual({ mentoring: null, economy: null });
+    const off = await importing({ mentoring: null, economy: null, guildLevels: null });
+    expect(off.content.gameRules).toEqual({ mentoring: null, economy: null, guildLevels: null });
     expect(off.warnings).not.toContainEqual(KEEPS);
   });
 
@@ -161,6 +162,8 @@ describe('game rules', () => {
     await expect(importing([])).rejects.toThrow('Game rules: not an object');
     await expect(importing({ mentoring: 3 })).rejects.toThrow('Game rules, Mentoring');
     await expect(importing({ mentoring: { ...mentoring, xpPercent: 99 } })).rejects.toThrow('xpPercent must be a whole number from 1 to 25');
+    await expect(importing({ mentoring, guildLevels: { ...GUILD_LEVELS, levels: [] } })).rejects.toThrow('Game rules, Guild levels');
+    await expect(importing({ mentoring, guildLevels: { ...GUILD_LEVELS, perks: [{ ...GUILD_LEVELS.perks[0], name: '<b>Bank</b>' }] } })).rejects.toThrow('HTML tag');
     await expect(importing({ mentoring, taxes: { percent: 1 } }, '2999.1.1.1')).rejects.toThrow('gameRules.taxes');
   });
 });

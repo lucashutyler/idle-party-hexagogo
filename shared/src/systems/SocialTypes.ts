@@ -379,6 +379,8 @@ export interface ClientSocialState {
   guildBankRev?: number;
   /** Differs from the last one whenever `guild_war` would. Absent in a world with no guild rooms. */
   guildWarRev?: string;
+  /** The guild's level; absent in a world without guild levels. Its XP changes with every fight, so only `guild_progress` has it. */
+  guildLevel?: number;
   /** The guild's planned events, soonest first. */
   guildEvents?: import('./GuildEventTypes.js').GuildEventInfo[];
   party: GamePartyInfo | null;

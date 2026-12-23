@@ -74,6 +74,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_muted', category: 'guild', label: 'Muted in guild chat', defaultChannels: ['in_app'] },
   { eventKey: 'guild_member_joined', category: 'guild', label: 'Someone joined your guild', defaultChannels: [] },
   { eventKey: 'guild_achievement', category: 'guild', label: 'Your guild earned an achievement', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_level', category: 'guild', label: 'Your guild reached a new level', defaultChannels: ['in_app'] },
   { eventKey: 'guild_event_reminder', category: 'guild', label: 'A guild event you answered starts soon', defaultChannels: ['in_app'] },
   { eventKey: 'guild_war_assigned', category: 'guild_combat', label: 'You were put on a team for a guild room', defaultChannels: [] },
   { eventKey: 'guild_war_won', category: 'guild_combat', label: 'Your guild won or kept a guild room', defaultChannels: [] },

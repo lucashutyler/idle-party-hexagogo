@@ -1,6 +1,8 @@
 import { economyProblems } from './Economy.js';
 import type { EconomyRules } from './Economy.js';
 import { hasKey, isFields } from './FieldChecks.js';
+import { guildLevelsProblems } from './GuildLevels.js';
+import type { GuildLevelRules } from './GuildLevels.js';
 import { mentoringProblems } from './Mentoring.js';
 import type { MentoringRules } from './Mentoring.js';
 
@@ -8,6 +10,7 @@ import type { MentoringRules } from './Mentoring.js';
 export interface GameRules {
   mentoring?: MentoringRules | null;
   economy?: EconomyRules | null;
+  guildLevels?: GuildLevelRules | null;
 }
 
 export type GameRulesSection = keyof GameRules;
@@ -16,6 +19,7 @@ export type GameRulesSection = keyof GameRules;
 export const GAME_RULES_SECTIONS: Readonly<Record<GameRulesSection, { label: string; problemsOf: (raw: unknown) => string[] }>> = {
   mentoring: { label: 'Mentoring', problemsOf: mentoringProblems },
   economy: { label: 'Economy', problemsOf: economyProblems },
+  guildLevels: { label: 'Guild levels', problemsOf: guildLevelsProblems },
 };
 
 export const GAME_RULES_KEYS = Object.keys(GAME_RULES_SECTIONS) as GameRulesSection[];
@@ -58,6 +62,16 @@ export function changeGameRules(current: GameRules, patch: unknown): { changed: 
   const unheld = Object.keys(changed).filter(section => changed[section] === null && !hasKey(GAME_RULES_SECTIONS, section) && !hasKey(current, section));
   const issues = [...gameRulesIssues(changed), ...unheld.map(notASection)];
   return issues.length > 0 ? { error: issues.map(issue => issue.message).join(' ') } : { changed };
+}
+
+const usableGuildLevels = new WeakMap<GuildLevelRules, boolean>();
+
+/** The guild level rules in force, or null while they are off or unusable. Checked once for each object, since every fight asks. */
+export function activeGuildLevels(rules: GameRules | undefined): GuildLevelRules | null {
+  const guildLevels = rules?.guildLevels;
+  if (!guildLevels) return null;
+  if (!usableGuildLevels.has(guildLevels)) usableGuildLevels.set(guildLevels, guildLevelsProblems(guildLevels).length === 0);
+  return usableGuildLevels.get(guildLevels) ? guildLevels : null;
 }
 
 /** The mentoring rules in force, or null while they are off or unusable. */

@@ -514,7 +514,7 @@ The Privacy Notice describes what the code does. A change to what is collected, 
 
 ## Help
 
-Settings › Help opens a sheet (`SettingsScreen.openHelp`, the shared `.player-options-*` shell with `.help-modal`) holding `helpHtml()` from `client/src/ui/HelpTopics.ts`: one `<details name="help-topic">` per topic, so opening one closes the others, with the first open. Topic titles are 44px tap targets. `HELP_TOPICS` is static text about how the game works (fights, moving, quests, levels, gear and skills, selling, parties, dungeons, finding a dungeon group, crafting, the Codex). It must never name content, since each server's content is its own. Keep a topic to three short paragraphs. Opening the sheet calls `noteScreenOpened('help')` (see `content.md` → Open steps), and a tutorial quest can ask for it.
+Settings › Help opens a sheet (`SettingsScreen.openHelp`, the shared `.player-options-*` shell with `.help-modal`) holding `helpHtml()` from `client/src/ui/HelpTopics.ts`: one `<details name="help-topic">` per topic, so opening one closes the others, with the first open. Topic titles are 44px tap targets. `HELP_TOPICS` is static text about how the game works (fights, moving, quests, levels, gear and skills, selling, parties, guilds, dungeons, finding a dungeon group, crafting, the Codex). It must never name content, since each server's content is its own. Keep a topic to three short paragraphs. Opening the sheet calls `noteScreenOpened('help')` (see `content.md` → Open steps), and a tutorial quest can ask for it.
 
 ## Codex window
 

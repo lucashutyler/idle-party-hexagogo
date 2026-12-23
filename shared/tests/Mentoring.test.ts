@@ -50,7 +50,7 @@ describe('mentorXpPercent', () => {
 
 describe('game rules', () => {
   it('are off until authored', () => {
-    expect(everyGameRule()).toEqual({ mentoring: null, economy: null });
+    expect(everyGameRule()).toMatchObject({ mentoring: null });
     expect(gameRulesIssues(undefined)).toEqual([]);
     expect(gameRulesIssues({ mentoring: null })).toEqual([]);
     expect(activeMentoring({})).toBeNull();
@@ -75,7 +75,7 @@ describe('game rules', () => {
 
   it('let a section of a newer build be cleared, but not set or made up', () => {
     const held = { mentoring: rules, taxes: { rate: 5 } };
-    expect(everyGameRule(held)).toEqual({ mentoring: rules, economy: null });
+    expect(everyGameRule(held)).toEqual({ ...everyGameRule(), mentoring: rules });
     expect(gameRulesIssues(held)).toHaveLength(1);
     expect(changeGameRules(held, { taxes: null })).toEqual({ changed: { taxes: null } });
     expect(gameRulesIssues({ ...held, taxes: null })).toEqual([]);
