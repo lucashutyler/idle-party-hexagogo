@@ -419,6 +419,12 @@ export type {
   LoreTrigger, LoreTriggerKind, LoreTriggerInfo, LoreDefinition, CodexLore, LorePage, ClientRequestLoreMessage, ServerLorePageMessage,
 } from './systems/LoreTypes.js';
 
+// Dice tables
+export {
+  DICE_BETS, DICE_BET_IDS, DICE_ROLLS, MAX_DICE_STAKES, diceBetWins, diceLossPer100, dicePays, diceReturn, diceTableProblems, diceWinnings, isDiceBet,
+} from './systems/DiceTypes.js';
+export type { DiceBet, DiceDay, DiceTable, ClientPlayDiceMessage, ServerDiceResultMessage } from './systems/DiceTypes.js';
+
 // Cosmetics
 export {
   COSMETIC_KINDS, COSMETIC_KIND_INFO, isHexColor, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,

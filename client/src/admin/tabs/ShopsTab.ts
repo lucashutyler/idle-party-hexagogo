@@ -1,7 +1,7 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import type { CosmeticDefinition, HenchmanDefinition, ItemDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
-import { ARTISAN_MAX_UPGRADE, COSMETIC_KIND_INFO, isSoldCosmetic, BUYBACK_PERCENT_RANGE, ENHANCE_ACTION_LABELS, MARKUP_PERCENT_RANGE, markupPrice, shopPriceProblems } from '@idle-party-rpg/shared';
+import type { CosmeticDefinition, DiceTable, HenchmanDefinition, ItemDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
+import { ARTISAN_MAX_UPGRADE, COSMETIC_KIND_INFO, isSoldCosmetic, BUYBACK_PERCENT_RANGE, ENHANCE_ACTION_LABELS, MARKUP_PERCENT_RANGE, markupPrice, shopPriceProblems, MAX_DICE_STAKES, diceLossPer100, diceTableProblems } from '@idle-party-rpg/shared';
 import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
@@ -28,6 +28,56 @@ function readNumber(input: HTMLInputElement): number | undefined {
 
 function readPercent(root: ParentNode, key: ShopPercent): number | undefined {
   return readNumber(root.querySelector<HTMLInputElement>(`#shf-${key}`)!);
+}
+
+const DICE_NUMBERS = {
+  dailyStakeLimit: { label: 'Most a player can stake a day', hint: 'In gold, counted over every table. A day starts at 00:00 UTC.', step: '1' },
+  evenPays: { label: 'Under 7 and Over 7 pay', hint: 'What a win gives back in all, for each gold staked. Below 2.28.', step: '0.01' },
+  sevenPays: { label: 'Exactly 7 pays', hint: 'The same for Exactly 7. Below 5.70.', step: '0.01' },
+} as const;
+type DiceNumber = keyof typeof DICE_NUMBERS;
+const DICE_NUMBER_KEYS = Object.keys(DICE_NUMBERS) as DiceNumber[];
+const NEW_DICE_PAYS: Partial<DiceTable> = { evenPays: 2, sevenPays: 5 };
+
+function diceFormHtml(table: DiceTable | undefined): string {
+  const shown = table ?? NEW_DICE_PAYS;
+  return `
+    <div class="admin-form-hint">A game of two dice, for gold only. Players lose gold on average, and see the odds first. It is simulated gambling, so check the rules and age limits where your game is offered before you add one.</div>
+    <label class="admin-checkbox"><input type="checkbox" id="shf-dice" ${table ? 'checked' : ''}> This shop has a dice table</label>
+    <div class="admin-form-grid" id="shf-dice-fields">
+      <label>Stakes<input type="text" id="shf-dice-stakes" inputmode="numeric" value="${escapeHtml((shown.stakes ?? []).join(', '))}" placeholder="5, 20, 100"><span class="admin-form-hint">Up to ${MAX_DICE_STAKES} amounts of gold, smallest first, with commas between.</span></label>
+      ${DICE_NUMBER_KEYS.map(key => `<label>${DICE_NUMBERS[key].label}<input type="number" id="shf-dice-${key}" min="1" step="${DICE_NUMBERS[key].step}" value="${escapeValue(shown[key])}"><span class="admin-form-hint">${DICE_NUMBERS[key].hint}</span></label>`).join('')}
+      <span class="admin-form-hint" id="shf-dice-note" role="status"></span>
+    </div>`;
+}
+
+function readDice(root: ParentNode): DiceTable | undefined {
+  if (!root.querySelector<HTMLInputElement>('#shf-dice')!.checked) return undefined;
+  const typed = root.querySelector<HTMLInputElement>('#shf-dice-stakes')!.value.trim();
+  const numbers = Object.fromEntries(DICE_NUMBER_KEYS.map(key => [key, readNumber(root.querySelector<HTMLInputElement>(`#shf-dice-${key}`)!) ?? NaN]));
+  const stakes = typed === '' ? [] : typed.split(',').map(part => (part.trim() === '' ? NaN : Number(part)));
+  return { stakes, ...numbers } as DiceTable;
+}
+
+function diceInLabels(problem: string): string {
+  const labels: Record<string, string> = { stakes: 'Stakes', ...Object.fromEntries(DICE_NUMBER_KEYS.map(key => [key, DICE_NUMBERS[key].label])) };
+  return problem.replace(/(?:diceTable\.)?\b(stakes|dailyStakeLimit|evenPays|sevenPays)\b/g, (found, key: string) => (found === 'stakes' ? found : `"${labels[key]}"`));
+}
+
+function wireDice(root: HTMLElement): void {
+  const fields = root.querySelector<HTMLElement>('#shf-dice-fields')!;
+  const show = (): void => {
+    const table = readDice(root);
+    fields.style.display = table ? '' : 'none';
+    if (!table) return;
+    const problems = diceTableProblems(table);
+    root.querySelector('#shf-dice-note')!.textContent = problems.length > 0
+      ? problems.map(diceInLabels).join(' ')
+      : `Of every 100 gold staked, players lose about ${diceLossPer100('under', table.evenPays)} on Under 7 or Over 7 and ${diceLossPer100('seven', table.sevenPays)} on Exactly 7.`;
+  };
+  root.querySelector('#shf-dice')!.addEventListener('change', show);
+  fields.addEventListener('input', show);
+  show();
 }
 
 function cosmeticRowHtml({ id, name, kind }: CosmeticDefinition, price: number | undefined): string {
@@ -58,7 +108,7 @@ export class ShopsTab implements Tab {
             <button class="admin-btn admin-btn-sm shop-edit-btn" data-id="${s.id}">Edit</button>
             <button class="admin-btn admin-btn-sm admin-btn-danger shop-delete-btn" data-id="${s.id}">Del</button>
           </td>`;
-      return `<tr><td>${escapeHtml(s.name)}</td><td>${s.inventory.length}</td><td>${s.services?.length ?? 0}</td><td>${s.cosmetics?.length ?? 0}</td>${actions}</tr>`;
+      return `<tr><td>${escapeHtml(s.name)}</td><td>${s.inventory.length}</td><td>${s.services?.length ?? 0}</td><td>${s.cosmetics?.length ?? 0}</td><td>${s.diceTable ? 'Yes' : ''}</td>${actions}</tr>`;
     }).join('');
 
     const addBtn = readOnly ? '' : '<button class="admin-btn" id="shop-add-btn">+ Add Shop</button>';
@@ -72,7 +122,7 @@ export class ShopsTab implements Tab {
         </div>
         <div class="admin-table-wrap">
           <table class="admin-table">
-            <thead><tr><th>Name</th><th>Items</th><th>Services</th><th>Cosmetics</th>${actionsHeader}</tr></thead>
+            <thead><tr><th>Name</th><th>Items</th><th>Services</th><th>Cosmetics</th><th>Dice</th>${actionsHeader}</tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -181,6 +231,10 @@ export class ShopsTab implements Tab {
         <div class="admin-checklist" id="shf-cosmetic-list">${cosmeticRows}</div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
+        <legend>Dice table</legend>
+        ${diceFormHtml(s.diceTable)}
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
         <legend>Henchmen for hire <span id="shf-hench-count" class="admin-form-hint"></span></legend>
         <div class="admin-form-hint">Players hire these from this shop's room; the hire lasts until the party leaves the map.</div>
         <div class="admin-checklist-toolbar">
@@ -212,6 +266,7 @@ export class ShopsTab implements Tab {
     this.wireItemFilter(root);
     this.wireHenchmanFilter(root);
     this.wireComputedPrices(root, content.items);
+    wireDice(root);
 
     root.querySelector('#shf-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, content, ctx, modal.close));
@@ -382,12 +437,13 @@ export class ShopsTab implements Tab {
       services: services.length > 0 ? services : undefined,
       cosmetics: cosmetics.length > 0 ? cosmetics : undefined,
       markupPercent, buybackPercent,
+      diceTable: readDice(root),
     };
     const problems = shopPriceProblems(shopDef);
     if (problems.length + unreadServices.length > 0) {
       const inLabels = (text: string): string => SHOP_PERCENTS.reduce((shown, key) => shown.replace(key, `"${SHOP_PERCENT_FIELDS[key].label}"`), text)
         .replace(/^sells (cosmetic )?'(.+)' at/, (_all, isCosmetic: string | undefined, id: string) => `"${(isCosmetic ? allCosmetics : items)[id]?.name ?? id}" is sold at`);
-      alert([...problems.map(inLabels), ...unreadServices].join('\n'));
+      alert([...problems.map(problem => inLabels(diceInLabels(problem))), ...unreadServices].join('\n'));
       return;
     }
     try {

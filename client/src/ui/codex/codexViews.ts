@@ -231,6 +231,7 @@ function shopSummaryText(shop: CodexShop, ctx: CodexViewContext): string {
   return [
     shop.stock.length > 0 ? `Sells ${plural(shop.stock.length, 'item', 'items')}` : '',
     shop.cosmetics ? 'Sells looks' : '',
+    shop.dice ? 'Has a dice table' : '',
     shop.hires.length > 0 ? 'Hires fighters' : '',
     rooms > 0 ? `In ${plural(rooms, 'room', 'rooms')}` : '',
   ].filter(Boolean).join(' · ');
@@ -693,6 +694,7 @@ export function codexShopHtml(shopId: string, ctx: CodexViewContext): string {
     parts.push(section('Looks', lines([...shop.cosmetics].sort((a, b) => a.price - b.price).map(({ price, cosmetic }) =>
       `${cosmeticSwatchHtml(cosmetic)}${escapeHtml(cosmetic.name)}${meta(`${cosmeticKindLabel(cosmetic)} · ${n(price)} gold`)}`))));
   }
+  if (shop.dice) parts.push(section('Dice', '<p class="codex-sub">A game for gold. The shop shows the odds.</p>'));
   if (shop.hires.length > 0) {
     parts.push(section('Hires', lines(shop.hires.map(h =>
       `<span class="codex-icon" aria-hidden="true">${escapeHtml(h.emoji)}</span>${escapeHtml(h.name)}${meta(`Level ${n(h.level)}`)}`))));

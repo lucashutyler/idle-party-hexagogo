@@ -1,6 +1,8 @@
 import { MAX_GOLD } from './CharacterStats.js';
 import { isSoldCosmetic } from './CosmeticTypes.js';
 import type { CosmeticDefinition } from './CosmeticTypes.js';
+import { diceTableProblems } from './DiceTypes.js';
+import type { DiceTable } from './DiceTypes.js';
 import { entriesOf, isBetween, isFields, isWhole } from './FieldChecks.js';
 import { itemSellValue } from './ItemTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
@@ -39,6 +41,7 @@ export interface ShopDefinition {
   /** Enhancement recipes the shop's artisan works for gold. */
   services?: ShopService[];
   cosmetics?: ShopCosmetic[];
+  diceTable?: DiceTable;
   /** Price of a line without its own, as a percent of the item's value. */
   markupPercent?: number;
   /** What selling in this shop's room pays, as a percent of an item's value. Never lowers what the bags get anywhere. */
@@ -56,13 +59,13 @@ export interface PricedShop extends Omit<ShopDefinition, 'inventory' | 'cosmetic
 export const MARKUP_PERCENT_RANGE = { min: 100, max: 10_000 } as const;
 export const BUYBACK_PERCENT_RANGE = { min: 1, max: 100 } as const;
 
-/** Leaves out a line that has no price and can't get one, and a cosmetic that can't be sold. */
+/** Leaves out a line that has no price and can't get one, a cosmetic that can't be sold, and a dice table that breaks a rule. */
 export function pricedShop(
   shop: ShopDefinition,
   itemOf: (itemId: string) => ItemDefinition | undefined,
   cosmeticOf: (cosmeticId: string) => CosmeticDefinition | undefined = () => undefined,
 ): PricedShop {
-  const { markupPercent, buybackPercent: _buybackPercent, cosmetics: _cosmetics, ...rest } = shop;
+  const { markupPercent, buybackPercent: _buybackPercent, cosmetics: _cosmetics, diceTable, ...rest } = shop;
   const { min, max } = MARKUP_PERCENT_RANGE;
   const inventory = (shop.inventory ?? []).flatMap((line): PricedShopItem[] => {
     if (typeof line.price === 'number') return [{ ...line, price: line.price }];
@@ -73,7 +76,11 @@ export function pricedShop(
     const cosmetic = cosmeticOf(cosmeticId);
     return cosmetic && isSoldCosmetic(cosmetic) && isWhole(price, 1, MAX_GOLD) ? [{ cosmeticId, price, cosmetic }] : [];
   });
-  return { ...rest, inventory, ...(cosmetics.length > 0 && { cosmetics }) };
+  return {
+    ...rest, inventory,
+    ...(cosmetics.length > 0 && { cosmetics }),
+    ...(diceTable !== undefined && diceTableProblems(diceTable).length === 0 && { diceTable }),
+  };
 }
 
 export function markupPrice(item: ItemDefinition, markupPercent: number): number {
@@ -93,7 +100,7 @@ export function shopPriceProblems(shop: ShopDefinition): string[] {
       problems.push(`sells '${String(itemId)}' at a price that isn't a number of 0 or more.`);
     }
   }
-  return [...problems, ...cosmeticLineProblems(shop.cosmetics)];
+  return [...problems, ...cosmeticLineProblems(shop.cosmetics), ...(shop.diceTable === undefined ? [] : diceTableProblems(shop.diceTable))];
 }
 
 function cosmeticLineProblems(lines: unknown): string[] {
@@ -124,6 +131,7 @@ export interface ShopSummary {
   hiresHenchmen: boolean;
   offersServices?: boolean;
   sellsCosmetics?: true;
+  hasDice?: true;
 }
 
 export function toShopSummary(shop: ShopDefinition): ShopSummary {
@@ -134,5 +142,6 @@ export function toShopSummary(shop: ShopDefinition): ShopSummary {
     hiresHenchmen: (shop.henchmanIds?.length ?? 0) > 0,
     ...((shop.services?.length ?? 0) > 0 ? { offersServices: true } : {}),
     ...((shop.cosmetics?.length ?? 0) > 0 ? { sellsCosmetics: true } : {}),
+    ...(shop.diceTable ? { hasDice: true } : {}),
   };
 }

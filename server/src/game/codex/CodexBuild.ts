@@ -238,7 +238,7 @@ function codexMonster(id: string, input: CodexBuildInput, content: CodexContent)
 function codexShop(id: string, content: CodexContent): CodexShop | null {
   const def = content.getShop(id);
   if (!def) return null;
-  const { inventory, cosmetics } = pricedShop(def, itemId => content.getItem(itemId), cosmeticId => content.getCosmetic(cosmeticId));
+  const { inventory, cosmetics, diceTable } = pricedShop(def, itemId => content.getItem(itemId), cosmeticId => content.getCosmetic(cosmeticId));
   const stock = inventory
     .filter(line => !!content.getItem(line.itemId))
     .map(line => ({ itemId: line.itemId, price: line.price }));
@@ -246,7 +246,7 @@ function codexShop(id: string, content: CodexContent): CodexShop | null {
     const hire = content.getHenchman(henchmanId);
     return hire ? [{ name: hire.name, emoji: hire.emoji, level: hire.level }] : [];
   });
-  return { id, name: def.name, stock, hires, ...(cosmetics && { cosmetics }) };
+  return { id, name: def.name, stock, hires, ...(cosmetics && { cosmetics }), ...(diceTable && { dice: true }) };
 }
 
 /** One table per distinct key of the found rooms, in found order; fights are fought encounters as their met monsters. */

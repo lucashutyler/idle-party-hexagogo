@@ -11,7 +11,7 @@ import type { AnalyticsView, AutoRetreatPct, PrivacySettings } from '@idle-party
 import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, DEFAULT_PRIVACY, GAME_VERSION } from '@idle-party-rpg/shared';
 import { autoRetreatLine, formatPct } from '../combat/ForecastFormat';
 import { confirmDialog } from '../ui/ConfirmDialog';
-import { helpHtml } from '../ui/HelpTopics';
+import { helpHtml, helpTopics } from '../ui/HelpTopics';
 import { ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices, setArrivalNotices } from '../ui/arrivalNotices';
 import type { ArrivalNoticesId } from '../ui/arrivalNotices';
 import { PARTY_SUGGESTION_OPTIONS, savedPartySuggestions, setPartySuggestions } from '../ui/partySuggestions';
@@ -118,7 +118,7 @@ export class SettingsScreen implements Screen {
 
   private onOpenLeaderboard?: () => void;
 
-  constructor(containerId: string, private gameClient: GameClient) {
+  constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false) {
     const el = document.getElementById(containerId);
     if (!el) throw new Error(`Screen container #${containerId} not found`);
     this.container = el;
@@ -181,7 +181,7 @@ export class SettingsScreen implements Screen {
 
   openHelp(): void {
     if (this.helpOverlay) bringToFront(this.helpOverlay);
-    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(), () => this.closeHelp(), 'help');
+    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(helpTopics(this.hasDice())), () => this.closeHelp(), 'help');
     noteScreenOpened('help');
   }
 

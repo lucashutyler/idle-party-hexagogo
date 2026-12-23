@@ -231,3 +231,88 @@ button.look-tile:focus-visible {
 .shop-toggle .shop-toggle-btn {
   flex: 1 0 auto;
 }
+
+.dice-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text-1);
+}
+.dice-table p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dice-loss {
+  font-weight: 800;
+}
+.dice-left {
+  color: var(--text-2);
+}
+.dice-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dice-choice {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--text-1);
+  background: rgba(var(--shade-rgb), 0.45);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.dice-choice[aria-pressed="true"] {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+.dice-choice:focus-visible {
+  outline: 2px solid var(--text-1);
+  outline-offset: 2px;
+}
+.dice-bet {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 10px;
+  text-align: left;
+}
+.dice-bet-facts {
+  display: flex;
+  flex-direction: column;
+  text-align: right;
+}
+.dice-bet-name {
+  font-weight: 800;
+}
+.dice-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.dice-faces {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+.dice-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  font-size: 20px;
+  font-weight: 900;
+  color: #14162e;
+  background: #fff;
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-sm);
+}

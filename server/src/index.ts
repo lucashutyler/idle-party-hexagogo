@@ -890,6 +890,13 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'play_dice') {
+        const answer = playerManager.getSessionByUsername(username)?.playDice(msg.stake, msg.bet, msg.seenPays) ?? 'No session';
+        ws.send(JSON.stringify(typeof answer === 'string' ? { type: 'error', message: answer } : answer));
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
       if (msg.type === 'set_cosmetics') {
         const refusal = playerManager.setCosmetics(username, msg);
         if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));

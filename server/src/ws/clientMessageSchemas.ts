@@ -89,6 +89,7 @@ const SCHEMAS = {
 
   shop_buy: message({ itemId: id, seenPrice: z.number().optional() }),
   buy_cosmetic: message({ cosmeticId: id, seenPrice: z.number() }),
+  play_dice: message({ stake: whole, bet: shortText, seenPays: z.number() }),
   set_cosmetics: message({ dye: worn, companion: worn, title: worn, badge: worn }),
   use_emote: message({ emoteId: id }),
   set_victory_pose: message({ emoteId: id.nullable() }),
