@@ -93,7 +93,7 @@ export class MailboxSystem {
     toUsername: string,
     fromUsername: string,
     contents: MailboxContents,
-    options?: { returned?: boolean; commission?: boolean; expiresAt?: number; war?: boolean; market?: MailboxEntry['market'] },
+    options?: { returned?: boolean; commission?: boolean; expiresAt?: number; war?: boolean; market?: MailboxEntry['market']; goldReason?: MailboxEntry['goldReason'] },
     id = `gift_${randomUUID()}`,
   ): MailboxEntry {
     const known = this.findEntry(toUsername, id);
@@ -108,6 +108,7 @@ export class MailboxSystem {
       ...(options?.commission ? { commission: true } : {}),
       ...(options?.war ? { war: true as const } : {}),
       ...(options?.market ? { market: options.market } : {}),
+      ...(options?.goldReason ? { goldReason: options.goldReason } : {}),
     };
     let list = this.boxes.get(toUsername);
     if (!list) {

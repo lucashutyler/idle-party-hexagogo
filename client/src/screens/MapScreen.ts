@@ -230,7 +230,7 @@ export class MapScreen implements Screen {
       }
       if (code === 'boss_refused') {
         this.pendingChallenge = null;
-        this.showMoveToast(message);
+        this.answerOnCard(message);
       }
       if (code === 'item_use_refused' && this.pendingBindRoomId) {
         this.pendingBindRoomId = null;
@@ -613,6 +613,11 @@ export class MapScreen implements Screen {
     showMapToast(this.active ? this.container : document.body, message);
   }
 
+  /** For a button on the party's own room card, or a toast once that card is closed. */
+  private answerOnCard(message: string): void {
+    if (!this.roomView?.showNotice(message)) this.showMoveToast(message);
+  }
+
   private onMoveBlocked(msg: ServerMoveBlockedMessage): void {
     if (this.takePendingGo()) {
       if (msg.lock) this.showSheetLock(msg.lock);
@@ -839,7 +844,7 @@ export class MapScreen implements Screen {
     this.roomView.emotePanel = new EmotePanel({
       gameClient: this.gameClient,
       emotes: () => (viewIdFromAddress() ? [] : this.worldCache.getEmotes('emote')),
-      notify: (text) => { if (!this.roomView?.showEmoteNotice(text)) this.showMoveToast(text); },
+      notify: (text) => { this.answerOnCard(text); },
       buttonClass: 'room-view-emote',
     });
     this.roomView.onStop = () => this.stopTravel();
@@ -1355,7 +1360,7 @@ export class MapScreen implements Screen {
     const boss = roomId ? this.bossIn(roomId) : undefined;
     if (!boss) return;
     this.pendingChallenge = this.gameClient.sendChallengeBoss() ? { id: boss.id, startsAt: boss.startsAt } : null;
-    if (!this.pendingChallenge) this.showMoveToast(OFFLINE_NOTICE);
+    if (!this.pendingChallenge) this.answerOnCard(OFFLINE_NOTICE);
   }
 
   private confirmChallenge(state: ServerStateMessage): void {
@@ -1364,7 +1369,7 @@ export class MapScreen implements Screen {
     const boss = state.bosses?.find(({ id, startsAt }) => id === pending.id && startsAt === pending.startsAt);
     if (boss?.stoodDown) return;
     this.pendingChallenge = null;
-    if (boss) this.showMoveToast(`Your party fights ${bossTitle(boss)} next.`);
+    if (boss) this.answerOnCard(`Your party fights ${bossTitle(boss)} next.`);
   }
 
   /** Keeps the time on show right between pushes, on the map, in the sheet and in the room card. */

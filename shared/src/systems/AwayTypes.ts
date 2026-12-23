@@ -27,6 +27,8 @@ export interface AwayDungeonEntry {
   dungeonId: string;
   name: string;
   outcome: AwayDungeonOutcome;
+  /** This player had something in the pot of a roguelike run, and it was lost. */
+  potLost?: true;
 }
 
 export interface AwayRetreatEntry {

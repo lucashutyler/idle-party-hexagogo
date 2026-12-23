@@ -301,7 +301,7 @@ app.use('/api/themes', createThemeRoutes(() => gameLoop.contentStore));
 
 app.use('/api/maps', createMapSceneryRoutes({
   requireAuth,
-  sessionOf: req => playerManager.getSessionByUsername(req.session!.username!) ?? playerWatch.sessionViewedBy(req.session!.email),
+  sessionOf: req => playerWatch.sessionForPage(req.url, req.session!.username!, req.session!.email),
   contentStore: () => gameLoop.contentStore,
   assetStore,
 }));
@@ -1082,6 +1082,11 @@ wss.on('connection', (ws, req) => {
           return;
         }
         playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'vote_boon') {
+        playerManager.handleVoteBoon(username, msg);
         return;
       }
 

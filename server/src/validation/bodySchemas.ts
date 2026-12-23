@@ -84,7 +84,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   }),
   'PUT /themes/:id': content({ description: text.nullish(), credit: text.nullish(), colors: part.nullish(), corners: text.nullish(), buttons: text.nullish(), chatSide: text.nullish() }),
   'PUT /quests/:id': content({ scope: text.nullish(), objectives: parts, rewards: parts, requiredReputation: part.nullish() }),
-  'PUT /dungeons/:id': content({ floors: parts }),
+  'PUT /dungeons/:id': content({ floors: parts, roguelike: part.nullish() }),
   'PUT /zones/:id': content({ displayName: text.nullish(), levelRange: z.array(number).nullish(), encounterTable: parts }),
   'PUT /encounters/:id': content({ type: text.nullish(), placements: parts }),
   'PUT /tile-types/:id': content({

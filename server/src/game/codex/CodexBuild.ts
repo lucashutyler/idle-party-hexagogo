@@ -9,6 +9,7 @@ import {
   pricedShop,
   tableMonsterIds,
   tableShares,
+  floorSources,
 } from '@idle-party-rpg/shared';
 import type {
   CodexBossRoom,
@@ -173,7 +174,7 @@ function buildContentIndex(content: CodexContent): CodexContentIndex {
   const dungeonSpawns = new Map<string, readonly string[]>();
   for (const [id, dungeon] of Object.entries(content.getAllDungeons())) {
     const spawns = new Set<string>();
-    for (const floor of dungeon.floors ?? []) {
+    for (const floor of floorSources(dungeon)) {
       const floorTables: (readonly EncounterTableEntry[])[] = floor.encounterTable?.length
         ? [floor.encounterTable]
         : entranceZoneTables(entranceZones.get(id), zones);

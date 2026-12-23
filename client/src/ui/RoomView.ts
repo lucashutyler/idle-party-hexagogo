@@ -22,7 +22,7 @@ import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
 
 const ROOM_VIEW_MONSTERS = 8;
-export const EMOTE_NOTICE_MS = 6000;
+export const ROOM_NOTICE_MS = 6000;
 
 export type RoomForecastState =
   | {
@@ -78,7 +78,7 @@ export class RoomView {
   private shownForecastTileId: string | null = null;
   private forecastExpanded = false;
   private stopWatchingOverflow = (): void => {};
-  private emoteNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     parent: HTMLElement,
@@ -175,17 +175,17 @@ export class RoomView {
     playEmoteMotion(member, emote.motion);
   }
 
-  /** Why an emote didn't go out, on the card itself, which covers the map's toasts. False when the party's room isn't showing. */
-  showEmoteNotice(text: string): boolean {
-    const line = this.isOpen ? this.modal.querySelector<HTMLElement>('.room-view-emote-notice') : null;
+  /** The answer to something done on the card, on the card itself, which covers the map's toasts. False when the party's room isn't showing. */
+  showNotice(text: string): boolean {
+    const line = this.isOpen ? this.modal.querySelector<HTMLElement>('.room-view-notice') : null;
     if (!line) return false;
-    clearTimeout(this.emoteNoticeTimer);
-    this.fillEmoteNotice(line, text);
-    this.emoteNoticeTimer = setTimeout(() => this.fillEmoteNotice(line, ''), EMOTE_NOTICE_MS);
+    clearTimeout(this.noticeTimer);
+    this.fillNotice(line, text);
+    this.noticeTimer = setTimeout(() => this.fillNotice(line, ''), ROOM_NOTICE_MS);
     return true;
   }
 
-  private fillEmoteNotice(line: HTMLElement, text: string): void {
+  private fillNotice(line: HTMLElement, text: string): void {
     // On the overlay: the line moves every button below it, and the modal may hold back a paint of its own.
     deferWhilePressed(this.overlay, () => { line.textContent = text; });
   }
@@ -264,11 +264,12 @@ export class RoomView {
 
     this.overlay.style.display = 'flex';
     this.overlay.classList.toggle('room-view-overlay-current', isCurrent);
-    bringToFront(this.overlay, () => this.hide(), { view: 'room' });
+    bringToFront(this.overlay, () => this.hide(), { view: 'room', back: () => this.closeEmotes() });
     this.initForecastSlot();
     this.fillBoss();
     if (this.guildRoom) this.updateGuildRoom(this.guildRoom);
     this.watchScrolling();
+    this.modal.querySelector('.boss-card-retry')?.scrollIntoView({ block: 'nearest' });
 
     // If we just transitioned from a remote popup at this same tile, animate
     // the modal expanding from compact → full ("you have arrived").
@@ -385,7 +386,7 @@ export class RoomView {
     this.emotePanel.refresh();
     this.modal.querySelector('.room-view-close')!.after(button);
     const notice = document.createElement('p');
-    notice.className = 'room-view-emote-notice';
+    notice.className = 'room-view-notice';
     notice.setAttribute('role', 'status');
     this.modal.querySelector('.room-view-header')!.after(el, notice);
   }
@@ -608,6 +609,13 @@ export class RoomView {
         <div class="room-party-group-tiles">${tiles}</div>
       </div>
     `;
+  }
+
+  /** A touch on the card ranks it above its own menu, so Back asks here first. */
+  private closeEmotes(): boolean {
+    if (!this.emotePanel?.isOpen) return false;
+    this.emotePanel.close();
+    return true;
   }
 
   hide(): void {

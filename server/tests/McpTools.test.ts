@@ -560,6 +560,15 @@ describe('merge_zones and replace_text (writeTools)', () => {
     expect((await versionStore.loadSnapshot(version.id)).quests?.[0].description).toBe('Find the Calm Bay.');
     expect(await replaceText(deps, version.id, { find: 'Bay', replace: 'Cove' })).toHaveProperty('error');
   });
+
+  it('replace_text covers what an item says about itself', async () => {
+    const { deps, contentStore, versionStore } = await setupDeps();
+    const snapshot = contentStore.toSnapshot();
+    snapshot.items.push({ ...makeItem('probe_item'), description: 'Dug up at Probe Harbor.' });
+    const version = await versionStore.createDraft('replace', null, snapshot);
+    expect(await replaceText(deps, version.id, { find: 'Probe Harbor', replace: 'Calm Bay', types: ['items'], dryRun: false })).toMatchObject({ applied: true, totalMatches: 1 });
+    expect((await versionStore.loadSnapshot(version.id)).items.find(i => i.id === 'probe_item')?.description).toBe('Dug up at Calm Bay.');
+  });
 });
 
 describe('world events and room effects in a draft', () => {

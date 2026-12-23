@@ -102,6 +102,7 @@ const SCHEMAS = {
   artisan_order: message({ recipeId: id, choice: enhanceChoice }),
   set_potion_belt: message({ slot: whole, itemId: id.nullable() }),
   drink_elixir: withItem,
+  vote_boon: message({ offerId: id, boonId: id }),
   use_combat_scroll: message({ battleId: whole, itemId: id, targetPos: whole, skillId: id.optional() }),
   commission_request: message({ crafter: playerName, recipeId: id, choice: enhanceChoice, tipGold: z.number().optional() }),
   commission_respond: message({ id, accept: z.boolean() }),

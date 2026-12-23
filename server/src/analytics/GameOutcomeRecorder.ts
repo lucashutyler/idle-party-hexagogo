@@ -110,8 +110,10 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
         addFight(tables.floors, `${place.dungeonId}|${place.floor}`);
         return;
       }
-      addFight(tables.rooms, place.tileId);
-      addFight(tables.zones, place.zoneId);
+      if (!place.boss) {
+        addFight(tables.rooms, place.tileId);
+        addFight(tables.zones, place.zoneId);
+      }
       if (place.encounterId) addFight(tables.encounters, place.encounterId);
     });
   }

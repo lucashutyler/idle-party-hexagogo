@@ -1,4 +1,4 @@
-import { factionProblems, harvestLoot, seasonProblems, tileLookProblems } from '@idle-party-rpg/shared';
+import { factionProblems, harvestLoot, seasonProblems, tileLookProblems, floorSources } from '@idle-party-rpg/shared';
 import type { DefendableRoom, DungeonReward, EncounterTableEntry, HarvestOverride } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
 import { dropUnknownFactionLinks } from './FactionContent.js';
@@ -14,7 +14,7 @@ function* encounterTables(snapshot: ContentSnapshot): Iterable<{ type: ContentSe
     if (tile.encounterTable) yield { type: 'rooms', id: tile.id, table: tile.encounterTable };
   }
   for (const dungeon of snapshot.dungeons ?? []) {
-    for (const floor of dungeon.floors) yield { type: 'dungeons', id: dungeon.id, table: floor.encounterTable };
+    for (const floor of floorSources(dungeon)) yield { type: 'dungeons', id: dungeon.id, table: floor.encounterTable };
   }
 }
 
@@ -99,7 +99,7 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   }
   for (const dungeon of snapshot.dungeons ?? []) {
     if (!wanted('dungeons', dungeon.id)) continue;
-    for (const floor of dungeon.floors) keep(floor.rewards, reward => items.has(reward.itemId));
+    for (const floor of floorSources(dungeon)) keep(floor.rewards, reward => items.has(reward.itemId));
     keep(dungeon.firstClearRewards, reward => items.has(reward.itemId));
   }
   for (const shop of snapshot.shops ?? []) {

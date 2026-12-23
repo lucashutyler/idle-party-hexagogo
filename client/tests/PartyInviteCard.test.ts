@@ -191,6 +191,8 @@ describe('PartyInviteCard', () => {
 
   it.each([
     ['in a dungeon', {}, { dungeon: { dungeonId: 'pit', name: 'Pit', floor: 1, totalFloors: 2, isBossFloor: false } }, 'Your dungeon run will end.'],
+    ['with a pot', {}, { dungeon: { dungeonId: 'pit', name: 'Pit', floor: 1, totalFloors: 2, isBossFloor: false, roguelike: { boons: [], pot: { gold: 1240, itemCount: 6 } } } },
+      'Your dungeon run will end. You lose your pot: 1,240 gold and 6 items.'],
     ['with other players', {
       party: { id: 'p_carol', members: [{ username: 'carol', role: 'owner', gridPosition: 4 }, { username: 'alice', role: 'member', gridPosition: 1 }], henchmen: [] },
     }, {}, 'You will leave carol\'s party.'],

@@ -3,6 +3,8 @@ import type { ClassName } from './CharacterStats.js';
 import type { ItemDefinition, ItemRarity } from './ItemTypes.js';
 import type { GridShape } from './GridShape.js';
 import type { DungeonRecordMetric } from './DungeonRecordTypes.js';
+import { dungeonFloors, roguelikeProblems } from './RoguelikeTypes.js';
+import type { RoguelikeRules, RoguelikeRunInfo, RoguelikeRunState } from './RoguelikeTypes.js';
 
 // --- Types ---
 
@@ -114,8 +116,10 @@ export interface DungeonDefinition {
   name: string;
   /** Short flavor text shown to players before entry. */
   description?: string;
-  /** Sequential floors in completion order. */
+  /** Sequential floors in completion order. Empty on a roguelike dungeon: read them with `dungeonFloors` or `runFloors`. */
   floors: DungeonFloor[];
+  /** Draws other floors on every run, with boons between them, and pays coins and items only to a party that finishes. */
+  roguelike?: RoguelikeRules;
   /** Optional gating conditions for entry. */
   entryRequirements?: DungeonEntryRequirements;
   /** Bonus item rewards granted on the first ever clear, per player. */
@@ -177,6 +181,8 @@ export interface DungeonRunInfo {
   totalFloors: number;
   /** Whether the current floor is flagged as a boss floor. */
   isBossFloor: boolean;
+  /** Only in a roguelike dungeon. */
+  roguelike?: RoguelikeRunInfo;
 }
 
 /** How a run ended, for the run's result card. A run the party walked out of gets none. */
@@ -211,15 +217,19 @@ export interface DungeonRunResult {
   firstClear?: DungeonLoot;
   /** The dungeon keeps records worth a look. */
   records?: true;
+  /** A roguelike run that was lost: what it would have paid. */
+  lostPot?: Omit<DungeonLoot, 'xp'>;
 }
 
 /** A party's run through a dungeon; mirrored onto every member's save. */
 export interface DungeonRunState {
   dungeonId: string;
-  /** 0-based index into the dungeon's `floors` array. */
+  /** 0-based index into the run's floors: see `runFloors`. */
   currentFloorIndex: number;
   /** Overworld room the party returns to on completion, wipe, or bail-out. */
   entrance: { col: number; row: number };
+  /** Only in a roguelike dungeon. */
+  roguelike?: RoguelikeRunState;
 }
 
 /** Per-member info needed to evaluate dungeon entry requirements. */
@@ -263,7 +273,7 @@ export function validateDungeonEntry(
   members: DungeonEntryMemberInfo[],
   requiredItem?: DungeonEntryItem,
 ): string | null {
-  if (dungeon.floors.length === 0) {
+  if (dungeonFloors(dungeon).length === 0 || roguelikeProblems(dungeon).length > 0) {
     return 'This dungeon is not ready yet.';
   }
   if (members.length === 0) {

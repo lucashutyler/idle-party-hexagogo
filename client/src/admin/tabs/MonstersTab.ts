@@ -15,6 +15,7 @@ import {
   suggestMonsterStats,
   suggestTierFromHp,
   monsterReputationProblems,
+  floorSources,
 } from '@idle-party-rpg/shared';
 import type {
   MonsterDefinition,
@@ -676,7 +677,10 @@ function takesDamageType(skillId: string): boolean {
 /** Every monster that can fight there: by the zone's table, its rooms' tables, or the floors of a dungeon entered from one. */
 function monstersOfZone(zoneId: string, content: ContentData): Set<string> {
   const rooms = content.world.tiles.filter(tile => tile.zone === zoneId);
-  const floors = rooms.flatMap(room => (room.dungeonId && content.dungeons?.[room.dungeonId]?.floors) || []);
+  const floors = rooms.flatMap((room) => {
+    const dungeon = room.dungeonId ? content.dungeons?.[room.dungeonId] : undefined;
+    return dungeon ? floorSources(dungeon) : [];
+  });
   const tables = [content.zones[zoneId]?.encounterTable, ...[...rooms, ...floors].map(place => place.encounterTable)];
   return new Set(tables.flatMap(table => (table?.length ? tableMonsterIds(table, content.monsters, content.encounters) : [])));
 }

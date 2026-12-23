@@ -467,6 +467,15 @@ describe('DungeonEntryPopup forecast and leader rules', () => {
     popup.hide();
   });
 
+  it('tells the rules of a dungeon that changes every run', () => {
+    const roguelike = { floorCount: 4, boons: [], bands: [{ fromFloor: 1, toFloor: 4, gridShape: { cols: 3, rows: 3 }, encounterTable: [] }] };
+    const popup = new DungeonEntryPopup(fakeClient() as unknown as GameClient);
+    popup.show({ ...trial, floors: [], roguelike } as DungeonDefinition, 1, 2);
+    expect(document.querySelector('.dungeon-entry-meta')!.textContent).toBe('4 floors · different every run · pick a boon after each floor');
+    expect(document.querySelector('.dungeon-entry-warning')!.textContent).toContain('it is yours once your party clears the last floor');
+    popup.hide();
+  });
+
   it('is read-only for members, with a note on who can enter', () => {
     const client = fakeClient();
     const popup = new DungeonEntryPopup(client as unknown as GameClient);

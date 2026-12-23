@@ -18,7 +18,7 @@ The Codex is each player's own record of the monsters, items, rooms, shops, cuts
 
 Links follow from these:
 
-- A met monster **lives in** every found room whose table can spawn it, and **appears in** every dungeon the player has fought in whose floors can spawn it.
+- A met monster **lives in** every found room whose table can spawn it, and **appears in** every dungeon the player has fought in whose floors can spawn it. A roguelike dungeon counts every floor it can draw, and its entrance and rewards say that it is different every run.
 - A monster met in a **timed boss** fight is also placed in that boss's room (`bossRooms`), once the player has found the room and fought that encounter. A boss still to come is never listed, even when its monsters are known. It is kept apart from `tables`, whose key every room of a zone may share.
 - A room's **fights you know** are the fought encounters its table can roll, each shown as the monsters in it the player has met (encounters are remembered once, wherever they were fought, not per room). Lines without a met monster are dropped and identical lines merged.
 - A monster's **drops** are only the ones the player has received; the count of distinct items it can drop (`dropKinds`) is shown, never their names.

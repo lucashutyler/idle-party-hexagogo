@@ -61,7 +61,7 @@ Joining leaves the old party the way Leave Party does: it keeps its battle entry
 
 **Party prompts.** When the viewer is the owner or a leader and the party holds a plain member they haven't been asked about, a card asks "<name> joined. Let them move the party too?" with Make leader (`promote_party_leader`) and Not now. One member at a time; an answer, or seeing the member as a leader, is remembered per party and member in `localStorage` (see `client.md` → Party invite cards), so a member the owner later demotes isn't asked about again.
 
-**A party change ends a dungeon run.** Any member leaving, being kicked, accepting another party's invite or being banned while the party is in a dungeon ends the run for everyone, and the Leave Party, Kick and Accept confirms say so. See `combat.md` → Dungeon runs.
+**A party change ends a dungeon run.** Any member leaving, being kicked, accepting another party's invite or being banned while the party is in a dungeon ends the run for everyone, and the Leave Party, Kick and Accept confirms say so, with the pots it costs in a roguelike run (`runEndsWarning`). See `combat.md` → Dungeon runs.
 
 **Locked rooms.** Every member counts at a locked room, offline ones included: they keep their sessions, and being carried while away is a feature, so nothing removes them on their own (auto-removal after days away was considered and left out). The leader sees who holds the party up instead. A refusal toast reads "Waiting on Bob (offline): …" (`describeMoveBlock`, online status from `onlinePlayers`), and the lock card (`client.md` → Lock card) ticks or crosses each member per requirement, with each missing member's own next quest step, and offers "Remove {name} from the party" for the missing members the viewer may kick (owner: anyone; leader: anyone but the owner, as `PartySystem.kickMember` allows), behind the same confirm as Kick (`kickConfirmOptions` in `client/src/ui/partyInviteActions.ts`).
 
@@ -370,7 +370,7 @@ Renames are turned off: `POST /auth/username` refuses a different name on an acc
 2. A won fight in its kill beat is paid and drunk potions are settled, while the session still has the old name.
 3. The session and its sockets move to the new name, then every system on the list, then PlayerManager's own maps (trips, headings, friend invite waits, unsaved leavers).
 4. Every session follows (`PlayerSession.renameUser`): blocks, contacts and message requests, chat history, the open direct message, auto-accept rules and commissions in the craft queue. Friend lists are set again from `FriendsSystem`. What a session holds without a name, such as harvest waits, lore pages and cutscenes seen, moves along with it.
-5. The party's battle entry follows. A fight nobody has won yet starts over; a dungeon run goes on from its floor.
+5. The party's battle entry follows. A fight nobody has won yet starts over; a dungeon run goes on from its floor, its pots and boon votes under the new name.
 6. Everyone online gets a state push, and everyone is saved at once through the save journal, because the account already holds the new name. See `persistence.md` → Save journal for the old save file.
 
 An open connection looks its name up for each message (`liveNameOf` in `server/src/ws/liveNames.ts`), so it acts under the new name from the next one. Limits and spam counts carry over: a new name doesn't reset them.
@@ -479,7 +479,7 @@ A player can ask a party member, friend or guildmate (`PlayerManager.commissionC
 - The owner can `commission_withdraw` until it is accepted. A request nobody answers in `COMMISSION_EXPIRY_MS` (48 h) goes back on the craft tick.
 - At most `MAX_COMMISSIONS_OUT` (3) are out per owner and `MAX_COMMISSIONS_IN` (5) wait on one crafter.
 
-When the job ends, `PlayerSession.onCommissionEnded` hands its outputs to `PlayerManager.endCommission`. The item comes back to the owner, enhanced on success or unchanged on a failure, with any gem taken out: into their bags where it fits, otherwise into the mailbox as a `commission` entry, which can be taken but not sent back. The tip goes to the crafter on success or failure. A crafter who cancels the job sends the whole escrow back, tip included, whatever the recipe says by then. The crafter never holds the item, so there is nothing to keep.
+When the job ends, `PlayerSession.onCommissionEnded` hands its outputs to `PlayerManager.endCommission`. The item comes back to the owner, enhanced on success or unchanged on a failure, with any gem taken out: into their bags where it fits, otherwise into the mailbox as a `commission` entry, which can be taken but not sent back. The tip goes to the crafter on success or failure, and what a full purse can't hold to their mailbox. A crafter who cancels the job sends the whole escrow back, tip included, whatever the recipe says by then. The crafter never holds the item, so there is nothing to keep.
 
 Open commissions live in `CommissionSystem`, saved to `data/commissions.json` by `JsonCommissionStore` in every save pass, together with the players through the save journal. At startup `reconcileCommissions` returns any accepted commission whose job didn't survive in the crafter's save. `ClientSocialState.commissions` and `commissionCrafters` feed Craft › Commissions.
 

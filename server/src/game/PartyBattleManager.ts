@@ -8,6 +8,8 @@ import {
   createPartyCombatState,
   createEncounter,
   createPack,
+  runFloors,
+  sanitizeRoguelikeRun,
   dungeonRecordMetrics,
   emptyDamageTally,
   noteDamage,
@@ -73,12 +75,14 @@ import type {
   ServerBattleState,
   ServerCombatMessage,
   DungeonDefinition,
-  DungeonFloor,
+  RunFloor,
+  RunPot,
   DungeonRunInfo,
   DungeonRunResult,
   DungeonRunOutcome,
   DungeonLoot,
   DungeonRunState,
+  RoguelikeRunState,
   DungeonEntryMemberInfo,
   BossSchedule,
   DungeonReward,
@@ -126,6 +130,8 @@ import { waypointsOf } from './Waypoints.js';
 import { ServerBattleTimer } from './ServerBattleTimer.js';
 import type { CombatFlush } from './ServerBattleTimer.js';
 import type { BossAppearance } from './BossSchedules.js';
+import { RoguelikeRuns } from './RoguelikeRuns.js';
+import type { RoguelikeWorld } from './RoguelikeRuns.js';
 import { dungeonForecastKey, liveForecastKey, roomForecastKey } from './ForecastService.js';
 import type { ForecastService, ForecastWork } from './ForecastService.js';
 import { AUTO_RETREAT_SKIP_WINDOW, decideAutoRetreat, doorRetreatDelayMs, isKnownSafe, pickRetreatTarget, stratumUpperPct } from './AutoRetreat.js';
@@ -138,7 +144,7 @@ import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
 import { gatherLooks, withLooks } from './CombatLooks.js';
 import type { CombatLooks } from './CombatLooks.js';
-import { renameFields, renameInList, renameInSet, renameMapKey } from './UsernameKeyed.js';
+import { renameFields, renameInList, renameInSet, renameMapKey, renameRecordKey } from './UsernameKeyed.js';
 
 export type { DungeonRunState } from '@idle-party-rpg/shared';
 
@@ -378,6 +384,7 @@ export class PartyBattleManager {
   private autoRetreatPolicy: (partyId: string) => PartyAutoRetreatInfo | null = () => null;
   private autoRunPolicy: (partyId: string) => boolean = () => false;
   private notify: Notifier = () => {};
+  private readonly roguelikes: RoguelikeRuns;
   private onDungeonCleared: (members: readonly string[], dungeonId: string) => void = () => {};
   private onFullClear: (dungeon: DungeonDefinition, clear: FullClear) => void = () => {};
   private onMonstersKilled: (members: readonly string[], tiers: readonly MonsterTier[]) => void = () => {};
@@ -399,6 +406,7 @@ export class PartyBattleManager {
     this.content = content;
     this.getSession = getSession;
     this.broadcastToMember = broadcastToMember;
+    this.roguelikes = new RoguelikeRuns(content, getSession);
     this.onMembersMoved = onMembersMoved;
   }
 
@@ -418,6 +426,10 @@ export class PartyBattleManager {
 
   setDungeonClearListener(listener: (members: readonly string[], dungeonId: string) => void): void {
     this.onDungeonCleared = listener;
+  }
+
+  setRoguelikeWorld(world: RoguelikeWorld): void {
+    this.roguelikes.setWorld(world);
   }
 
   /** Called for a clear that counts for the dungeon's records: every floor, without a server restart in between. */
@@ -725,6 +737,11 @@ export class PartyBattleManager {
     const combat = entry.battleTimer.currentCombat;
     for (const fighter of [...(combat ? humansIn(combat) : []), ...(battle?.players.filter(p => !p.isHenchman) ?? [])]) {
       renameFields(fighter, ['username'], oldUsername, newUsername);
+    }
+    const roguelike = entry.dungeonRun?.roguelike;
+    if (roguelike) {
+      renameRecordKey(roguelike.pot, oldUsername, newUsername);
+      if (roguelike.offer) renameRecordKey(roguelike.offer.votes, oldUsername, newUsername);
     }
     entry.gauge = undefined;
     entry.partyFog = undefined;
@@ -1646,16 +1663,17 @@ export class PartyBattleManager {
     for (const username of entry.members) this.getSession(username)?.recordRouteStopped(where);
   }
 
-  /** The party's fighters as the next battle would build them (members, then henchmen). No side effects. */
-  buildPartyCombatants(partyId: string): PartyCombatantInit[] {
+  /** The party's fighters as the next battle would build them (members, then henchmen), or without the run's boons. No side effects. */
+  buildPartyCombatants(partyId: string, withBoons = true): PartyCombatantInit[] {
     const entry = this.entries.get(partyId);
     if (!entry) return [];
 
     const players: PartyCombatantInit[] = [];
+    const run = withBoons ? entry.dungeonRun : undefined;
     for (const username of entry.members) {
       const session = this.getSession(username);
       if (!session?.hasCharacter()) continue;
-      players.push(session.getCombatInfo(this.getGridPosition(partyId, username)));
+      players.push(session.getCombatInfo(this.getGridPosition(partyId, username), this.roguelikes.bonusesFor(run, session.getClassName())));
     }
 
     return withHires(players, this.getPartyHenchmen(partyId), id => this.content.getHenchman(id), this.content.getAllSkills());
@@ -1730,6 +1748,7 @@ export class PartyBattleManager {
     const previous = entry.battleTimer.currentCombat;
     if (previous) this.settlePotions(previous);
     const floor = this.currentDungeonFloor(entry);
+    this.roguelikes.settleOffer(entry.dungeonRun, entry.members);
     const roster = this.buildPartyCombatants(partyId);
     const players = entry.dungeonRun ? roster.filter(p => !p.isHenchman) : roster;
     entry.looks = gatherLooks(players, username => this.getSession(username)?.getCombatLook());
@@ -1745,7 +1764,7 @@ export class PartyBattleManager {
       for (const username of entry.members) this.getSession(username)?.noteDungeonFloor(entry.dungeonRun.dungeonId, entry.dungeonRun.currentFloorIndex + 1);
       // The party's tile is the entrance room during a run: credit no shop or encounter from it.
       this.noteCodexFight(players, monsters, { kind: 'dungeon', dungeonId: entry.dungeonRun.dungeonId });
-      return createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers: fightModifiers(conditions) });
+      return createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers: fightModifiers(conditions, floor.twist?.effects) });
     }
 
     const tileId = entry.serverParty.tile.id;
@@ -1771,8 +1790,11 @@ export class PartyBattleManager {
 
   /** The boss a party staying in this room fights next. One only passing through, stood down or all paid gets the usual fight. */
   private bossToFight(entry: PartyBattleEntry): PartyBattleEntry['boss'] {
-    if (entry.serverParty.hasDestination) return undefined;
-    const boss = this.bossAt(entry.serverParty.tile.id);
+    return entry.serverParty.hasDestination ? undefined : this.bossWaitingIn(entry, entry.serverParty.tile.id);
+  }
+
+  private bossWaitingIn(entry: PartyBattleEntry, tileId: string): PartyBattleEntry['boss'] {
+    const boss = this.bossAt(tileId);
     if (!boss || entry.bossStoodDown === appearanceId(boss)) return undefined;
     const unpaid = this.unpaidFor(entry, boss);
     return unpaid.length > 0 ? { ...boss, unpaid } : undefined;
@@ -1879,7 +1901,7 @@ export class PartyBattleManager {
       hires: combat.players.length - fighters.length,
       place: run
         ? { dungeonId: run.dungeonId, floor: run.currentFloorIndex + 1 }
-        : { tileId: tile.id, zoneId: tile.zone, encounterId: entry.battle?.entryId ?? entry.boss?.schedule.encounterId ?? '' },
+        : { tileId: tile.id, zoneId: tile.zone, encounterId: entry.battle?.entryId ?? entry.boss?.schedule.encounterId ?? '', ...(entry.boss ? { boss: true as const } : {}) },
     });
   }
 
@@ -1926,7 +1948,8 @@ export class PartyBattleManager {
       : humans;
     const hires = combat.players.filter(p => p.isHenchman);
     const bodies = Math.max(1, humans.length + hires.length);
-    const floor = entry.dungeonRun ? this.floorOfRun(entry.dungeonRun) : undefined;
+    const floor = entry.dungeonRun ? this.roguelikes.floorFought(entry.dungeonRun) : undefined;
+    const potRun = entry.dungeonRun?.roguelike;
     const events = entry.fightConditions?.events;
     const starterZone = !entry.dungeonRun && this.content.getAllZones()[entry.serverParty.tile.zone]?.starterZone === true;
 
@@ -2003,12 +2026,15 @@ export class PartyBattleManager {
         boost: rewardFactor('xpPercent', events, fighter.rewards, this.mentorPercent(fighter, earners, combat.monsters)),
       });
       const gold = boostedCoins(goldShare, rewardFactor('goldPercent', events, fighter.rewards));
+      const items = memberItems.get(fighter.username)!;
+      const itemSources = memberSources.get(fighter.username)!;
       const kept = session.handleVictory(
-        { xp, gold, items: memberItems.get(fighter.username)!, itemSources: memberSources.get(fighter.username)! },
+        potRun ? { xp, gold: 0, items: [] } : { xp, gold, items, itemSources },
         entry.serverParty.tile,
         // Dungeon floors aren't overworld tiles — don't unlock neighbours mid-run.
         { unlockTiles: !entry.dungeonRun, kills: killed.length },
       );
+      if (potRun) this.roguelikes.addWinnings(potRun, session, gold, items, itemSources);
       this.outcomes?.fightXp(fighter, humans.length, hires.length, kept.xp);
       const run = entry.runGauge;
       if (run) run.xp.set(fighter.username, (run.xp.get(fighter.username) ?? 0) + kept.xp);
@@ -2039,7 +2065,7 @@ export class PartyBattleManager {
     // Dungeon: grant floor rewards, then advance to the next floor or complete the run.
     if (entry.dungeonRun) {
       if (entry.runGauge) entry.runGauge.floorsCleared++;
-      this.handleDungeonFloorCleared(entry);
+      this.handleDungeonFloorCleared(entry, humans.map(({ username }) => username));
     }
   }
 
@@ -2259,11 +2285,22 @@ export class PartyBattleManager {
     const tileDef = this.content.getTileById(tileId);
     if (!tileDef || tileDef.mapId !== mapId || !this.grids.get(mapId)?.getTileById(tileId)) return 'denied';
     if (!session.isTileIdUnlocked(tileId)) return 'denied';
-    const players = this.buildPartyCombatants(entry.partyId);
+    const { roster: players, conditions, pk, cacheKey } = this.forecastRoster(entry);
     if (players.length === 0) return 'unavailable';
+    return { key: roomForecastKey(this.content.contentEpoch, cacheKey, tileId), build: () => this.roomWork(players, conditions, pk, tileId) };
+  }
+
+  /**
+   * The party for a forecast of `run`, or of a place where the party's current run and its boons don't count.
+   * `pk` always includes the boons, because clients compare it against forecastKey().
+   */
+  private forecastRoster(entry: PartyBattleEntry, run?: DungeonRunState) {
+    const boosted = this.buildPartyCombatants(entry.partyId);
     const conditions = this.conditions();
-    const pk = fightKey(players, conditions);
-    return { key: roomForecastKey(this.content.contentEpoch, pk, tileId), build: () => this.roomWork(players, conditions, pk, tileId) };
+    const pk = fightKey(boosted, conditions);
+    if (run || !entry.dungeonRun?.roguelike?.boonIds.length) return { roster: boosted, conditions, pk, cacheKey: pk };
+    const roster = this.buildPartyCombatants(entry.partyId, false);
+    return { roster, conditions, pk, cacheKey: `${pk}~${fightKey(roster, conditions)}` };
   }
 
   /** The dungeons with an entrance in a room this player has found. */
@@ -2276,27 +2313,27 @@ export class PartyBattleManager {
     const dungeon = this.content.getDungeon(dungeonId);
     const entrance = this.content.getWorld().tiles.find(t => t.dungeonId === dungeonId && session.isTileIdUnlocked(t.id));
     if (!dungeon || !entrance) return 'denied';
-    const roster = this.buildPartyCombatants(entry.partyId);
+    const run = entry.dungeonRun?.dungeonId === dungeonId ? entry.dungeonRun : undefined;
+    const { roster, conditions, pk, cacheKey } = this.forecastRoster(entry, run);
     const players = roster.filter(p => !p.isHenchman);
     if (players.length === 0) return 'unavailable';
-    // Keyed on the whole roster, hires included: clients compare it against forecastKey().
-    const conditions = this.conditions();
-    const pk = fightKey(roster, conditions);
     const startFloorIndex = this.dungeonForecastStart(entry, dungeon);
+    const drawn = run?.roguelike && runFloors(dungeon, run);
     const fallbackTable = this.content.getAllZones()[entrance.zone]?.encounterTable ?? [];
     return {
-      key: dungeonForecastKey(this.content.contentEpoch, pk, dungeonId, startFloorIndex),
+      key: dungeonForecastKey(this.content.contentEpoch, cacheKey, dungeonId, startFloorIndex, run?.roguelike?.id),
       build: () => ({
         input: {
           kind: 'dungeon',
           players,
-          dungeon,
+          dungeon: drawn ? { ...dungeon, floors: drawn, roguelike: undefined } : dungeon,
           monsters: this.content.getAllMonsters(),
           encounters: this.content.getAllEncounters(),
           fallbackTable,
           startFloorIndex,
           pace: COMBAT_PACE,
           modifiers: fightModifiers(conditions),
+          ...(drawn ? { floorModifiers: drawn.map(floor => fightModifiers(conditions, floor.twist?.effects)) } : {}),
         },
         opts: { partyKey: pk },
       }),
@@ -2306,7 +2343,7 @@ export class PartyBattleManager {
   /** The floor a forecast starts from: the party's current one when it is inside this dungeon, else the first. */
   private dungeonForecastStart(entry: PartyBattleEntry, dungeon: DungeonDefinition): number {
     const run = entry.dungeonRun;
-    return run?.dungeonId === dungeon.id && dungeon.floors[run.currentFloorIndex] ? run.currentFloorIndex : 0;
+    return run?.dungeonId === dungeon.id && this.floorOfRun(run) ? run.currentFloorIndex : 0;
   }
 
   private roomWork(players: PartyCombatantInit[], conditions: FightConditions, pk: string, tileId: string): ForecastWork {
@@ -2431,7 +2468,8 @@ export class PartyBattleManager {
 
   /**
    * An adjacent room on this map that a member has found, the party may enter, and whose forecast is
-   * known to clear the threshold; with none, the same through a door of this room. 'wait' while rooms are still being forecast;
+   * known to clear the threshold; with none, the same through a door of this room. Never one where a timed boss would be the
+   * party's next fight. 'wait' while rooms are still being forecast or only a boss is in the way;
    * 'route' when the route's own next door leads to such a room, so the party only slips away and the route's door step crosses.
    */
   private findRetreatTarget(entry: PartyBattleEntry, battle: OverworldBattle, belowPct: number): RetreatTarget | 'route' | 'wait' | null {
@@ -2442,22 +2480,27 @@ export class PartyBattleManager {
     const here = entry.serverParty.tile;
     const previousId = entry.serverParty.previousTile?.id;
     const epoch = this.content.contentEpoch;
-    const candidates: RetreatCandidate[] = [];
+    const found: RetreatCandidate[] = [];
     for (const tile of grid.getAllNeighbors(here.coord)) {
       if (!tile.isTraversable || tile.id === here.id) continue;
       if (!this.foundByAll(entry.members, tile.id)) continue;
       if (this.checkRoomEntry(entry.members, tile.entryRequirements)) continue;
-      candidates.push({ tile, forecast: svc.get(roomForecastKey(epoch, pk, tile.id)), previous: tile.id === previousId });
+      found.push({ tile, forecast: svc.get(roomForecastKey(epoch, pk, tile.id)), previous: tile.id === previousId });
     }
-    const pick = pickRetreatTarget(candidates, belowPct);
+    const bossless = (rooms: RetreatCandidate[]) => rooms.filter(c => !this.bossWaitingIn(entry, c.tile.id));
+    const pick = pickRetreatTarget(bossless(found), belowPct);
     if (pick.kind === 'target') return { tile: pick.tile };
     if (pick.kind === 'wait') return this.forecastRetreatRooms(pick.unknown, battle, pk) ? 'wait' : null;
 
     const doors = this.doorRetreatCandidates(entry, pk);
     if (this.routeDoorIsSafe(entry, doors, belowPct)) return 'route';
-    const doorPick = pickRetreatTarget(doors, belowPct);
+    const doorPick = pickRetreatTarget(bossless(doors), belowPct);
     if (doorPick.kind === 'target') return { tile: doorPick.tile, door: doors.find(c => c.tile === doorPick.tile)?.door };
-    if (doorPick.kind === 'none') return null;
+    if (doorPick.kind === 'none') {
+      // Holding here would outlast the boss.
+      const opensLater = [...found, ...doors].some(c => this.bossWaitingIn(entry, c.tile.id) && (!c.forecast || isKnownSafe(c, belowPct)));
+      return opensLater ? 'wait' : null;
+    }
     return this.forecastRetreatRooms(doorPick.unknown, battle, pk) ? 'wait' : null;
   }
 
@@ -2514,7 +2557,7 @@ export class PartyBattleManager {
     const doors = this.doorRetreatCandidates(entry, battleKey(battle));
     if (this.routeDoorIsSafe(entry, doors, belowPct)) return false;
     const candidate = doors.find(c => c.tile.id === tileId);
-    return !!candidate && isKnownSafe(candidate, belowPct);
+    return !!candidate && isKnownSafe(candidate, belowPct) && !this.bossWaitingIn(entry, tileId);
   }
 
   /** Queues pre-check forecasts for retreat rooms; false when none could be queued. */
@@ -2572,7 +2615,7 @@ export class PartyBattleManager {
       entry.doorStep = step;
       // Crossing here would start the next fight while the timer is still finishing this retreat.
       setTimeout(() => this.takeRetreatDoor(entry, step), 0);
-    } else if (pending.kind === 'relocate' && target) {
+    } else if (pending.kind === 'relocate' && target && !this.bossWaitingIn(entry, target.id)) {
       this.stopRouteForRetreat(entry, from);
       entry.serverParty.retreatTo(target);
       entry.retreatHold = { tileId: target.id };
@@ -2743,6 +2786,7 @@ export class PartyBattleManager {
 
   /** What the dungeon's rules have against these players, wherever they are. */
   dungeonRulesProblem(dungeon: DungeonDefinition, usernames: Iterable<string>): string | null {
+    if (!this.roguelikes.isReady(dungeon)) return `${dungeon.name} isn't ready yet. Try again later.`;
     const requiredItemId = dungeon.entryRequirements?.requiredItemId;
     const consumes = !!dungeon.entryRequirements?.consumeRequiredItem;
     const memberInfos: DungeonEntryMemberInfo[] = [];
@@ -2785,10 +2829,11 @@ export class PartyBattleManager {
     // the party off the floor when a battle resolves.
     entry.serverParty.clearDestination();
 
-    entry.dungeonRun = { dungeonId, currentFloorIndex: 0, entrance: cubeToOffset(entry.serverParty.position) };
+    const roguelike = this.roguelikes.start(dungeon);
+    entry.dungeonRun = { dungeonId, currentFloorIndex: 0, entrance: cubeToOffset(entry.serverParty.position), ...(roguelike ? { roguelike } : {}) };
     entry.runGauge = newRunGauge();
 
-    const text = `Entered ${dungeon.name} — floor 1 of ${dungeon.floors.length}!`;
+    const text = `Entered ${dungeon.name} — floor 1 of ${runFloors(dungeon, entry.dungeonRun).length}!`;
     for (const username of entry.members) {
       const session = this.getSession(username);
       if (!session) continue;
@@ -2843,19 +2888,49 @@ export class PartyBattleManager {
   }
 
   /** Get the client-facing dungeon run info for the state message (null if not in a dungeon). */
-  getDungeonRunInfo(partyId: string): DungeonRunInfo | null {
+  getDungeonRunInfo(partyId: string, viewer: string): DungeonRunInfo | null {
     const entry = this.entries.get(partyId);
     if (!entry || !entry.dungeonRun) return null;
     const dungeon = this.content.getDungeon(entry.dungeonRun.dungeonId);
     if (!dungeon) return null;
     const run = entry.dungeonRun;
+    const floors = runFloors(dungeon, run);
+    const roguelike = this.roguelikes.infoFor(run, viewer);
     return {
       dungeonId: run.dungeonId,
       name: dungeon.name,
       floor: run.currentFloorIndex + 1,
-      totalFloors: dungeon.floors.length,
-      isBossFloor: !!dungeon.floors[run.currentFloorIndex]?.isBoss,
+      totalFloors: floors.length,
+      isBossFloor: !!floors[run.currentFloorIndex]?.isBoss,
+      ...(roguelike ? { roguelike } : {}),
     };
+  }
+
+  /** A member's choice between the boons on offer. A vote for an offer that has closed is ignored. */
+  voteBoon(partyId: string, username: string, offerId: string, boonId: string): void {
+    const entry = this.entries.get(partyId);
+    if (!entry?.members.has(username) || !this.roguelikes.vote(entry.dungeonRun, username, offerId, boonId)) return;
+    if (!this.closeOfferIfDecided(entry)) for (const m of entry.members) this.broadcastToMember(m);
+  }
+
+  /** The players still online may all have voted. */
+  noteMemberOffline(partyId: string): void {
+    const entry = this.entries.get(partyId);
+    if (entry) this.closeOfferIfDecided(entry);
+  }
+
+  private closeOfferIfDecided(entry: PartyBattleEntry): boolean {
+    if (!this.roguelikes.everyoneVoted(entry.dungeonRun, entry.members)) return false;
+    this.roguelikes.settleOffer(entry.dungeonRun, entry.members);
+    entry.battleTimer.releaseChoice();
+    for (const m of entry.members) this.broadcastToMember(m);
+    return true;
+  }
+
+  /** Pays one player's pot from a saved run that can't go on, because its entrance has gone. */
+  payStrandedPot(username: string, saved: DungeonRunState): void {
+    const { roguelike } = this.readRun(saved);
+    if (roguelike) this.roguelikes.pay(roguelike, new Set([username]), this.content.getDungeon(saved.dungeonId)?.name ?? 'the dungeon');
   }
 
   /** Get dungeon run save data for a party (used for PlayerSession save). */
@@ -2872,7 +2947,7 @@ export class PartyBattleManager {
   restoreDungeonRun(partyId: string, run: DungeonRunState): void {
     const entry = this.entries.get(partyId);
     if (!entry) return;
-    entry.dungeonRun = copyRun(run);
+    entry.dungeonRun = this.readRun(run);
     entry.runGauge = { ...newRunGauge(), restored: true };
     if (!this.currentDungeonFloor(entry)) return;
     entry.serverParty.clearDestination();
@@ -2880,6 +2955,12 @@ export class PartyBattleManager {
   }
 
   // --- Private dungeon helpers ---
+
+  private readRun(saved: DungeonRunState): DungeonRunState {
+    const { roguelike, ...run } = copyRun(saved);
+    const kept = sanitizeRoguelikeRun(roguelike, this.content.getDungeon(saved.dungeonId)?.roguelike);
+    return { ...run, ...(kept ? { roguelike: kept } : {}) };
+  }
 
   /** Resolve the entrance HexTile for a run, falling back to the party's current tile. */
   private resolveEntranceTile(entry: PartyBattleEntry): HexTile {
@@ -2907,11 +2988,12 @@ export class PartyBattleManager {
     if (!entry.dungeonRun) return;
     entry.dungeonRun = undefined;
     entry.runGauge = undefined;
+    entry.battleTimer.dropChoiceHold();
     this.logHenchmen(entry, this.getPartyHenchmen(entry.partyId), name => `${name} rejoins the party.`);
   }
 
   /** The floor a dungeon run is on; ends the run when its dungeon or floor no longer exists. */
-  private currentDungeonFloor(entry: PartyBattleEntry): DungeonFloor | undefined {
+  private currentDungeonFloor(entry: PartyBattleEntry): RunFloor | undefined {
     const run = entry.dungeonRun;
     if (!run) return undefined;
     const floor = this.floorOfRun(run);
@@ -2922,34 +3004,35 @@ export class PartyBattleManager {
     return floor;
   }
 
-  private floorOfRun(run: DungeonRunState): DungeonFloor | undefined {
-    return Number.isInteger(run.currentFloorIndex)
-      ? this.content.getDungeon(run.dungeonId)?.floors[run.currentFloorIndex]
-      : undefined;
+  private floorOfRun(run: DungeonRunState): RunFloor | undefined {
+    return this.roguelikes.floorOf(run);
   }
 
   /** Victory inside a dungeon: grant floor rewards, then advance or complete. */
-  private handleDungeonFloorCleared(entry: PartyBattleEntry): void {
+  private handleDungeonFloorCleared(entry: PartyBattleEntry, fighters: readonly string[]): void {
     const run = entry.dungeonRun;
     if (!run) return;
     const dungeon = this.content.getDungeon(run.dungeonId);
-    if (!dungeon) {
+    if (!dungeon || !dungeon.roguelike !== !run.roguelike) {
       this.announceRunEnded(entry, run, 'world');
       this.exitDungeon(entry, this.resolveEntranceTile(entry));
       return;
     }
 
-    const floor = dungeon.floors[run.currentFloorIndex];
+    const floors = runFloors(dungeon, run);
+    const floor = floors[run.currentFloorIndex];
 
     // Bonus floor-clear rewards (per member, in addition to monster loot).
     if (floor?.rewards && floor.rewards.length > 0) {
-      this.grantDungeonRewards(entry, floor.rewards, 'Floor reward');
+      if (run.roguelike) this.roguelikes.addFloorRewards(run.roguelike, fighters.filter(username => entry.members.has(username)), floor.rewards);
+      else this.grantDungeonRewards(entry, floor.rewards, 'Floor reward');
     }
 
     run.currentFloorIndex += 1;
 
-    if (run.currentFloorIndex >= dungeon.floors.length) {
+    if (run.currentFloorIndex >= floors.length) {
       // Final floor cleared — dungeon complete.
+      if (run.roguelike) this.payPots(entry, run.roguelike, dungeon.name);
       for (const username of entry.members) {
         const session = this.getSession(username);
         if (!session) continue;
@@ -2983,15 +3066,25 @@ export class PartyBattleManager {
     } else {
       const nextFloor = run.currentFloorIndex + 1;
       for (const username of entry.members) {
-        this.getSession(username)?.addLogEntry(`Descending to floor ${nextFloor} of ${dungeon.floors.length}...`, 'battle');
+        this.getSession(username)?.addLogEntry(`Descending to floor ${nextFloor} of ${floors.length}...`, 'battle');
       }
+      if (this.roguelikes.offer(run, entry.members) === 'open') entry.battleTimer.holdForChoice(run.roguelike!.offer!.endsAt);
     }
+  }
+
+  private payPots(entry: PartyBattleEntry, run: RoguelikeRunState, dungeonName: string): void {
+    this.roguelikes.pay(run, entry.members, dungeonName, (username, { gold, items }) => {
+      const loot = this.runLoot(entry, username);
+      if (!loot) return;
+      loot.gold += gold;
+      for (const [itemId, quantity] of Object.entries(items)) loot.items.set(itemId, (loot.items.get(itemId) ?? 0) + quantity);
+    });
   }
 
   private noteFullClear(entry: PartyBattleEntry, dungeon: DungeonDefinition): void {
     const run = entry.runGauge;
     // A deploy can change the floor count mid-run, so the floors won have to add up too.
-    if (!run || run.restored || run.floorsCleared !== dungeon.floors.length) return;
+    if (!run || run.restored || run.floorsCleared !== runFloors(dungeon, entry.dungeonRun ?? {}).length) return;
     const party = [...entry.members].flatMap((username) => {
       const session = this.getSession(username);
       return session?.hasCharacter() ? [{ username, className: session.getClassName() ?? undefined, level: session.getLevel() }] : [];
@@ -3011,7 +3104,8 @@ export class PartyBattleManager {
       session.addAwayMoment('eject', `Driven out of ${name}`);
     }
     const dungeon = this.content.getDungeon(run.dungeonId);
-    if (dungeon) this.publishRunResults(entry, dungeon, 'ejected', run.currentFloorIndex);
+    const lost = this.roguelikes.lose(run.roguelike, entry.members);
+    if (dungeon) this.publishRunResults(entry, dungeon, 'ejected', run.currentFloorIndex, lost);
     this.exitDungeon(entry, this.resolveEntranceTile(entry));
   }
 
@@ -3024,26 +3118,32 @@ export class PartyBattleManager {
       session?.addLogEntry(`Left ${name}.`, 'move');
       if (shared) session?.addAwayMoment('run_ended', `Left ${name}`);
     }
+    this.roguelikes.lose(run.roguelike, entry.members);
   }
 
   /** Something outside the dungeon ended the run: tell every member. The caller moves the party out. */
   private announceRunEnded(entry: PartyBattleEntry, run: DungeonRunState, cause: 'party' | 'world'): void {
-    const name = this.recordRunOutcome(entry, run, 'left');
+    const name = this.recordRunOutcome(entry, run, 'left', cause === 'party');
     this.logRetreat(entry, `Your run in ${name} has ended because the ${cause} changed.`);
     for (const username of entry.members) this.getSession(username)?.addAwayMoment('run_ended', `Left ${name} when the ${cause} changed`);
+    if (cause === 'party') this.roguelikes.lose(run.roguelike, entry.members);
+    else if (run.roguelike) this.payPots(entry, run.roguelike, name);
   }
 
   /** Puts the run's outcome in each member's recap, even with its dungeon gone from content; returns the dungeon's name. */
-  private recordRunOutcome(entry: PartyBattleEntry, run: DungeonRunState, outcome: AwayDungeonOutcome): string {
+  private recordRunOutcome(entry: PartyBattleEntry, run: DungeonRunState, outcome: AwayDungeonOutcome, losesPot = true): string {
     const name = this.content.getDungeon(run.dungeonId)?.name ?? 'the dungeon';
-    this.recordDungeonOutcome(entry, { id: run.dungeonId, name }, outcome);
+    this.recordDungeonOutcome(entry, { id: run.dungeonId, name }, outcome, username => losesPot && this.roguelikes.hasPot(run.roguelike, username));
     return name;
   }
 
-  private recordDungeonOutcome(entry: PartyBattleEntry, dungeon: Pick<DungeonDefinition, 'id' | 'name'>, outcome: AwayDungeonOutcome): void {
+  private recordDungeonOutcome(entry: PartyBattleEntry, dungeon: Pick<DungeonDefinition, 'id' | 'name'>, outcome: AwayDungeonOutcome, losesPot: (username: string) => boolean = () => false): void {
     this.outcomes?.event(entry.members, DUNGEON_EVENTS[outcome]);
     const record = { dungeonId: dungeon.id, name: dungeon.name, outcome };
-    for (const username of entry.members) this.getSession(username)?.recordAway(l => recordAwayDungeon(l, record));
+    for (const username of entry.members) {
+      const full = losesPot(username) ? { ...record, potLost: true as const } : record;
+      this.getSession(username)?.recordAway(l => recordAwayDungeon(l, full));
+    }
   }
 
   /** The member's tally for the run under way; null outside a dungeon. */
@@ -3059,23 +3159,27 @@ export class PartyBattleManager {
   }
 
   /** Every member gets a card for the run, offline ones too: it waits in their state until they ack it. */
-  private publishRunResults(entry: PartyBattleEntry, dungeon: DungeonDefinition, outcome: DungeonRunOutcome, floorsCleared: number): void {
+  private publishRunResults(entry: PartyBattleEntry, dungeon: DungeonDefinition, outcome: DungeonRunOutcome, floorsCleared: number, lost?: ReadonlyMap<string, RunPot>): void {
     const run = entry.runGauge;
+    const totalFloors = runFloors(dungeon, entry.dungeonRun ?? {}).length;
     for (const username of entry.members) {
       const session = this.getSession(username);
       if (!session) continue;
       const loot = run?.loot.get(username);
+      const lostPot = lost?.get(username);
+      const { gold, items } = this.lootOf({ xp: 0, gold: lostPot?.gold ?? 0, items: new Map(Object.entries(lostPot?.items ?? {})) });
       const result: DungeonRunResult = {
         id: randomUUID(),
         dungeonId: dungeon.id,
         name: dungeon.name,
         outcome,
         floorsCleared,
-        totalFloors: dungeon.floors.length,
+        totalFloors,
         ...(run && !run.restored ? { durationMs: Date.now() - run.startedAt } : {}),
         loot: this.lootOf({ xp: run?.xp.get(username) ?? 0, gold: loot?.gold ?? 0, items: loot?.items ?? new Map() }),
         ...(loot?.firstClear ? { firstClear: this.lootOf(loot.firstClear) } : {}),
         ...(outcome === 'cleared' && dungeonRecordMetrics(dungeon).length > 0 ? { records: true as const } : {}),
+        ...(lost && entry.dungeonRun?.roguelike ? { lostPot: { gold, items } } : {}),
       };
       session.setDungeonResult(result);
     }
@@ -3133,6 +3237,7 @@ function copyRun(run: DungeonRunState): DungeonRunState {
     dungeonId: run.dungeonId,
     currentFloorIndex: run.currentFloorIndex,
     entrance: { ...run.entrance },
+    ...(run.roguelike ? { roguelike: structuredClone(run.roguelike) } : {}),
   };
 }
 

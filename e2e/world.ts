@@ -9,10 +9,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'lamplighter'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'lamplighter', 'delver', 'caver', 'torch'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'lamplighter'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'lamplighter', 'delver', 'caver', 'torch'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -67,7 +67,7 @@ export const COSMETICS = {
 } as const;
 
 /** Known only to the lamplighter, far from everyone else. Fights there move a standing by one a win. */
-const FACTION_ROOM = { col: 20, row: -1 };
+const FACTION_ROOM = { col: 22, row: 3 };
 export const FACTION_ROOM_NAME = 'Lamp Steps';
 export const LAMP_SHOP = 'The Wick and Tallow';
 export const FACTIONS = {
@@ -108,6 +108,17 @@ export const SCROLLS = {
 } as const;
 /** A seed skill changed for those two, the only Bards: a new one would not be in their saved slots yet when the server starts. */
 export const LONG_SKILL = { id: 'bard_dissonance', name: 'Blow of the Long Patience' };
+
+/** Two dungeons that change every run, far from everyone else's rooms: one nobody gets to the end of, and one of three easy floors. */
+export const ROGUELIKES = {
+  long: { id: 'e2e_stair', name: 'The Ever-Shifting Stair Below the Old Harbor', room: { col: 20, row: -1 }, easyFloors: 3 },
+  short: { id: 'e2e_cellars', name: 'The Wandering Cellars', room: { col: 24, row: -2 } },
+} as const;
+export const BOONS = [
+  { id: 'fury', name: 'Fury of the Long-Forgotten Harbormaster', icon: '⚔️', description: 'He never did like visitors.', weight: 1, maxPicks: 3, target: { kind: 'party' }, bonuses: { damagePercent: 10 } },
+  { id: 'bark', name: 'Oak Bark', icon: '🌳', weight: 1, maxPicks: 3, target: { kind: 'party' }, bonuses: { percentHp: 10, damageReductionMin: 1, damageReductionMax: 3 } },
+  { id: 'oath', name: 'Shield Oath', icon: '🛡️', weight: 1, maxPicks: 3, target: { kind: 'class', className: 'Knight' }, bonuses: { flatHp: 25 } },
+];
 
 /** Pays no XP, and its only exit leads to a room nobody has found. */
 const NO_XP_ROOM = { col: 9, row: 2 };
@@ -160,8 +171,8 @@ export const POSES = {
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM, lamplighter: FACTION_ROOM };
-const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM], lamplighter: [FACTION_ROOM] };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM, lamplighter: FACTION_ROOM, delver: ROGUELIKES.long.room, caver: ROGUELIKES.short.room, torch: ROGUELIKES.short.room };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM], lamplighter: [FACTION_ROOM], delver: [ROGUELIKES.long.room], caver: [ROGUELIKES.short.room], torch: [ROGUELIKES.short.room] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -209,8 +220,8 @@ export function writePlayers(dataDir: string): void {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
       accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
-      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : role === 'scribe' || role === 'patient' ? `scrolls_${retry}` : role === 'waver' || role === 'watcher' ? 'waving' : null;
-      const owner = role === 'people' || role === 'mentor' || role === 'scribe' || role === 'waver';
+      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : role === 'scribe' || role === 'patient' ? `scrolls_${retry}` : role === 'waver' || role === 'watcher' ? 'waving' : role === 'caver' || role === 'torch' ? `caving_${retry}` : null;
+      const owner = role === 'people' || role === 'mentor' || role === 'scribe' || role === 'waver' || role === 'caver';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
         battleCount: 0,
@@ -389,6 +400,28 @@ async function putBosses(put: (route: string, body: unknown) => Promise<unknown>
   }
 }
 
+async function putRoguelikes(put: (route: string, body: unknown) => Promise<unknown>): Promise<void> {
+  await put('monsters/e2e_mite', { id: 'e2e_mite', name: 'Cellar Mite', hp: 12, damage: 1, damageType: 'physical', xp: 3, goldMin: 620, goldMax: 620, level: 1 });
+  await put('encounters/e2e_mite', { id: 'e2e_mite', name: 'Test Mite', type: 'explicit', placements: [{ monsterId: 'e2e_mite', gridPosition: 4 }] });
+  await put('monsters/e2e_slug', { id: 'e2e_slug', name: 'Stair Slug', hp: 180, damage: 1, damageType: 'physical', xp: 3, goldMin: 1, goldMax: 1, level: 1 });
+  await put('encounters/e2e_slug', { id: 'e2e_slug', name: 'Test Slug', type: 'explicit', placements: [{ monsterId: 'e2e_slug', gridPosition: 4 }] });
+  const { long, short } = ROGUELIKES;
+  const gridShape = { cols: 3, rows: 3 };
+  const easy = { gridShape, encounterTable: [{ encounterId: 'e2e_mite', weight: 1 }], rewards: [{ itemId: 'leather_vest', chance: 1 }] };
+  const twists = [{ name: 'Fog off the Water', weight: 1, effects: [{ target: { kind: 'party' }, speedPercent: -5 }] }];
+  await put(`dungeons/${long.id}`, {
+    id: long.id, name: long.name, description: 'Nobody has drawn the same map of it twice.', floors: [],
+    roguelike: {
+      floorCount: 12, boons: BOONS,
+      bands: [{ ...easy, fromFloor: 1, toFloor: 2, twists, twistChance: 1 }, { ...easy, fromFloor: 3, toFloor: long.easyFloors, encounterTable: [{ encounterId: 'e2e_slug', weight: 1 }], twists, twistChance: 1 }, { gridShape, fromFloor: long.easyFloors + 1, toFloor: 12, isBoss: true, encounterTable: [{ encounterId: 'e2e_boss_deadly', weight: 1 }] }],
+    },
+  });
+  await put(`dungeons/${short.id}`, { id: short.id, name: short.name, floors: [], roguelike: { floorCount: 3, boons: BOONS, bands: [{ ...easy, fromFloor: 1, toFloor: 3 }] } });
+  for (const { id, name, room } of [long, short]) {
+    await put('world/tile', { ...room, type: 'plains', zone: 'dev_approach', name: `Way to ${name}`, dungeonId: id, encounterTable: [{ encounterId: 'e2e_husk', weight: 1 }] });
+  }
+}
+
 export async function writeContent(): Promise<void> {
   const base = `http://localhost:${GAME_PORT}`;
   const headers = { 'content-type': 'application/json' };
@@ -504,6 +537,7 @@ export async function writeContent(): Promise<void> {
     await put('world/tile', { ...room, type: 'forest', zone: 'darkwood', name: `Way to ${name}`, dungeonId: id });
   }
   await putBosses(put);
+  await putRoguelikes(put);
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {
     ...harbor, id: 'e2e_lore_1', order: 1, title: 'The Night the Bells Stopped Ringing Over the Water', triggers: [{ kind: 'item', itemId: 'cracked_idol' }],

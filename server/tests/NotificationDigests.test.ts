@@ -89,6 +89,19 @@ describe('notification summaries', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('leaves out what means nothing by the time a summary goes', async () => {
+    const fleeting = ['dungeon_group_found', 'dungeon_group_ready'] as const;
+    prefs.set('alice', { events: Object.fromEntries(fleeting.map(key => [key, ['in_app', 'email']])), channelDisabled: {}, cadence: { email: 'hourly' } });
+    for (const key of fleeting) service.notify('alice', key, { title: 'Ready?', body: 'Press Ready.' });
+    expect(inbox.getInbox('alice')).toHaveLength(2);
+    await later(HOUR);
+    expect(sent).toEqual([]);
+    prefs.get('alice')!.cadence = {};
+    service.notify('alice', 'dungeon_group_ready', { title: 'Ready?', body: 'Press Ready.' });
+    await later(0);
+    expect(sent).toHaveLength(1);
+  });
+
   it('keeps the name a member gave a guild event out of what is stored and sent', async () => {
     service.notify('alice', 'guild_event_reminder', { title: 'Guild event soon', body: 'secret starts in 15 minutes.' });
     await later(1000);

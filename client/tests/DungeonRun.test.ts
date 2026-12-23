@@ -84,6 +84,9 @@ describe('the run result card', () => {
     expect(dungeonResultView(result())).toMatchObject({ tone: 'cleared', icon: '🏆', eyebrow: 'Dungeon cleared', stats: '4 of 4 floors cleared · 6m 12s' });
     expect(dungeonResultView(result({ firstClear: { xp: 1, gold: 0, items: [] } })).eyebrow).toBe('First clear!');
     const wipe = dungeonResultView(result({ outcome: 'ejected', floorsCleared: 2, durationMs: undefined }));
+    const lost = dungeonResultView(result({ outcome: 'ejected', floorsCleared: 2, lostPot: { gold: 5, items: [] } }));
+    expect(lost.note).toBe('A defeat ends the run, and the pot is lost with it. You keep the XP.');
+    expect(dungeonResultView(result({ outcome: 'ejected', lostPot: { gold: 0, items: [] } })).note).toBe('A defeat ends the run. You keep the XP.');
     expect(wipe).toMatchObject({ tone: 'ejected', eyebrow: 'Driven out', stats: '2 of 4 floors cleared' });
     expect(wipe.note).toContain('next one starts on floor 1');
     expect(formatRunDuration(45_000)).toBe('45s');
@@ -109,6 +112,19 @@ describe('the run result card', () => {
     client.push({ dungeonResult: result() });
     vi.advanceTimersByTime(DUNGEON_RESULT_DELAY_MS);
     expect(modal()).toBeNull();
+  });
+
+  it('lists the pot that was lost apart from what was kept', () => {
+    const client = fakeClient();
+    new DungeonResultModal(asClient(client));
+    client.push({ dungeonResult: result({ outcome: 'ejected', loot: { xp: 30, gold: 0, items: [] }, lostPot: { gold: 1500, items: [{ itemId: 'gem', name: 'Gem', rarity: 'rare', quantity: 1 }] } }) });
+    vi.advanceTimersByTime(DUNGEON_RESULT_DELAY_MS);
+    const lost = modal()!.querySelector('[data-kind="lost"]')!;
+    expect(lost.textContent).toContain('Lost with the pot');
+    expect(lost.textContent).toContain('1,500 gold');
+    expect(lost.textContent).not.toContain('+');
+    expect(modal()!.querySelector('[data-kind="run"]')!.textContent).toContain('+30 XP');
+    expect(modal()!.querySelector('.dungeon-result-hero')).toBeNull();
   });
 
   it('lets the away recap go first', () => {

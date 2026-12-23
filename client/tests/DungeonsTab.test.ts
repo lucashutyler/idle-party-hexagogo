@@ -189,6 +189,93 @@ describe('DungeonsTab', () => {
     expect(document.getElementById('pwn')).toBeNull();
   });
 
+  const VAULT = {
+    id: 'vault', name: 'Vault', floors: [],
+    roguelike: {
+      floorCount: 4, choices: 2, futureRule: 1,
+      bands: [
+        { fromFloor: 1, toFloor: 3, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: 'pack', weight: 2 }], twistChance: 1, twists: [{ name: 'Mist', weight: 1, effects: [{ target: { kind: 'party' }, damagePercent: -5 }] }] },
+        { fromFloor: 4, toFloor: 4, gridShape: { cols: 2, rows: 4 }, encounterTable: [{ encounterId: 'court', weight: 1 }], isBoss: true, coinFactor: 0.5 },
+      ],
+      boons: [
+        { id: 'edge', name: 'Edge', icon: '*', weight: 1, maxPicks: 2, target: { kind: 'party' }, bonuses: { damagePercent: 5 } },
+        { id: 'wall', name: 'Wall', description: 'Stand firm.', icon: '#', weight: 1, target: { kind: 'party' }, bonuses: { percentHp: 5 } },
+      ],
+    },
+  } as unknown as DungeonDefinition;
+
+  it('saves an unchanged roguelike dungeon as it was, and shows its floors in the table', async () => {
+    const put = stubPut();
+    new DungeonsTab().render(container, makeCtx(VAULT));
+    expect(container.textContent).toContain('4 (roguelike)');
+    const modal = openEdit(container);
+    expect(modal.querySelector<HTMLElement>('#df-fixed')!.hidden).toBe(true);
+    expect(modal.querySelector<HTMLElement>('#df-roguelike')!.hidden).toBe(false);
+    await save(modal);
+    expect(alert).not.toHaveBeenCalled();
+    expect(put.bodies).toEqual([JSON.parse(JSON.stringify(VAULT))]);
+  });
+
+  it('edits boons and bands, and says what is wrong before saving', async () => {
+    const put = stubPut();
+    new DungeonsTab().render(container, makeCtx(VAULT));
+    const modal = openEdit(container);
+    setInput(modal, '.rl-floor-count', '5');
+    modal.querySelector<HTMLButtonElement>('.rl-sample')!.click();
+    expect(modal.querySelector('.rl-sample-result')!.textContent).toContain('cover floor 5 once (0 do)');
+    await save(modal);
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('cover floor 5 once (0 do)'));
+    expect(put.bodies).toEqual([]);
+
+    setInput(modal.querySelectorAll<HTMLElement>('.rl-band')[1], '.rl-to', '5');
+    modal.querySelector<HTMLButtonElement>('.rl-sample')!.click();
+    const sample = [...modal.querySelectorAll('.rl-sample-result li')].map(li => li.textContent);
+    expect(sample).toHaveLength(5);
+    expect(sample[0]).toContain('Floor 1: Pack. Mist: ');
+    expect(sample[4]).toBe('Floor 5 (boss): Court');
+
+    modal.querySelector<HTMLButtonElement>('.rl-remove-boon')!.click();
+    modal.querySelector<HTMLButtonElement>('.rl-add-boon')!.click();
+    const added = modal.querySelectorAll<HTMLElement>('.rl-boon')[1];
+    expect([...modal.querySelectorAll('.rl-boon')].map(el => el.hasAttribute('open'))).toEqual([false, true]);
+    expect(modal.querySelector('.rl-boon-title')!.textContent).toBe('Wall. Your party: +5% HP');
+    expect(added.querySelector('.rl-boon-title')!.textContent).toBe('New boon');
+    setInput(added, '.rl-boon-id', 'fast');
+    setInput(added, '.rl-boon-name', 'Fast');
+    setInput(added, '.rl-bonus[data-field="damagePercent"]', '7');
+    await save(modal);
+    const { roguelike } = put.bodies[0] as unknown as DungeonDefinition;
+    expect(roguelike!.floorCount).toBe(5);
+    expect(roguelike!.boons.map(boon => [boon.id, boon.bonuses])).toEqual([['wall', { percentHp: 5 }], ['fast', { damagePercent: 7 }]]);
+  });
+
+  it('asks before a roguelike dungeon loses its bands and boons to fixed floors', async () => {
+    const put = stubPut();
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    new DungeonsTab().render(container, makeCtx(VAULT));
+    const modal = openEdit(container);
+    const kind = modal.querySelector<HTMLSelectElement>('#df-kind')!;
+    kind.value = 'fixed';
+    kind.dispatchEvent(new Event('change'));
+    expect(modal.querySelector<HTMLElement>('#df-fixed')!.hidden).toBe(false);
+    await save(modal);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(put.bodies).toEqual([]);
+  });
+
+  it('asks before a fixed dungeon loses its floors to a roguelike', async () => {
+    const put = stubPut();
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    new DungeonsTab().render(container, makeCtx({ ...DUNGEON, roguelike: VAULT.roguelike }));
+    const modal = openEdit(container);
+    await save(modal);
+    expect(confirm).toHaveBeenCalledWith('Its 2 fixed floors will be removed. Save it as a roguelike?');
+    expect(put.bodies).toEqual([]);
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    await save(modal);
+    expect(put.bodies[0].floors).toEqual([]);
+  });
+
   it('gives a floor added after a removal its own encounter list', async () => {
     const put = stubPut();
     new DungeonsTab().render(container, makeCtx());
