@@ -279,6 +279,7 @@
   font-size: var(--fs-lg);
   text-shadow: 0 2px 0 var(--outline);
 }
+.social-rank-row.self > .social-rank-num:not(.social-rank-top) { color: var(--text-1); }
 .social-rank-1 { color: var(--gold); }
 .social-rank-2 { color: #d5dcf0; }
 .social-rank-3 { color: #e0a06a; }
@@ -1537,8 +1538,17 @@ button.party-rule-chip:disabled {
   flex: none;
   padding: 0 12px;
 }
+.leaderboard-tabs .ui-segments {
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.leaderboard-tabs .ui-segment {
+  flex: 1 0 auto;
+  padding: 0 8px;
+}
 .leaderboard-guilds,
-.leaderboard-dungeons {
+.leaderboard-dungeons,
+.leaderboard-season {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden auto;
@@ -1630,6 +1640,94 @@ button.party-rule-chip:disabled {
   font-size: var(--fs-sm);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* ── Season tab ──────────────────────────────────────────── */
+.season-body {
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
+.season-body p {
+  margin: 4px 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.season-title,
+.season-ladder {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-synthesis: none;
+  font-size: var(--fs-lg);
+  color: var(--gold);
+}
+.season-ladder {
+  margin-top: 12px;
+  font-size: var(--fs-md);
+  color: var(--text-1);
+}
+.season-body .season-time {
+  color: var(--text-1);
+  font-weight: 800;
+}
+.season-card {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.season-own {
+  border-color: rgba(var(--gold-rgb), 0.5);
+}
+.season-tiers {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+.season-tiers > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 4px 0;
+}
+.season-places {
+  flex: 0 0 110px;
+  color: var(--text-2);
+}
+.season-prizes {
+  display: flex;
+  flex: 1 1 150px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.season-prize {
+  display: flex;
+  gap: 6px;
+}
+.season-prize .look-badge {
+  margin-left: 0;
+}
+.season-prize-kind,
+.season-gone {
+  color: var(--text-2);
+}
+.season-body .social-user-list {
+  margin-top: 8px;
+}
+.season-body .season-who {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: left;
+}
+.season-you {
+  flex: none;
+  max-width: 25%;
+  color: var(--gold);
+  font-size: var(--fs-xs);
 }
 
 /* ── Gold in trades and gifts ────────────────────────────── */

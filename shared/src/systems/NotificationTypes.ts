@@ -259,6 +259,7 @@ export type NotificationNavigationTarget =
   | { kind: 'options' }
   | { kind: 'crafting' }
   | { kind: 'market' }
+  | { kind: 'season'; part: 'now' | 'past' }
   | { kind: 'none' };
 
 /**
@@ -304,6 +305,10 @@ export function resolveNotificationNavigation(
     case 'market_sold':
     case 'market_unsold':
       return { kind: 'market' };
+    case 'season_started':
+      return { kind: 'season', part: 'now' };
+    case 'season_ended':
+      return { kind: 'season', part: 'past' };
     default:
       return { kind: 'none' };
   }

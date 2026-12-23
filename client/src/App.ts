@@ -643,6 +643,9 @@ export class App {
           navigate('items', 'gear');
           openMarket(this.gameClient, this.worldCache, { tab: 'mine' });
           break;
+        case 'season':
+          socialScreen.openSeason(target.part);
+          break;
         case 'none':
           break;
       }

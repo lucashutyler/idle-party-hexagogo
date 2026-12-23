@@ -54,7 +54,7 @@ A broadcast has a `topic`. `general` is the above. `world_event` uses `world_ann
 
 **World event starts.** When `WorldEvents` finds an event running, `BroadcastService.announceWorldEvents` sends a `world_event` broadcast by "World event" to everyone who has that news on, with its name, description and changes. Its id is `world-event:<event id>@<start time>`, and the log entry is written first, so each start is told once, across restarts too. It shares the limit of 3 in 24 hours with news from staff, and a start over the limit is not announced, not even after a restart when there is room again. It doesn't count toward `BROADCASTS_PER_HOUR`. An event with `announce: false` sends none, and shows no toasts. An event that is already running when it is deployed is announced then. Players in the game who have this news on in-app see the start toast (`client.md` → World events), so the client shows no second toast for this entry.
 
-**Seasons** (`PlayerManager`, category `world_event`): `season_ended`, on in-app by default, goes to each player who won something, with their places and prizes. Its id is `season-<season id>@<start>`, so a repeat after a crash adds no second entry. `season_started` is off by default. See `content.md` → Seasons.
+**Seasons** (`PlayerManager`, category `world_event`): `season_ended`, on in-app by default, goes to each player who won something, with their places and prizes. Its id is `season-<season id>@<start>`, so a repeat after a crash adds no second entry. `season_started` is off by default. Tapping one opens the Season tab, on the past season or the running one. See `content.md` → Seasons.
 
 **Timed bosses** are told by a server chat line only. A notification would hook onto `BossSchedules.onAnnounce` (`content.md` → Timed bosses).
 
@@ -106,6 +106,7 @@ Clicking a notification (dropdown row or live toast) can navigate the player to 
 | `chat_mention`, `server_announcement`, `server_notice`, `world_announcement` | Opens chat | The line is there. |
 | `trade_proposed`, `trade_countered` | Social → Party, plus the trade window if the trade is still open | That is where the offer is answered. |
 | `market_sold`, `market_unsold` | Hero, with the Market open on My listings | What is still for sale is there. |
+| `season_started`, `season_ended` | Leaderboard → Season, on the running season or the past ones | The final standings are there. |
 | Any `category: 'quest'` event | Quest log | The quest is listed there. |
 | `auto_retreat` | Settings → Player Options (`{ kind: 'options' }`) | The notification's only action is changing the auto-retreat threshold there. |
 | Everything else (e.g. `friend_request_accepted`) | No-op | Informational only — nothing left to act on. |

@@ -328,6 +328,10 @@ export class SocialScreen implements Screen {
     this.leaderboard.openDungeon(dungeonId);
   }
 
+  openSeason(part: 'now' | 'past'): void {
+    this.leaderboard.openSeason(part);
+  }
+
   openLeaderboard(): void {
     this.leaderboard.open();
   }

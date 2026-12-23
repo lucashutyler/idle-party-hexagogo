@@ -8,6 +8,8 @@ import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { patchRows, playerRowHtml } from './playerRow';
 import { deferWhilePressed, setHtml } from './render';
+import { SeasonPanel } from './SeasonPanel';
+import type { SeasonPart } from './SeasonPanel';
 import { renderSegments, wireSegments } from './Segments';
 
 const ROWS_STEP = 100;
@@ -15,6 +17,7 @@ const GROW_MARGIN_PX = 600;
 const SEARCH_DEBOUNCE_MS = 120;
 
 const TABS = [{ id: 'players', label: 'Players' }, { id: 'guilds', label: 'Guilds' }, { id: 'dungeons', label: 'Dungeons' }];
+const SEASON_TAB = { id: 'season', label: 'Season' };
 
 type SortMode = 'level' | 'status' | 'name';
 type Filter = 'all' | 'room' | 'zone' | 'friends' | 'guild';
@@ -38,7 +41,7 @@ function plural(count: number, noun: string): string {
 }
 
 /**
- * Every player ranked by level, guilds by their week and the best clears of each dungeon, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
+ * Every player ranked by level, guilds by their week, the best clears of each dungeon and the season, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
  * growing on scroll. See docs/architecture/client.md → Leaderboard.
  */
 export class LeaderboardModal {
@@ -46,6 +49,9 @@ export class LeaderboardModal {
   private body: HTMLElement | null = null;
   private guilds: GuildLeaderboard | null = null;
   private dungeons: DungeonRecordsPanel | null = null;
+  private season: SeasonPanel | null = null;
+  private tab = 'players';
+  private hasSeason = false;
   private unsubscribe?: () => void;
   private search = '';
   private sortBy: SortMode = 'level';
@@ -63,7 +69,12 @@ export class LeaderboardModal {
 
   openDungeon(dungeonId: string): void {
     this.open();
-    this.showTab('dungeons', dungeonId);
+    this.showTab('dungeons', { dungeonId });
+  }
+
+  openSeason(part: SeasonPart): void {
+    this.open();
+    this.showTab('season', { part });
   }
 
   open(): void {
@@ -82,6 +93,7 @@ export class LeaderboardModal {
         <div class="leaderboard-tabs"></div>
         <div class="leaderboard-guilds social-panel" hidden></div>
         <div class="leaderboard-dungeons social-panel" hidden></div>
+        <div class="leaderboard-season social-panel" hidden></div>
         <div class="leaderboard-body social-panel">
           <div class="social-users-toolbar">
             <div class="social-toolbar-search">
@@ -114,6 +126,11 @@ export class LeaderboardModal {
     overlay.querySelector('.player-options-close')!.addEventListener('click', close);
     this.guilds = new GuildLeaderboard(overlay.querySelector('.leaderboard-guilds')!, this.gameClient);
     this.dungeons = new DungeonRecordsPanel(overlay.querySelector('.leaderboard-dungeons')!, this.gameClient, this.onUserClick);
+    this.season = new SeasonPanel(overlay.querySelector('.leaderboard-season')!, this.gameClient, this.onUserClick, (hasOne) => {
+      this.hasSeason = hasOne;
+      this.paintTabs();
+    });
+    this.season.ask();
     this.body!.addEventListener('click', (e) => this.onClick(e));
     wireSegments(overlay.querySelector('.leaderboard-tabs')!, tab => this.showTab(tab));
     this.showTab('players');
@@ -146,6 +163,8 @@ export class LeaderboardModal {
     this.guilds = null;
     this.dungeons?.destroy();
     this.dungeons = null;
+    this.season?.destroy();
+    this.season = null;
     if (!this.overlay) return;
     release(this.overlay);
     this.overlay.remove();
@@ -153,14 +172,27 @@ export class LeaderboardModal {
     this.body = null;
   }
 
-  private showTab(tab: string, dungeonId?: string): void {
+  private showTab(tab: string, { dungeonId, part }: { dungeonId?: string; part?: SeasonPart } = {}): void {
     if (!this.overlay || !this.body) return;
-    setHtml(this.overlay.querySelector('.leaderboard-tabs')!, renderSegments(TABS, tab));
+    this.tab = tab;
+    this.paintTabs();
     this.body.hidden = tab !== 'players';
     this.overlay.querySelector<HTMLElement>('.leaderboard-guilds')!.hidden = tab !== 'guilds';
     this.overlay.querySelector<HTMLElement>('.leaderboard-dungeons')!.hidden = tab !== 'dungeons';
+    this.overlay.querySelector<HTMLElement>('.leaderboard-season')!.hidden = tab !== 'season';
     if (tab === 'guilds') this.guilds?.show();
     if (tab === 'dungeons') this.dungeons?.show(dungeonId);
+    if (tab === 'season') this.season?.show(part);
+  }
+
+  /** The Season tab is only there when the world has a season to show. */
+  private paintTabs(): void {
+    const tabs = this.overlay?.querySelector('.leaderboard-tabs');
+    if (!tabs) return;
+    deferWhilePressed(tabs, () => {
+      setHtml(tabs, renderSegments(this.hasSeason || this.tab === SEASON_TAB.id ? [...TABS, SEASON_TAB] : TABS, this.tab));
+      tabs.querySelector('.ui-segment.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
   }
 
   private update(state: ServerStateMessage): void {

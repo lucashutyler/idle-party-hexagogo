@@ -89,6 +89,7 @@ describe('season scores in the game', () => {
     expect(clientMessageProblem({ type: 'request_season' })).toBeNull();
     for (let i = 0; i < 5; i++) expect(typeof world.pm.buildSeason('Ada')).toBe('object');
     expect(typeof world.pm.buildSeason('Ada')).toBe('string');
+    expect(typeof world.pm.buildSeason('Ada', { watching: true })).toBe('object');
   });
 });
 

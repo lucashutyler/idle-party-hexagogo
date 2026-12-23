@@ -1353,9 +1353,11 @@ export class PlayerManager {
     return { type: 'guild_leaderboard', ...this.guildScores.tables(this.guilds.getPlayerGuild(username)?.info.id ?? null) };
   }
 
-  buildSeason(username: string, now = Date.now()): ServerSeasonMessage | string {
+  /** `watching` is a super admin's view of the player, which mustn't use up the player's own requests. */
+  buildSeason(username: string, { watching = false } = {}, now = Date.now()): ServerSeasonMessage | string {
     const session = this.sessions.get(username);
-    if (!session || !takeToken(this.seasonBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    if (!session) return GUILD_LOOKUP_BUSY;
+    if (!watching && !takeToken(this.seasonBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
     return { type: 'season', ...this.seasons.view({ username, level: session.getLevel(), guildId: this.guilds.getPlayerGuild(username)?.info.id ?? null }) };
   }
 

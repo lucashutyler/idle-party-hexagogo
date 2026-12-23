@@ -3,15 +3,16 @@ import path from 'node:path';
 import { offsetToCube } from '../shared/src/hex/HexUtils';
 import { DEFAULT_MAP_ID } from '../shared/src/hex/MapSchema';
 import { guildBankDay } from '../shared/src/systems/GuildBankTypes';
+import type { SeasonLadder } from '../shared/src/systems/SeasonTypes';
 import { GAME_PORT } from './ports';
 
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -191,6 +192,7 @@ export function writePlayers(dataDir: string): void {
   }
   writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify(accounts));
   writeOldBattle(dataDir);
+  writeSeasons(dataDir);
 }
 
 export function patronGuild(project: string, retry: number): { id: string; name: string } {
@@ -225,6 +227,50 @@ function allianceGuilds(now: number): unknown[] {
       };
     };
     return [guild('Envoys', ['envoy', 'clerk']), guild('Heralds', ['herald'])];
+  }));
+}
+
+const SEASON_LADDERS = {
+  heroes: {
+    id: 'heroes', name: 'Wanderers of Every Road', board: { kind: 'player_xp', minLevel: 1, maxLevel: 999 },
+    rewards: [{ toRank: 1, cosmeticIds: [COSMETICS.title.id, COSMETICS.badge.id] }, { toRank: 10, cosmeticIds: [COSMETICS.badge.id] }],
+  },
+  guilds: { id: 'guilds', name: 'Guild Halls', board: { kind: 'guild_xp' }, rewards: [{ toRank: 3, cosmeticIds: [COSMETICS.badge.id] }] },
+  delvers: { id: 'delvers', name: 'Delvers', board: { kind: 'guild_clears' }, rewards: [] },
+} satisfies Record<string, SeasonLadder>;
+export const SEASON = { name: 'Season of the Long Lamps Along the Harbor', description: 'Light as many as you can before the tide turns.' };
+export const PAST_SEASONS = ['Season of Thaw', 'Season of Old Nets'];
+/** Far more than anyone earns while the tests run, so places stay put. */
+const SEASON_STEP = 100_000;
+
+/** A season under way that isn't in content, two that are over, and a prize the server still owes the laureates when it starts. */
+function writeSeasons(dataDir: string): void {
+  const [now, day] = [Date.now(), 86_400_000];
+  const [startsAt, endsAt] = [now - 40 * day, now + 12.2 * day];
+  const { heroes, guilds, delvers } = SEASON_LADDERS;
+  const place = (name: string) => (name.startsWith('laureate') ? 3 : name.startsWith('climber') ? 1 : 2);
+  const names = PROJECTS.flatMap(project => HERO_ROLES.map(role => heroName(role, project))).sort((a, b) => place(b) - place(a));
+  const past = (name: string, end: number, rows: object[], rest = {}) => ({
+    occurrence: `e2e_${end}@${end}`, name, startsAt: end - 80 * day, endsAt: end, ladders: [{ id: heroes.id, name: heroes.name, board: heroes.board, rows }], ...rest,
+  });
+  const laureates = PROJECTS.flatMap(project => [0, 1].map(retry => heroName('laureate', project, retry)));
+  mkdirSync(path.join(dataDir, 'season-standings'), { recursive: true });
+  writeFileSync(path.join(dataDir, 'season-standings', 'standings.json'), JSON.stringify({
+    current: {
+      occurrence: `e2e_lamps@${startsAt}`, startsAt, endsAt,
+      definition: {
+        id: 'e2e_lamps', ...SEASON, icon: '🏮', ladders: [heroes, guilds, delvers],
+        schedule: { kind: 'once', startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString() },
+      },
+      players: Object.fromEntries(names.map((name, i) => [name, { xp: (names.length - i) * SEASON_STEP, level: 12 }])),
+      guilds: { e2e_veterans: { xp: 50 * SEASON_STEP, clears: 1 }, [patronGuild('phone', 0).id]: { xp: 40 * SEASON_STEP, clears: 0 } },
+    },
+    past: [
+      past(PAST_SEASONS[0], startsAt, [...laureates.map(username => ({ rank: 1, username, score: 4_200 })), { rank: 7, username: 'gone_hero', score: 12 }], {
+        owed: laureates.map(username => ({ username, cosmeticIds: [COSMETICS.badge.id], places: [{ ladder: heroes.name, rank: 1 }] })),
+      }),
+      past(PAST_SEASONS[1], startsAt - 90 * day, []),
+    ],
   }));
 }
 
