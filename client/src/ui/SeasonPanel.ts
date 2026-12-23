@@ -31,7 +31,7 @@ function dateText(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function momentText(at: number): string {
+export function momentText(at: number): string {
   return new Date(at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
@@ -70,7 +70,7 @@ function titleHtml({ name, icon }: { name: string; icon?: string }): string {
   return `<div class="season-title">${icon ? `<span aria-hidden="true">${escapeHtml(icon)}</span> ` : ''}${escapeHtml(name)}</div>`;
 }
 
-function prizeHtml({ id, kind, name, emoji }: SeasonPrize): string {
+export function prizeHtml({ id, kind, name, emoji }: SeasonPrize): string {
   const badge = emoji ? `<span aria-hidden="true">${lookBadgeHtml({ badge: { id, emoji, name } })}</span>` : '';
   return `<span class="season-prize">${badge}<span><strong>${escapeHtml(name)}</strong> <span class="season-prize-kind">${COSMETIC_KIND_INFO[kind].label}</span></span></span>`;
 }
@@ -163,7 +163,7 @@ function hasSeason({ current, next, past }: ServerSeasonMessage): boolean {
 }
 
 /** Fills a picker without rewriting it for a new choice, so it keeps the focus. */
-function paintPicker(select: HTMLSelectElement, options: readonly { id: string; name: string }[], chosen: string | undefined): void {
+export function paintPicker(select: HTMLSelectElement, options: readonly { id: string; name: string }[], chosen: string | undefined): void {
   select.hidden = options.length < 2;
   setHtml(select, options.map(({ id, name }) => `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`).join(''));
   if (chosen !== undefined && select.value !== chosen) select.value = chosen;

@@ -30,6 +30,7 @@ export class WorldCache {
   private dungeons = new Map<string, DungeonDefinition>();
   private shops = new Map<string, ShopSummary>();
   private emotes = new Map<string, EmoteDefinition>();
+  private arenasExist = false;
   private roomsByNpc = new Map<string, WorldTileDefinition[]>();
   private startTile: { col: number; row: number } = { col: 0, row: 0 };
   private zoneLevels: Record<string, LevelBand> = {};
@@ -78,10 +79,12 @@ export class WorldCache {
       tileTypes?: Record<string, TileTypeDefinition>;
       shops?: Record<string, ShopSummary>;
       zoneLevels?: Record<string, LevelBand>;
+      hasArenas?: boolean;
     };
 
     this.startTile = data.startTile;
     this.zoneLevels = data.zoneLevels ?? {};
+    this.arenasExist = data.hasArenas ?? false;
     this.maps = data.maps ?? [{ id: DEFAULT_MAP_ID, name: 'Overworld', startTile: data.startTile }];
     if (!this.maps.some(m => m.id === this.currentMapId)) {
       this.currentMapId = data.defaultMapId ?? this.maps[0]?.id ?? DEFAULT_MAP_ID;
@@ -338,6 +341,10 @@ export class WorldCache {
   /** Get a dungeon definition by ID. */
   getDungeon(id: string): DungeonDefinition | undefined {
     return this.dungeons.get(id);
+  }
+
+  hasArenas(): boolean {
+    return this.arenasExist;
   }
 
   hasDice(): boolean {

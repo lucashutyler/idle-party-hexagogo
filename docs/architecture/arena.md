@@ -67,6 +67,16 @@ A super admin's view of a player gets the two requests answered, and can't chang
 
 On the ladder a player who is gone or suspended has `null` for a name. Teams with staff in them aren't listed.
 
+## Window
+
+`openArena` (`client/src/ui/ArenaWindow.ts`) is one window with a picker when there is more than one arena, and the tabs Team, Ladder and, when the arena has some, Tournaments. `arenaText.ts` writes the markup and `ArenaFeed` does the asking.
+
+- **Ways in.** Settings › Arena, the leaderboard's Arena tab (`ArenaLadderPanel`: the ladder, and a button to the window) and the arena notifications. `/api/world` carries `hasArenas` only when content has an arena; without it neither the row nor the tab is there. A view of a player has no Settings, so there the leaderboard is the way in.
+- **Opens on** the arena that was asked for, else one that waits for an answer, else one where the player has a team.
+- **Asking.** `ArenaFeed` asks when the window opens. Every 30 seconds it asks again if a time in the last answer has passed or a proposal is open, and once more after that, since a round takes a while to fight. A change shows as busy until `arenas` comes back, for at most 8 seconds. A refusal stays on screen until the next try.
+- **A match** (`ArenaMatchWindow.ts`) shows how it ended, both line-ups in the 3x3 grid with the reader's team first, and the log with the combat log's filters. `DuelLog` draws the log for this window and for guild battles. There is no live playback.
+- **The bracket** lists the rounds under each other on a phone, and side by side from 860px, where it scrolls sideways by itself.
+
 ## Staff
 
 The World Manager's Arenas tab edits them and shows `GET /api/admin/arena-status`: how many teams are signed up, sitting out and waiting, the next round and the tournaments. A master reset clears teams, matches and ratings, and keeps the prizes that are still owed.

@@ -56,7 +56,7 @@ A broadcast has a `topic`. `general` is the above. `world_event` uses `world_ann
 
 **Seasons** (`PlayerManager`, category `world_event`): `season_ended`, on in-app by default, goes to each player who won something, with their places and prizes. Its id is made from the season's id and start (letters, digits and dashes only, or a tapped push would be ignored), so a repeat after a crash adds no second entry. `season_started` is off by default. Tapping one opens the Season tab, on the season that ended (`payload.occurrence`) or the running one. See `content.md` → Seasons.
 
-**Arenas** (`PlayerManager`, category `world_event`): `arena_team_invite` goes to the others in the party when someone proposes a team, and `arena_tournament_result` to everyone who entered a tournament, with their place and prizes, once even after a crash. Both are on in-app. `arena_round_result` is off by default, since rounds repeat all day. Tapping one goes to `{ kind: 'arena', arenaId? }`, which does nothing until the arena window exists. See `arena.md`.
+**Arenas** (`PlayerManager`, category `world_event`): `arena_team_invite` goes to the others in the party when someone proposes a team, and `arena_tournament_result` to everyone who entered a tournament, with their place and prizes, once even after a crash. Both are on in-app. `arena_round_result` is off by default, since rounds repeat all day. Tapping one opens the arena window on that arena (`{ kind: 'arena', arenaId? }`). See `arena.md`.
 
 **Timed bosses** are told by a server chat line only. A notification would hook onto `BossSchedules.onAnnounce` (`content.md` → Timed bosses).
 
@@ -109,7 +109,7 @@ Clicking a notification (dropdown row or live toast) can navigate the player to 
 | `trade_proposed`, `trade_countered` | Social → Party, plus the trade window if the trade is still open | That is where the offer is answered. |
 | `market_sold`, `market_unsold` | Hero, with the Market open on My listings | What is still for sale is there. |
 | `season_started`, `season_ended` | Leaderboard → Season, on the running season or the past ones | The final standings are there. |
-| `arena_team_invite`, `arena_round_result`, `arena_tournament_result` | `{ kind: 'arena', arenaId? }`, a no-op for now | The arena window isn't built yet. |
+| `arena_team_invite`, `arena_round_result`, `arena_tournament_result` | The arena window, on that arena | The answer to give, the match log and the bracket are there. |
 | Any `category: 'quest'` event | Quest log | The quest is listed there. |
 | `auto_retreat` | Settings → Player Options (`{ kind: 'options' }`) | The notification's only action is changing the auto-retreat threshold there. |
 | Everything else (e.g. `friend_request_accepted`) | No-op | Informational only — nothing left to act on. |

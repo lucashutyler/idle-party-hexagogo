@@ -27,6 +27,8 @@ export const EN = {
   'settings.codex.sub': "Monsters, items and rooms you've discovered",
   'settings.leaderboard': 'Leaderboard',
   'settings.leaderboard.sub': 'Players, guilds and dungeon records',
+  'settings.arena': 'Arena',
+  'settings.arena.sub': 'Your team, its matches and tournaments',
   'settings.redeem': 'Redeem a code',
   'settings.redeem.sub': 'Turn a gift code into a gift',
   'settings.options': 'Player Options',

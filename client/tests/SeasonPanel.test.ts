@@ -185,7 +185,7 @@ describe('SeasonPanel', () => {
 describe('the Season tab of the leaderboard', () => {
   const open = (use: (modal: LeaderboardModal) => void) => {
     const fake = fakeClient();
-    const modal = new LeaderboardModal(fake.client as unknown as GameClient, {} as WorldCache, vi.fn());
+    const modal = new LeaderboardModal(fake.client as unknown as GameClient, { hasArenas: () => false } as WorldCache, vi.fn());
     use(modal);
     return { ...fake, modal, tabs: () => [...document.querySelectorAll('.leaderboard-tabs .ui-segment')].map(el => el.textContent) };
   };

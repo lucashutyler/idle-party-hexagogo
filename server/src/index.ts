@@ -298,7 +298,7 @@ app.get('/api/world', requireAuth, (req, res) => {
   const shops = Object.fromEntries(
     Object.values(gameLoop.contentStore.getAllShops()).map(shop => [shop.id, toShopSummary(shop)]),
   );
-  res.json({ ...worldData, shops });
+  res.json({ ...worldData, shops, ...([...gameLoop.contentStore.arenaList()].length > 0 ? { hasArenas: true } : {}) });
 });
 
 app.use('/api/themes', createThemeRoutes(() => gameLoop.contentStore));

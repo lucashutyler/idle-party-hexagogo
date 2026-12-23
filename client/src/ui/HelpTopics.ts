@@ -1,4 +1,4 @@
-import { SEASON_GUILD_MEMBER_DAYS } from '@idle-party-rpg/shared';
+import { ARENA_PROPOSAL_HOURS, SEASON_GUILD_MEMBER_DAYS } from '@idle-party-rpg/shared';
 import { escapeHtml } from './ItemIcon';
 
 export interface HelpTopic {
@@ -165,6 +165,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       'Where a world has seasons, the Leaderboard has a Season tab: ladders that start at zero for everyone and run until a set day. You stay on the first ladder you earn XP on, even when you gain levels.',
       `When it ends, the top places win titles and badges. They arrive by themselves, even while you are away. If a guild wins, each member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end gets the prize.`,
       'Only the ladders start again. Your levels, gear, gold and quests stay as they are.',
+    ],
+  },
+  {
+    id: 'arenas',
+    title: 'Arenas',
+    body: [
+      `Where a world has arenas, Settings has an Arena row and the Leaderboard an Arena tab. A party of the right size signs up as a team, once everyone in it has agreed within ${ARENA_PROPOSAL_HOURS} hours. Hired fighters can\'t join.`,
+      'The server then fights your matches against teams of similar rating, also while you are away. You fight as you are at that moment, without potions, and stay in your room. You lose nothing but rating.',
+      'Arena, then Team, has your latest matches with their logs. Anyone in the team can withdraw it. Some arenas have tournaments, which can give titles and badges.',
     ],
   },
   {
