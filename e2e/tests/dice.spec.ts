@@ -36,10 +36,13 @@ test('a dice table says its odds, rolls for gold, and staff can only look', asyn
   await expect(shop.getByRole('button', { name: /^Under 7/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(shop.getByRole('button', { name: /^Under 7/ })).toContainText('A win gives you 100 gold');
   const purse = async () => Number((await shop.locator('.shop-gold').textContent())!.replace(/\D/g, ''));
-  await roll.click();
+  await roll.focus();
+  await page.keyboard.press('Enter');
   const result = shop.locator('.dice-result');
   await expect(result).toContainText('You rolled');
-  await expect(shop.locator('.dice-left')).toContainText('You can stake 1,005 gold more today, of 1,055 a day.');
+  await expect(shop.locator('.dice-left')).toContainText('You can stake 100,005 gold more today, of 100,055 a day.');
+  await expect(shop.getByRole('status')).toHaveText(/^You rolled .*(gone|more)\.$/);
+  await expect(roll).toBeFocused();
   const won = (await result.textContent())!.includes('wins');
   // Fights pay gold meanwhile, so the purse can only be told from below.
   expect(await purse()).toBeGreaterThanOrEqual(GAMBLER_GOLD + (won ? 50 : -50));
@@ -49,8 +52,8 @@ test('a dice table says its odds, rolls for gold, and staff can only look', asyn
   await page.reload();
   await splashGone(page);
   await openDice(page);
-  await expect(shop.locator('.dice-left')).toContainText('You can stake 1,005 gold more today');
-  await shop.getByRole('button', { name: '1,000 gold', exact: true }).click();
+  await expect(shop.locator('.dice-left')).toContainText('You can stake 100,005 gold more today');
+  await shop.getByRole('button', { name: '100,000 gold', exact: true }).click();
   await expect(shop.locator('.dice-left')).toContainText('Not enough gold for this stake.');
 
   const { project, retry } = test.info();
@@ -62,11 +65,11 @@ test('a dice table says its odds, rolls for gold, and staff can only look', asyn
   await staff.goto(`/index.html?view=${view.id}`);
   await splashGone(staff);
   const seen = await openDice(staff);
-  await expect(seen.locator('.dice-left')).toContainText('You can stake 1,005 gold more today');
+  await expect(seen.locator('.dice-left')).toContainText('You can stake 100,005 gold more today');
   await seen.getByRole('button', { name: /^Over 7/ }).click();
   await seen.getByRole('button', { name: /^Roll for/ }).click();
   await expect(seen.locator('.shop-notice')).toContainText('only looking');
-  await expect(seen.locator('.dice-left')).toContainText('You can stake 1,005 gold more today');
+  await expect(seen.locator('.dice-left')).toContainText('You can stake 100,005 gold more today');
   await staffContext.close();
 });
 

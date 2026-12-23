@@ -120,7 +120,13 @@ describe('ShopPopup dice', () => {
   const text = (selector: string) => document.querySelector(selector)!.textContent;
   const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
   const rollButton = () => document.querySelector<HTMLButtonElement>('.dice-roll')!;
-  afterEach(() => { document.body.innerHTML = ''; });
+  const spoken = () => text('.shop-popup > [role="status"].visually-hidden');
+  const held = () => rollButton().getAttribute('aria-disabled') === 'true';
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
 
   it('has a tab only where there is a table', () => {
     const t = setup();
@@ -139,8 +145,10 @@ describe('ShopPopup dice', () => {
     expect([...document.querySelectorAll('.dice-bet')].map(b => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
       'Under 7 Wins 15 of 36 rolls (42%) A win gives you 20 gold', 'Exactly 7 Wins 6 of 36 rolls (17%) A win gives you 50 gold', 'Over 7 Wins 15 of 36 rolls (42%) A win gives you 20 gold',
     ]);
-    expect(text('.dice-left')).toContain('100 gold more today, of 100 a day');
-    expect(rollButton().disabled).toBe(true);
+    expect(text('.dice-left')).toBe('Pick a bet. You can stake 100 gold more today, of 100 a day. The day starts at 00:00 UTC.');
+    expect(held()).toBe(true);
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).not.toHaveBeenCalled();
     expect(unnamedControls(document.body)).toEqual([]);
     t.push({ diceTable: { ...TABLE, sevenPays: 3 } });
     expect(text('.dice-loss')).toMatch(/17 of every 100.*Exactly 7 about 50/);
@@ -156,11 +164,13 @@ describe('ShopPopup dice', () => {
     click('.dice-roll');
     expect(t.gameClient.sendPlayDice.mock.calls).toEqual([[40, 'seven', 5]]);
     t.diceResult({ dice: [3, 4], bet: 'seven', stake: 40, paid: 200 });
+    vi.advanceTimersByTime(1_000);
     expect(text('.dice-result')).toContain('You rolled 3 and 4, which makes 7. Exactly 7 wins: you get 200 gold, your 40 back and 160 more.');
     t.push({ gold: 260, staked: 40 });
     click('.dice-roll');
     expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(2);
     t.diceResult({ dice: [1, 1], bet: 'seven', stake: 40, paid: 0 });
+    vi.advanceTimersByTime(1_000);
     expect(text('.dice-result')).toContain('Exactly 7 loses, and your 40 gold are gone.');
     t.popup.hide();
   });
@@ -172,12 +182,87 @@ describe('ShopPopup dice', () => {
     t.serverError('No dice table here');
     expect(text('.shop-notice')).toBe('No dice table here');
     click('[data-dice-stake="40"]');
-    expect(text('.dice-left')).toContain('You can only stake 30 gold more today.');
+    expect(text('.dice-left')).toBe('You can only stake 30 gold more today. The limit is 100 gold a day. The day starts at 00:00 UTC.');
     t.push({ staked: 95 });
-    expect(text('.dice-left')).toContain('You have staked all you can today.');
+    expect(text('.dice-left')).toBe('You can only stake 5 gold more today, less than the smallest stake here. The limit is 100 gold a day. The day starts at 00:00 UTC.');
+    t.push({ staked: 100 });
+    expect(text('.dice-left')).toBe('You have staked all you can today. The limit is 100 gold a day. The day starts at 00:00 UTC.');
     t.push({ staked: 0, gold: 30 });
     expect(text('.dice-left')).toContain('Not enough gold for this stake.');
-    expect(rollButton().disabled).toBe(true);
+    expect(held()).toBe(true);
+    t.popup.hide();
+  });
+
+  it('shows and says each roll, even when the same dice come up twice', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    click('[data-dice-bet="under"]');
+    const region = document.querySelector('.shop-popup > [role="status"].visually-hidden')!;
+    for (let roll = 1; roll <= 2; roll++) {
+      click('.dice-roll');
+      expect(text('.dice-result')).toBe('Rolling…');
+      expect(spoken()).toBe('');
+      expect(held()).toBe(true);
+      t.diceResult({ dice: [5, 5], bet: 'under', stake: 10, paid: 0 });
+      t.push({ staked: 10 * roll });
+      expect(text('.dice-result')).toBe('Rolling…');
+      vi.advanceTimersByTime(1_000);
+      expect(text('.dice-result')).toContain('You rolled 5 and 5');
+      expect(spoken()).toBe('You rolled 5 and 5, which makes 10. Under 7 loses, and your 10 gold are gone.');
+      expect(held()).toBe(false);
+    }
+    expect(region.isConnected).toBe(true);
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(2);
+    t.popup.hide();
+  });
+
+  it('never rolls faster than the server allows, and recovers from a refusal and then no answer', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    click('[data-dice-bet="under"]');
+    click('.dice-roll');
+    t.serverError('Wait a few seconds', 'rate_limited');
+    expect(text('.shop-notice')).toBe('Wait a few seconds');
+    vi.advanceTimersByTime(900);
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(100);
+    expect(held()).toBe(false);
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(4_900);
+    expect(held()).toBe(true);
+    expect(text('.dice-result')).toBe('Rolling…');
+    vi.advanceTimersByTime(100);
+    expect(held()).toBe(false);
+    expect(text('.dice-result')).toBe('');
+    expect(text('.shop-notice')).toContain('didn\'t answer');
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(3);
+    t.popup.hide();
+  });
+
+  it('keeps focus on Roll when the roll was the last one allowed', () => {
+    const t = setup({ stock: [], diceTable: TABLE, staked: 90 });
+    click('[data-dice-bet="under"]');
+    rollButton().focus();
+    click('.dice-roll');
+    t.push({ staked: 100 });
+    t.diceResult({ dice: [5, 5], bet: 'under', stake: 10, paid: 0 });
+    vi.advanceTimersByTime(1_000);
+    expect(held()).toBe(true);
+    expect(rollButton().disabled).toBe(false);
+    expect(document.activeElement).toBe(rollButton());
+    t.popup.hide();
+  });
+
+  it('forgets a roll when the shop closes', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    click('[data-dice-bet="under"]');
+    click('.dice-roll');
+    t.popup.hide();
+    vi.advanceTimersByTime(6_000);
+    t.popup.show(t.gameClient.lastState);
+    expect(t.q('.shop-notice')).toBeNull();
+    expect(text('.dice-result')).toBe('');
     t.popup.hide();
   });
 });

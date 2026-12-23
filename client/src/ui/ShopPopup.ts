@@ -1,6 +1,6 @@
 import { OFFLINE_NOTICE, isUnreadRefusal, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
-import type { ServerStateMessage } from '@idle-party-rpg/shared';
+import type { ServerDiceResultMessage, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { SellLine, PricedShop, PricedShopCosmetic, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
 import {
   baseItemId,
@@ -25,7 +25,7 @@ import { renderItemPopupContent } from './ItemPopup';
 import { renderEquipCompareBlock } from './EquipCompare';
 import { renderTrackedImg } from './assets';
 import { cosmeticKindLabel, cosmeticSwatchHtml } from './look';
-import { diceBlockedText, diceTableHtml } from './diceTable';
+import { diceBlockedText, diceResultText, diceTableHtml } from './diceTable';
 import type { DicePurse, DiceView } from './diceTable';
 import { deferWhilePressed } from './render';
 import { itemCellName } from './runes';
@@ -40,6 +40,10 @@ type ShopMode = 'buy' | 'sell' | 'hire' | 'services' | 'cosmetics' | 'dice';
 
 /** A roll with no answer by then was lost with the connection. */
 const DICE_ANSWER_MS = 5_000;
+/** The server allows one roll a second over time, so a quicker one would be refused. See `play_dice` in WsRateLimiter. */
+const DICE_ROLL_MS = 1_000;
+const DICE_NO_ANSWER = 'The dice table didn\'t answer. Check your gold before you roll again.';
+const NO_DICE: DiceView = { stake: 0, bet: null, result: null, rolling: false };
 
 const UNKNOWN_ITEM = 'Unknown item';
 
@@ -95,8 +99,10 @@ export class ShopPopup {
   private pendingSell: PendingSell | null = null;
   private pendingBulkSale: PendingBulkSale | null = null;
   private pendingCosmetic: PendingCosmetic | null = null;
-  private dice: DiceView = { stake: 0, bet: null, result: null };
-  private pendingRollAt: number | null = null;
+  private dice: DiceView = NO_DICE;
+  private roll: { sentAt: number; answered: boolean; timer: number } | null = null;
+  /** Stays on the page between repaints: a status region that arrives with its text in it may not be read out. */
+  private readonly spoken = document.createElement('div');
   private unsubscribeDice: (() => void) | null = null;
   /** Stacks picked for a bulk sale; null while not picking. */
   private selected: Set<string> | null = null;
@@ -117,6 +123,8 @@ export class ShopPopup {
     this.overlay = document.createElement('div');
     this.overlay.className = 'shop-overlay';
     this.overlay.style.display = 'none';
+    this.spoken.className = 'visually-hidden';
+    this.spoken.setAttribute('role', 'status');
     this.overlay.addEventListener('click', (e) => {
       if (e.target === this.overlay || (e.target instanceof Element && e.target.closest('.shop-close'))) this.hide();
     });
@@ -134,8 +142,7 @@ export class ShopPopup {
     this.mode = shop.inventory.length > 0 ? 'buy' : hasOffers ? 'hire' : hasServices ? 'services' : shop.cosmetics ? 'cosmetics' : shop.diceTable ? 'dice' : 'buy';
     this.view = { kind: 'grid' };
     this.notice = null;
-    this.dice = { stake: 0, bet: null, result: null };
-    this.pendingRollAt = null;
+    this.forgetDice();
     this.lastRenderKey = '';
     this.renderCurrentView(state);
     this.overlay.style.display = 'flex';
@@ -155,9 +162,7 @@ export class ShopPopup {
 
     this.unsubscribeDice?.();
     this.unsubscribeDice = this.gameClient.onDiceResult((result) => {
-      this.pendingRollAt = null;
-      this.dice = { ...this.dice, result };
-      deferWhilePressed(this.overlay, () => this.refresh());
+      this.answerRoll(result);
     });
 
     this.unsubscribeError?.();
@@ -189,8 +194,8 @@ export class ShopPopup {
       } else if (this.pendingCosmetic) {
         this.pendingCosmetic = null;
         this.setNotice(message);
-      } else if (this.pendingRollAt !== null) {
-        this.pendingRollAt = null;
+      } else if (this.roll && !this.roll.answered) {
+        this.answerRoll(null);
         this.setNotice(message);
       } else {
         return;
@@ -210,7 +215,7 @@ export class ShopPopup {
     this.unsubscribeError = null;
     this.unsubscribeDice?.();
     this.unsubscribeDice = null;
-    this.pendingRollAt = null;
+    this.forgetDice();
     this.lastRenderKey = '';
     this.renderedPlace = '';
     this.focusKey = null;
@@ -326,8 +331,25 @@ export class ShopPopup {
     }
 
     this.renderedPlace = place;
-    if (scroll) this.writeScroll(scroll);
+    this.writeScroll(scroll ?? { list: 0, popup: 0 });
     if (hadFocus) this.restoreFocus();
+  }
+
+  /** Swaps the window's contents but keeps the window, and the status region in it. */
+  private paint(html: string): void {
+    const template = document.createElement('template');
+    template.innerHTML = html.trim();
+    const next = template.content.firstElementChild!;
+    const popup = this.overlay.querySelector('.shop-popup');
+    if (!popup) {
+      next.append(this.spoken);
+      this.overlay.replaceChildren(next);
+      return;
+    }
+    popup.className = next.className;
+    popup.setAttribute('aria-label', next.getAttribute('aria-label') ?? '');
+    for (const child of [...popup.childNodes]) if (child !== this.spoken) child.remove();
+    popup.prepend(...next.childNodes);
   }
 
   private rememberFocus(): boolean {
@@ -338,7 +360,8 @@ export class ShopPopup {
   }
 
   private restoreFocus(): void {
-    if (this.overlay.contains(document.activeElement) && document.activeElement !== this.overlay) return;
+    const active = document.activeElement;
+    if (this.overlay.contains(active) && active !== this.overlay && !active?.matches('.shop-popup')) return;
     const controls = this.overlay.querySelectorAll<HTMLElement>('[data-focus-key]');
     const control = [...controls].find(el => el.dataset.focusKey === this.focusKey);
     if (control) control.focus({ preventScroll: true });
@@ -594,11 +617,44 @@ export class ShopPopup {
     const state = this.gameClient.lastState;
     const table = state?.shopDefinition?.diceTable;
     const { stake, bet } = this.dice;
-    if (!state || !table || !bet || diceBlockedText(table, this.dice, ShopPopup.dicePurse(state))) return;
-    if (this.pendingRollAt !== null && Date.now() - this.pendingRollAt < DICE_ANSWER_MS) return;
-    if (this.gameClient.sendPlayDice(stake, bet, dicePays(table, bet))) this.pendingRollAt = Date.now();
-    else this.setNotice(OFFLINE_NOTICE);
+    if (this.roll || !state || !table || !bet || diceBlockedText(table, this.dice, ShopPopup.dicePurse(state))) return;
+    if (this.gameClient.sendPlayDice(stake, bet, dicePays(table, bet))) {
+      this.spoken.textContent = '';
+      this.dice = { ...this.dice, result: null, rolling: true };
+      const timer = window.setTimeout(() => {
+        this.setNotice(DICE_NO_ANSWER);
+        this.endRoll(null);
+      }, DICE_ANSWER_MS);
+      this.roll = { sentAt: Date.now(), answered: false, timer };
+    } else {
+      this.setNotice(OFFLINE_NOTICE);
+    }
     this.rerender();
+  }
+
+  /** Every roll takes `DICE_ROLL_MS`, so the same dice twice still look like two rolls. */
+  private answerRoll(result: ServerDiceResultMessage | null): void {
+    if (!this.roll) {
+      this.endRoll(result);
+      return;
+    }
+    window.clearTimeout(this.roll.timer);
+    this.roll.answered = true;
+    this.roll.timer = window.setTimeout(() => this.endRoll(result), Math.max(0, this.roll.sentAt + DICE_ROLL_MS - Date.now()));
+  }
+
+  private endRoll(result: ServerDiceResultMessage | null): void {
+    this.roll = null;
+    this.dice = { ...this.dice, result, rolling: false };
+    this.spoken.textContent = result ? diceResultText(result) : '';
+    deferWhilePressed(this.overlay, () => this.refresh());
+  }
+
+  private forgetDice(): void {
+    if (this.roll) window.clearTimeout(this.roll.timer);
+    this.roll = null;
+    this.dice = NO_DICE;
+    this.spoken.textContent = '';
   }
 
   private static sellRateHtml(state: ServerStateMessage): string {
@@ -660,7 +716,7 @@ export class ShopPopup {
     const canSell = this.mode === 'sell'
       && saleLines(state, listUnequippedEntries(char.inventory).map(([itemId]) => itemId)).length > 0;
 
-    this.overlay.innerHTML = `
+    this.paint(`
       <div class="shop-popup${canSell ? ' shop-has-bar' : ''}" role="dialog" aria-label="${escapeHtml(shop.name)}">
         ${this.headerHtml(shop.name, char.gold)}
         ${this.noticeHtml()}
@@ -676,7 +732,7 @@ export class ShopPopup {
         ${listHtml}
         ${canSell ? this.sellBarHtml(state) : ''}
       </div>
-    `;
+    `);
 
     this.overlay.querySelector('.shop-bulk-start')?.addEventListener('click', () => {
       this.selected = new Set();
@@ -938,7 +994,7 @@ export class ShopPopup {
         </button>`)
       .join('');
 
-    this.overlay.innerHTML = `
+    this.paint(`
       <div class="shop-popup shop-replace-view" role="dialog" aria-label="Make room for ${escapeHtml(offer.name)}">
         ${this.headerHtml(`Make room for ${offer.name}?`, null)}
         <div class="shop-hire-row">
@@ -959,7 +1015,7 @@ export class ShopPopup {
           <button class="item-popup-btn item-popup-btn-secondary shop-replace-cancel">Cancel</button>
         </div>
       </div>
-    `;
+    `);
 
     for (const btn of this.overlay.querySelectorAll<HTMLElement>('.shop-replace-confirm')) {
       btn.addEventListener('click', () => {
@@ -1059,7 +1115,7 @@ export class ShopPopup {
     });
     const disabled = canAfford ? '' : ' disabled';
 
-    this.overlay.innerHTML = `
+    this.paint(`
       <div class="shop-popup shop-detail-view" role="dialog" aria-label="${escapeHtml(shop.name)}">
         ${this.headerHtml(shop.name, char.gold)}
         ${this.noticeHtml()}
@@ -1078,7 +1134,7 @@ export class ShopPopup {
           </div>
         </div>
       </div>
-    `;
+    `);
 
     const updateQty = () => {
       view.qty = qty;
@@ -1150,7 +1206,7 @@ export class ShopPopup {
       codexLink: true,
     });
 
-    this.overlay.innerHTML = `
+    this.paint(`
       <div class="shop-popup shop-detail-view" role="dialog" aria-label="${escapeHtml(shop.name)}">
         ${this.headerHtml(shop.name, char.gold)}
         ${this.noticeHtml()}
@@ -1169,7 +1225,7 @@ export class ShopPopup {
           </div>
         </div>
       </div>
-    `;
+    `);
 
     const updateQty = () => {
       view.qty = qty;

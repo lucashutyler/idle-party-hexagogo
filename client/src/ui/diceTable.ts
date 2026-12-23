@@ -6,6 +6,7 @@ export interface DiceView {
   stake: number;
   bet: DiceBet | null;
   result: ServerDiceResultMessage | null;
+  rolling: boolean;
 }
 
 export interface DicePurse {
@@ -19,11 +20,17 @@ export function diceLeftToday(table: DiceTable, stakedToday: number): number {
   return Math.max(0, table.dailyStakeLimit - stakedToday);
 }
 
+function dayLimitText(table: DiceTable, stake: number, stakedToday: number): string | null {
+  const left = diceLeftToday(table, stakedToday);
+  if (left === 0) return 'You have staked all you can today.';
+  if (left < table.stakes[0]) return `You can only stake ${gold(left)} more today, less than the smallest stake here.`;
+  return stake > left ? `You can only stake ${gold(left)} more today.` : null;
+}
+
 /** Why this roll can't be made, or null. */
 export function diceBlockedText(table: DiceTable, { stake, bet }: DiceView, { gold: purse, stakedToday }: DicePurse): string | null {
-  const left = diceLeftToday(table, stakedToday);
-  if (left < table.stakes[0]) return 'You have staked all you can today.';
-  if (stake > left) return `You can only stake ${gold(left)} more today.`;
+  const overLimit = dayLimitText(table, stake, stakedToday);
+  if (overLimit) return overLimit;
   if (stake > purse) return 'Not enough gold for this stake.';
   return bet ? null : 'Pick a bet.';
 }
@@ -58,16 +65,24 @@ function stakeHtml(stake: number, picked: number): string {
   return `<button type="button" class="dice-choice dice-stake" data-dice-stake="${stake}" data-focus-key="dice:stake:${stake}" aria-pressed="${stake === picked}">${gold(stake)}</button>`;
 }
 
+function leftHtml(table: DiceTable, view: DiceView, purse: DicePurse): string {
+  const limit = table.dailyStakeLimit.toLocaleString();
+  const today = dayLimitText(table, view.stake, purse.stakedToday)
+    ? `The limit is ${limit} gold a day.`
+    : `You can stake ${gold(diceLeftToday(table, purse.stakedToday))} more today, of ${limit} a day.`;
+  return [diceBlockedText(table, view, purse), today, 'The day starts at 00:00 UTC.'].filter(Boolean).join(' ');
+}
+
 export function diceTableHtml(table: DiceTable, view: DiceView, purse: DicePurse): string {
-  const blocked = diceBlockedText(table, view, purse);
+  const held = view.rolling || diceBlockedText(table, view, purse) !== null;
   const faces = view.result ? `<span class="dice-faces" aria-hidden="true">${view.result.dice.map(face => `<span class="dice-face">${face}</span>`).join('')}</span>` : '';
   return `<div class="dice-table">
     <p class="dice-rules">Two dice are rolled. Bet on what they add up to. It's for fun and for gold only.</p>
     <p class="dice-loss">${lossText(table)}</p>
     <div class="dice-group" role="group" aria-label="Your stake">${table.stakes.map(stake => stakeHtml(stake, view.stake)).join('')}</div>
     <div class="dice-group" role="group" aria-label="Your bet">${DICE_BET_IDS.map(bet => betHtml(table, view, bet)).join('')}</div>
-    <div class="dice-result" role="status">${faces}<span>${view.result ? diceResultText(view.result) : ''}</span></div>
-    <button type="button" class="item-popup-btn item-popup-btn-primary dice-roll" data-focus-key="dice:roll" aria-describedby="dice-left"${blocked ? ' disabled' : ''}>Roll for ${gold(view.stake)}</button>
-    <p class="dice-left" id="dice-left">${blocked ? `${blocked} ` : ''}You can stake ${gold(diceLeftToday(table, purse.stakedToday))} more today, of ${table.dailyStakeLimit.toLocaleString()} a day. The day starts at 00:00 UTC.</p>
+    <div class="dice-result">${faces}<span>${view.rolling ? 'Rolling…' : view.result ? diceResultText(view.result) : ''}</span></div>
+    <button type="button" class="item-popup-btn item-popup-btn-primary dice-roll" data-focus-key="dice:roll" aria-describedby="dice-left"${held ? ' aria-disabled="true"' : ''}>Roll for ${gold(view.stake)}</button>
+    <p class="dice-left" id="dice-left">${leftHtml(table, view, purse)}</p>
   </div>`;
 }

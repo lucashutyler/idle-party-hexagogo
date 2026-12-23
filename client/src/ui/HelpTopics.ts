@@ -183,6 +183,11 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
+/** Topics for this world: dice are only mentioned where a shop has a table. */
+export function helpTopics(hasDice: boolean): readonly HelpTopic[] {
+  return hasDice ? HELP_TOPICS : HELP_TOPICS.filter(({ id }) => id !== 'dice');
+}
+
 /** One closed-by-default section per topic; the first starts open. */
 export function helpHtml(topics: readonly HelpTopic[] = HELP_TOPICS): string {
   const sections = topics.map((topic, index) => `

@@ -336,6 +336,10 @@ export class WorldCache {
     return this.dungeons.get(id);
   }
 
+  hasDice(): boolean {
+    return [...this.shops.values()].some(shop => shop.hasDice);
+  }
+
   /** Name and offer kinds of a shop; the stock itself only arrives for the current room. */
   getShop(id: string): ShopSummary | undefined {
     return this.shops.get(id);

@@ -563,7 +563,7 @@ A cosmetic changes how a player looks and nothing else. `CosmeticDefinition` (`s
 
 ## Dice tables
 
-A shop can have a dice game that takes gold out of the world: `ShopDefinition.diceTable: { stakes, dailyStakeLimit, evenPays, sevenPays }` (`shared/src/systems/DiceTypes.ts`). No shop has one until it is authored, and nothing about dice shows in a world without one.
+A shop can have a dice game that takes gold out of the world: `ShopDefinition.diceTable: { stakes, dailyStakeLimit, evenPays, sevenPays }` (`shared/src/systems/DiceTypes.ts`). No shop has one until it is authored, and nothing about dice shows in the game in a world without one: no tab, and no Help topic (`helpTopics`). The Privacy Notice always mentions the daily count.
 
 Players bet on what two dice add up to. The chances come from the dice and can't be tuned: **Under 7** and **Over 7** win 15 of the 36 rolls, **Exactly 7** wins 6. `evenPays` and `sevenPays` are what a win gives back in all for each gold staked. With 2 and 5, every bet gives back 83% on average.
 
@@ -572,6 +572,7 @@ Players bet on what two dice add up to. The chances come from the dice and can't
 - **Before adding one**, whoever runs the server should check the rules on simulated gambling and players' ages where their game is offered. The World Manager form and the MCP cheat sheet say so.
 - **Rolling.** `play_dice { stake, bet, seenPays }` → `dice_result { dice, bet, stake, paid }`, or an `error`. The server rolls (`crypto.randomInt`, `server/src/game/DiceLedger.ts`). `PlayerSession.playDice` checks, takes the stake, rolls and pays in one synchronous step, so two rolls can't use the same gold and a lost answer can't be rolled again. The result is also in the player's combat log. It refuses, before any roll: no table in this room, a stake or bet the table lacks, a payout lower than `seenPays`, too little gold, over the daily limit, and a purse without room for a win.
 - **Daily limit.** `dailyStakeLimit` counts gold staked, not lost, per UTC day over every table together: with different limits, each table compares its own with the same count. It is saved as `PlayerSaveData.dice`, in the same file as the gold, so it outlasts a restart, a new name and a master reset. `state.diceStakedToday` tells the player, only in a room with a table.
+- **Pace.** The server takes one roll a second over time (`play_dice` in `TYPE_BUDGETS`). The client shows "Rolling…" and holds the button for that second, so it isn't refused and the same dice twice still look like two rolls. With no answer in 5 seconds it says so and lets go.
 - **Totals**: `gold_dice_staked` (out) and `gold_dice_won` (back), so the economy report nets them.
 
 ## Sale prices

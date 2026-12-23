@@ -54,7 +54,8 @@ export const BUSY_NAME = 'Market Cross';
 /** The only room with a shop that sells dyes and companions. */
 const LOOKS_ROOM = { col: 6, row: 3 };
 export const LOOKS_SHOP = 'The Painted Peddler';
-export const DICE_TABLE = { stakes: [5, 50, 250, 1_000], dailyStakeLimit: 1_055, evenPays: 2, sevenPays: 5 };
+/** The last stake is more than the hero can win in fights while the whole suite runs. */
+export const DICE_TABLE = { stakes: [5, 50, 250, 100_000], dailyStakeLimit: 100_055, evenPays: 2, sevenPays: 5 };
 export const COSMETICS = {
   dusk: { id: 'e2e_dusk', kind: 'dye', name: 'Harbor Dusk', description: 'Red going to gold.', colors: ['#7a1020', '#e0b040'] },
   hedgehog: { id: 'e2e_hedgehog', kind: 'companion', name: 'Hedgehog of the Old Road', description: 'It naps through every fight.', emoji: '🦔' },
