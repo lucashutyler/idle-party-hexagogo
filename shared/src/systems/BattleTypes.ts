@@ -773,6 +773,16 @@ export interface ClientDrinkElixirMessage {
   itemId: string;
 }
 
+/** Read a combat scroll in the fight under way, on the player or hire standing at `targetPos`. */
+export interface ClientUseCombatScrollMessage {
+  type: 'use_combat_scroll';
+  battleId: number;
+  itemId: string;
+  targetPos: number;
+  /** `reset_skill` only. May be left out for a hire, whose longest charge is then picked. */
+  skillId?: string;
+}
+
 export interface ClientCraftCancelMessage {
   type: 'craft_cancel';
   index: number;
@@ -894,6 +904,7 @@ export type ClientMessage =
   | ClientArtisanOrderMessage
   | ClientSetPotionBeltMessage
   | ClientDrinkElixirMessage
+  | ClientUseCombatScrollMessage
   | ClientCommissionRequestMessage
   | ClientCommissionRespondMessage
   | ClientCommissionWithdrawMessage

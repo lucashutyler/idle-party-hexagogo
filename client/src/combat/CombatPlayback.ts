@@ -661,9 +661,16 @@ export class CombatPlayback {
           setEnragedStatus(src, amount);
         }
         break;
+      case 'skill_ready': {
+        const skill = dst?.skills?.find(s => s.id === ev.skillId);
+        if (skill) skill.remainingMs = 0;
+        break;
+      }
       case 'cleanse':
         if (dst) {
-          if (dst.side === 'player') {
+          if (ev.name) {
+            dst.statuses = dst.statuses.filter(s => s.kind !== 'dot' || s.name !== ev.name);
+          } else if (dst.side === 'player') {
             dst.statuses = dst.statuses.filter(s => s.kind !== 'dot' && s.kind !== 'debuff' && s.kind !== 'scorch');
             dst.stunMs = 0;
           } else {

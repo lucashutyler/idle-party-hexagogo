@@ -121,6 +121,7 @@ export const ANALYTICS_ACTIONS = {
   market_cancel: 'Take something off the Market',
   set_potion_belt: 'Set the potion belt',
   drink_elixir: 'Drink an elixir',
+  use_combat_scroll: 'Use a combat scroll',
   accept_quest: 'Accept a quest',
   abandon_quest: 'Abandon a quest',
   turn_in_quest: 'Turn in a quest',

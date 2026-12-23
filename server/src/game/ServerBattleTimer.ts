@@ -18,6 +18,7 @@ import type {
   CombatEvent,
   CombatLineKind,
   PartyCombatState,
+  TickResult,
 } from '@idle-party-rpg/shared';
 import { ServerParty } from './ServerParty.js';
 
@@ -260,6 +261,22 @@ export class ServerBattleTimer {
   isFighting(battleId: number): boolean {
     const combat = this.combatState;
     return !this.destroyed && battleId === this.currentBattleId && !!combat && !combat.finished && this.pendingResult === null;
+  }
+
+  /**
+   * Change battle `battleId` between two steps and send the outcome at once.
+   * False, with `change` not called, when that fight is no longer going on. A null from `change` sends nothing.
+   */
+  act(battleId: number, change: (combat: PartyCombatState) => TickResult | null): boolean {
+    const combat = this.combatState;
+    if (!combat || !this.isFighting(battleId)) return false;
+    const tick = change(combat);
+    if (!tick) return true;
+    this.pendingEvents.push(...tick.events);
+    this.pendingLog.push(...tick.logEntries);
+    this.pendingKinds.push(...tick.logKinds);
+    this.guard(() => this.flush('dynamic'));
+    return true;
   }
 
   /**

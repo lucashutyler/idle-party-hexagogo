@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { bossRisesText, occurrenceId } from '@idle-party-rpg/shared';
+import { COMBAT_SCROLL_REFUSAL_TEXT, bossRisesText, occurrenceId } from '@idle-party-rpg/shared';
 import type { ClientBoss } from '@idle-party-rpg/shared';
 import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, stationBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
@@ -7,7 +7,7 @@ import type { ClientSetCosmeticsMessage, MailboxContents, MailboxEntry } from '@
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning, WorldTileDefinition } from '@idle-party-rpg/shared';
-import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, ServerCutsceneMessage, ServerLorePageMessage, ServerCutsceneWatchedMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, ServerStateMessage, TradeOffer, TradeState, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
+import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, ServerCutsceneMessage, ServerLorePageMessage, ServerCutsceneWatchedMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, ServerStateMessage, ClientUseCombatScrollMessage, TradeOffer, TradeState, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession, withoutCommissionJobs } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
@@ -3899,6 +3899,19 @@ export class PlayerManager {
       this.noteOwnTravelOrder(username);
     }
     return result;
+  }
+
+  /** Refused, the scroll stays in the bags. */
+  handleUseCombatScroll(username: string, { battleId, itemId, targetPos, skillId }: ClientUseCombatScrollMessage): ServerErrorMessage | null {
+    const refuse = (message: string): ServerErrorMessage => ({ type: 'error', message, code: 'item_use_refused' });
+    const session = this.sessions.get(username);
+    const partyId = session?.getPartyId();
+    if (!session || !partyId) return refuse(COMBAT_SCROLL_REFUSAL_TEXT.not_in_fight);
+    const scroll = session.readyCombatScroll(itemId);
+    if ('type' in scroll) return scroll;
+    const use = { username, scrollName: scroll.name, effect: scroll.effect, targetPos, skillId };
+    const reason = this.partyBattles.useCombatScroll(partyId, battleId, use, () => session.spendCombatScroll(itemId));
+    return reason ? refuse(COMBAT_SCROLL_REFUSAL_TEXT[reason]) : null;
   }
 
   /** Travel from the waypoint the party stands at to another; this player pays, and only if the trip happens. */

@@ -11,7 +11,7 @@ import {
   resolveItemVariant,
   triesForOdds,
 } from '@idle-party-rpg/shared';
-import type { ElementResistField, ElixirBonuses, EquipSlot, ItemDefinition, ItemSource, ItemSourceKind, SkillDefinition, StatusResistField } from '@idle-party-rpg/shared';
+import type { CombatScrollKind, ElementResistField, ElixirBonuses, EquipSlot, ItemDefinition, ItemSource, ItemSourceKind, SkillDefinition, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml } from '../api';
 import type { ContentData } from '../types';
 
@@ -94,6 +94,7 @@ function readUse(root: ParentNode, kind: string, number: (selector: string) => n
   delete item.teachesRecipeId;
   delete item.portal;
   delete item.rune;
+  delete item.combatScroll;
   if (kind === 'potion') {
     const effect = root.querySelector<HTMLSelectElement>('#if-potion-kind')?.value;
     const belowHpPercent = number('#if-potion-below') || undefined;
@@ -113,6 +114,8 @@ function readUse(root: ParentNode, kind: string, number: (selector: string) => n
     item.portal = true;
   } else if (kind === 'rune') {
     item.rune = true;
+  } else if (kind === 'scroll') {
+    item.combatScroll = { kind: root.querySelector<HTMLSelectElement>('#if-scroll-kind')?.value as CombatScrollKind };
   }
 }
 

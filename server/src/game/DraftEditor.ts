@@ -36,7 +36,7 @@ import type {
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
 import { cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems } from '@idle-party-rpg/shared';
-import { bossCountProblem, bossScheduleProblems, setLooksProblems, runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { bossCountProblem, bossScheduleProblems, setLooksProblems, combatScrollProblems, runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
@@ -257,8 +257,8 @@ export class DraftEditor {
   // --- Item CRUD ---
 
   private upsertItemCore(snapshot: ContentSnapshot, item: ItemDefinition): string | null {
-    const wrongRune = runeProblems(item);
-    if (wrongRune.length > 0) return `Item '${item.id}' ${wrongRune.join(' ')}`;
+    const wrongUse = [...runeProblems(item), ...combatScrollProblems(item)];
+    if (wrongUse.length > 0) return `Item '${item.id}' ${wrongUse.join(' ')}`;
     const grantedSkillIds = item.grantedSkillIds ?? [];
     if (grantedSkillIds.length > 0) {
       // Snapshots that predate skills have no skills key — materialize live skills into

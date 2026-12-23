@@ -147,6 +147,7 @@ import type {
   ServerPartyState,
   OtherPlayerState,
   ServerErrorMessage,
+  CombatScrollEffect,
   CombatLogEntry,
   CharacterState,
   ClassName,
@@ -537,6 +538,22 @@ export class PlayerSession {
     this.activeElixir = { itemId, expiresAtMs: now + minutes * 60_000 };
     this.addLogEntry(`You drink ${withArticle(def.name)}: ${describeElixirBonuses(def.elixir.bonuses)} for ${minutes} minutes.`, 'unlock');
     return null;
+  }
+
+  /** The combat scroll `itemId` is to this player, or why they can't use it in any fight. */
+  readyCombatScroll(itemId: string): { name: string; effect: CombatScrollEffect } | ServerErrorMessage {
+    if (!this.character) return itemRefusal('Pick a class first.');
+    const def = hasOwn(this.character.inventory, itemId) ? this.content.getItem(itemId) : undefined;
+    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
+    if (!def.combatScroll) return itemRefusal(`${def.name} is not a combat scroll.`);
+    if (!canClassEquipItem(def, this.character.className)) return itemRefusal(`Only ${(def.classRestriction ?? []).join(', ')} can use ${def.name}.`);
+    return this.protectedItemRefusal(itemId) ?? { name: def.name, effect: def.combatScroll };
+  }
+
+  spendCombatScroll(itemId: string): void {
+    if (!this.removeFromInventory(itemId, 1)) return;
+    this.noteItem(itemId, 'used');
+    this.refreshCollectQuests();
   }
 
   /** Break copies down for their materials. Refused, nothing changes. */
