@@ -25,6 +25,7 @@ import type {
   ThemeDefinition,
   CosmeticDefinition,
   SeasonDefinition,
+  ArenaDefinition,
   FactionDefinition,
   EmoteDefinition,
   GameRules,
@@ -139,6 +140,7 @@ export interface ContentData {
   themes: Record<string, ThemeDefinition>;
   cosmetics: Record<string, CosmeticDefinition>;
   seasons: Record<string, SeasonDefinition>;
+  arenas: Record<string, ArenaDefinition>;
   factions: Record<string, FactionDefinition>;
   emotes: Record<string, EmoteDefinition>;
   gameRules: GameRules;
@@ -187,6 +189,7 @@ export type TabId =
   | 'themes'
   | 'cosmetics'
   | 'seasons'
+  | 'arenas'
   | 'factions'
   | 'emotes'
   | 'simulator'
@@ -235,6 +238,7 @@ export const TABS: TabDef[] = [
   { id: 'themes',     label: 'Themes',     icon: '◐' },
   { id: 'cosmetics',  label: 'Cosmetics',  icon: '✿' },
   { id: 'seasons',    label: 'Seasons',    icon: '⌛' },
+  { id: 'arenas',     label: 'Arenas',     icon: '⚔' },
   { id: 'factions',   label: 'Factions',   icon: '🏳️' },
   { id: 'emotes',     label: 'Emotes',     icon: '☻' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },

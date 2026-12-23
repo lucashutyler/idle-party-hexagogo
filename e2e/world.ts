@@ -3,16 +3,17 @@ import path from 'node:path';
 import { offsetToCube } from '../shared/src/hex/HexUtils';
 import { DEFAULT_MAP_ID } from '../shared/src/hex/MapSchema';
 import { guildBankDay } from '../shared/src/systems/GuildBankTypes';
+import type { ArenaDefinition } from '../shared/src/systems/ArenaTypes';
 import type { SeasonLadder } from '../shared/src/systems/SeasonTypes';
 import { GAME_PORT } from './ports';
 
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'lamplighter', 'delver', 'caver', 'torch'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'lamplighter', 'delver', 'caver', 'torch'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -219,9 +220,9 @@ export function writePlayers(dataDir: string): void {
   for (const project of PROJECTS) {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
-      accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
-      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : role === 'scribe' || role === 'patient' ? `scrolls_${retry}` : role === 'waver' || role === 'watcher' ? 'waving' : role === 'caver' || role === 'torch' ? `caving_${retry}` : null;
-      const owner = role === 'people' || role === 'mentor' || role === 'scribe' || role === 'waver' || role === 'caver';
+      accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : ARENA_ROLES.includes(role) ? { lastActiveAt: createdAt } : {});
+      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : role === 'scribe' || role === 'patient' ? `scrolls_${retry}` : role === 'waver' || role === 'watcher' ? 'waving' : role === 'champion' || role === 'squire' ? `arena_${retry}` : role === 'gladiator' || role === 'myrmidon' ? `arena_team_${retry}` : role === 'caver' || role === 'torch' ? `caving_${retry}` : null;
+      const owner = role === 'people' || role === 'mentor' || role === 'scribe' || role === 'waver' || role === 'champion' || role === 'gladiator' || role === 'caver';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
         battleCount: 0,
@@ -251,6 +252,7 @@ export function writePlayers(dataDir: string): void {
   writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify(accounts));
   writeOldBattle(dataDir);
   writeSeasons(dataDir);
+  writeArenas(dataDir);
 }
 
 export function patronGuild(project: string, retry: number): { id: string; name: string } {
@@ -330,6 +332,50 @@ function writeSeasons(dataDir: string): void {
       past(PAST_SEASONS[1], startsAt - 90 * day, []),
     ],
   }));
+}
+
+const ARENA_ROLES: readonly HeroRole[] = ['champion', 'squire', 'gladiator', 'myrmidon'];
+const HOUR_MS = 3_600_000;
+/** Its rounds fall at midnight UTC, so none is fought while the tests run. */
+export const ARENA = {
+  id: 'e2e_arena', name: 'The Ring of the Forgotten Harbor', description: 'Two against two, on the old quay, whatever the weather.', icon: '⚔️', teamSize: 2, minLevel: 5, roundMinutes: 1440,
+} satisfies ArenaDefinition;
+export const CLOSED_ARENA = { id: 'e2e_arena_closed', name: 'The Drained Cistern', description: 'Under repair.', teamSize: 5, maxSameClass: 1, minLevel: 10, maxLevel: 20, roundMinutes: 60, closed: true } satisfies ArenaDefinition;
+export const CUPS = { running: 'The Lantern Knockout', open: 'The Long Night of the Harbormasters' };
+const runningCup = (now: number): NonNullable<ArenaDefinition['tournaments']>[number] => ({
+  id: 'lantern', name: CUPS.running, maxTeams: 8, roundMinutes: 60,
+  schedule: { kind: 'once', startsAt: new Date(now - 2 * HOUR_MS).toISOString(), endsAt: new Date(now - HOUR_MS).toISOString() },
+  rewards: [{ toPlace: 1, cosmeticIds: [COSMETICS.title.id, COSMETICS.badge.id] }, { toPlace: 4, cosmeticIds: [COSMETICS.badge.id] }],
+});
+
+/** Six teams with a match behind them. The first round of their tournament is due when the server starts, so it is really fought; the next one comes an hour later. */
+function writeArenas(dataDir: string): void {
+  const now = Date.now();
+  const rest = { arenaId: ARENA.id, since: now, recentOpponents: [], opponents: [], satOutAt: now };
+  const teams = PROJECTS.flatMap((project, i) => [0, 1].map((retry) => {
+    const [captain, mate] = (['gladiator', 'myrmidon'] as const).map(role => heroName(role, project, retry));
+    return {
+      ...rest, id: `a${i}${retry}`, captain, accepted: [captain, mate], status: 'active', members: [{ username: captain, gridPosition: 5 }, { username: mate, gridPosition: 3 }],
+      rating: 1_120 - 30 * (2 * i + retry), wins: 3, losses: 1, draws: retry,
+    };
+  }));
+  const gone = { ...rest, id: 'b0', captain: 'gone_duelist', accepted: [], status: 'withdrawn', members: [{ username: 'gone_duelist', gridPosition: 5 }, { username: 'gone_second', gridPosition: 0 }], rating: 980, wins: 0, losses: 6, draws: 0 };
+  const matches = teams.map(({ id }, i) => ({ id: `c${i}`, arenaId: ARENA.id, at: now - 24 * HOUR_MS, a: gone.id, b: id, winner: 'b', ratingChange: -14, hasLog: true }));
+  mkdirSync(path.join(dataDir, 'arena', 'matches'), { recursive: true });
+  writeFileSync(path.join(dataDir, 'arena', 'arena.json'), JSON.stringify({
+    teams: [...teams, gone], matches, rounds: {}, resets: {},
+    tournaments: [{ id: 'e2e_run', arena: ARENA, tournament: runningCup(now), closesAt: now, nextRoundAt: now, entrants: teams.map(({ id }) => id), rounds: [], state: 'open' }],
+  }));
+  teams.forEach(({ members: [captain, mate] }, i) => writeFileSync(path.join(dataDir, 'arena', 'matches', `c${i}.json`), JSON.stringify({
+    id: `c${i}`, arenaId: ARENA.id, at: matches[i].at, winner: 'b', reason: 'time', durationMs: 180_000, cut: true,
+    a: [{ username: 'gone_duelist', className: 'Mage', level: 14, gridPosition: 5 }, { username: 'gone_second', className: 'Priest', level: 12, gridPosition: 0 }],
+    b: [{ ...captain, className: 'Knight', level: 12 }, { ...mate, className: 'Knight', level: 12 }],
+    log: [
+      { kind: 'damage', text: `${captain.username} hits gone_duelist for 40 physical damage` },
+      { kind: 'heal', text: 'gone_second heals gone_duelist for 12 HP' },
+      { kind: 'other', text: 'Sudden death! Every hit grows stronger.' },
+    ],
+  })));
 }
 
 /** The veterans' guild won a battle for a guild room today, against a guild that is gone. */
@@ -504,6 +550,15 @@ export async function writeContent(): Promise<void> {
     transitions: [doorTo(START)],
   });
   for (const cosmetic of Object.values(COSMETICS)) await put(`cosmetics/${cosmetic.id}`, cosmetic);
+  const now = Date.now();
+  await put(`arenas/${ARENA.id}`, {
+    ...ARENA,
+    tournaments: [runningCup(now), {
+      id: 'long_night', name: CUPS.open, maxTeams: 4, roundMinutes: 30, rewards: [{ toPlace: 1, cosmeticIds: [COSMETICS.title.id] }],
+      schedule: { kind: 'once', startsAt: new Date(now - HOUR_MS).toISOString(), endsAt: new Date(now + 5 * HOUR_MS).toISOString() },
+    }],
+  });
+  await put(`arenas/${CLOSED_ARENA.id}`, CLOSED_ARENA);
   for (const emote of [...ROOM_EMOTES, ...Object.values(POSES)]) await put(`emotes/${emote.id}`, emote);
   await put('world/tile', { ...EMOTE_ROOM, type: 'plains', zone: 'hatchetmill', name: EMOTE_ROOM_NAME });
   await put('shops/e2e_looks', { id: 'e2e_looks', name: LOOKS_SHOP, inventory: [{ itemId: 'waterskin', price: 5 }], cosmetics: [{ cosmeticId: COSMETICS.dusk.id, price: 9_999 }, { cosmeticId: COSMETICS.hedgehog.id, price: 40 }], diceTable: DICE_TABLE });

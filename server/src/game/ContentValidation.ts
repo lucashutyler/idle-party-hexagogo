@@ -67,6 +67,7 @@ import { findEmoteIssues } from './EmoteContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { findBossIssues } from './BossContent.js';
 import { findSeasonIssues } from './SeasonContent.js';
+import { findArenaIssues } from './ArenaContent.js';
 import { findFactionIssues } from './FactionContent.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
@@ -390,6 +391,13 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Seasons ---
   for (const { id, message, fixable } of findSeasonIssues(snapshot)) {
     problems.about('seasons', id);
+    if (fixable) problems.brokenLink(message);
+    else problems.push(message);
+  }
+
+  // --- Arenas ---
+  for (const { id, message, fixable } of findArenaIssues(snapshot)) {
+    problems.about('arenas', id);
     if (fixable) problems.brokenLink(message);
     else problems.push(message);
   }

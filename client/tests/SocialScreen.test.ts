@@ -77,6 +77,7 @@ function setup() {
   }) as unknown as GameClient;
 
   const worldCache = {
+    hasArenas: () => false,
     getSkillContent: () => ({ skills: {} }),
     getTileOn: () => ({ zone: 'zone_key' }),
     getSlotSchedule: () => [],

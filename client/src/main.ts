@@ -19,6 +19,7 @@ import './styles/codex.css';
 import './styles/popups.css';
 import './styles/dungeon-finder.css';
 import './styles/market.css';
+import './styles/arena.css';
 import './styles/theme.css';
 import './styles/color-vision.css';
 import { fitAppToViewport } from './ui/pageZoom';

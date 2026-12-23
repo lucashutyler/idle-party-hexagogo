@@ -28,12 +28,16 @@ let guilds: Record<string, SeasonGuild>;
 let file: SavedSeasons | undefined;
 let failSaves: boolean;
 let seasons: Seasons;
+let teams: { teamId: string; members: string[]; rating: number }[];
+let isMidRound: boolean;
 
 async function boot(): Promise<void> {
   seasons = new Seasons({
     definitions: () => live,
     prize: id => (id === 'gone' ? undefined : { id, kind: 'title', name: id }),
     isPlayer: name => !gone.has(name), isStaff: name => staff.has(name), guild: id => guilds[id],
+    arenaStandings: id => (id === 'pit' ? teams : []), arenaTeamOf: (id, name) => (id === 'pit' ? teams.find(({ members }) => members.includes(name))?.teamId ?? null : null),
+    isArenaMidRound: () => isMidRound,
   }, () => now);
   await seasons.open({
     load: async () => structuredClone(file),
@@ -65,6 +69,8 @@ beforeEach(async () => {
   };
   file = undefined;
   failSaves = false;
+  teams = [];
+  isMidRound = false;
   await boot();
   seasons.tick();
 });
@@ -414,5 +420,47 @@ describe('JsonSeasonStore', () => {
     expect((await readdir(dir)).some(name => name.includes('unreadable'))).toBe(true);
     await rm(dir, { recursive: true, force: true });
     vi.restoreAllMocks();
+  });
+});
+
+describe('a ladder of an arena', () => {
+  const ARENA = ladder('teams', { kind: 'arena', arenaId: 'pit' });
+
+  beforeEach(async () => {
+    live = [quarterly({ ladders: [ARENA] })];
+    file = undefined;
+    await boot();
+    seasons.tick();
+    teams = [{ teamId: 't1', members: ['Ada', 'Bo'], rating: 1100 }, { teamId: 't2', members: ['Cy', 'Dee'], rating: 1050 }];
+  });
+
+  it('shows the teams, the reader\'s own among them, and leaves out one with staff in it', () => {
+    staff.add('Dee');
+    gone.add('Bo');
+    const [shown] = seasons.view(reader()).current!.ladders;
+    expect(shown).toMatchObject({ entrants: 1, counts: true, own: { rank: 1, name: 'Ada, a former player', own: true } });
+    expect(seasons.view(reader('Eve')).current!.ladders[0]).not.toHaveProperty('own');
+  });
+
+  it('pays every player of a team once, and keeps who they were', async () => {
+    now = Q2;
+    seasons.tick();
+    expect(await settle()).toEqual({ Ada: ['champion'], Bo: ['champion'], Cy: ['medal'], Dee: ['medal'] });
+    expect(await settle()).toEqual({});
+    teams = [];
+    seasons.rename('Bo', 'Bea');
+    expect(seasons.view(reader('Bea')).past[0].ladders[0].rows[0]).toMatchObject({ rank: 1, name: 'Ada, Bea', score: 1100, own: true });
+  });
+
+  it('waits for a round under way before it ends, and holds the next one', () => {
+    isMidRound = true;
+    now = Q2;
+    seasons.tick();
+    expect(seasons.arenasToHold()).toEqual(['pit']);
+    expect(seasons.arenaRuns().get('pit')).toContain(String(Q1));
+    isMidRound = false;
+    seasons.tick();
+    expect(seasons.arenasToHold()).toEqual([]);
+    expect(seasons.arenaRuns().get('pit')).toContain(String(Q2));
   });
 });

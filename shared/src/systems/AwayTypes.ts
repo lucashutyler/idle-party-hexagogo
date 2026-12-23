@@ -59,6 +59,14 @@ export interface AwayCloseCall {
   where: string;
 }
 
+/** Arena matches fought meanwhile, and what they did to the ratings. */
+export interface AwayArena {
+  wins: number;
+  losses: number;
+  draws: number;
+  change: number;
+}
+
 /** One faction's standing before and after, with the names of its tiers then. */
 export interface AwayStanding {
   factionId: string;
@@ -94,6 +102,7 @@ export interface AwayLedger {
   retreatLog: AwayRetreatEntry[];
   routeStopped?: { at: number; where: string };
   closestCall?: AwayCloseCall;
+  arena?: AwayArena;
   /** Absent while no standing moved. */
   standings?: AwayStanding[];
   moments: AwayMoment[];
@@ -236,6 +245,17 @@ export function recordAwayRouteStopped(ledger: AwayLedger, at: number, where: st
   return { ...ledger, routeStopped: { at, where } };
 }
 
+export function recordAwayArena(ledger: AwayLedger, more: AwayArena): AwayLedger {
+  return { ...ledger, arena: addArena(ledger.arena, more) };
+}
+
+/** "Arena: 3 wins, 1 loss, +24". */
+export function awayArenaText({ wins, losses, draws, change }: AwayArena): string {
+  const counts = [[wins, 'win', 'wins'], [losses, 'loss', 'losses'], [draws, 'draw', 'draws']] as const;
+  const results = counts.filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
+  return `Arena: ${[...results, change < 0 ? `\u2212${-change}` : `+${change}`].join(', ')}`;
+}
+
 /** One entry per faction, from where it stood first to where it stands last. */
 export function recordAwayStanding(ledger: AwayLedger, moved: AwayStanding): AwayLedger {
   return { ...ledger, standings: addStanding(ledger.standings ?? [], moved) };
@@ -288,6 +308,8 @@ export function mergeAwayLedgers(earlier: AwayLedger, later: AwayLedger): AwayLe
     .filter((c): c is AwayCloseCall => !!c)
     .sort((a, b) => a.hpPct - b.hpPct)[0];
   if (closest) merged.closestCall = { ...closest };
+  const arena = later.arena ? addArena(earlier.arena, later.arena) : earlier.arena;
+  if (arena) merged.arena = { ...arena };
   const standings = [...earlier.standings ?? [], ...later.standings ?? []].reduce(addStanding, []);
   if (standings.length > 0) merged.standings = standings;
   return merged;
@@ -298,6 +320,10 @@ export function topAwayMoments(ledger: AwayLedger, count: number): AwayMoment[] 
   return [...ledger.moments]
     .sort((a, b) => AWAY_MOMENT_PRIORITY[b.kind] - AWAY_MOMENT_PRIORITY[a.kind] || b.at - a.at)
     .slice(0, Math.max(0, count));
+}
+
+function addArena(sum: AwayArena = { wins: 0, losses: 0, draws: 0, change: 0 }, more: AwayArena): AwayArena {
+  return { wins: sum.wins + more.wins, losses: sum.losses + more.losses, draws: sum.draws + more.draws, change: sum.change + more.change };
 }
 
 function capMoments(moments: AwayMoment[]): AwayMoment[] {

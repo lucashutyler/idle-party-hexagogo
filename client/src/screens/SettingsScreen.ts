@@ -117,6 +117,7 @@ export class SettingsScreen implements Screen {
   private closeThemePicker?: () => void;
 
   private onOpenLeaderboard?: () => void;
+  private arena?: { exists: () => boolean; open: () => void };
 
   constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false) {
     const el = document.getElementById(containerId);
@@ -132,6 +133,7 @@ export class SettingsScreen implements Screen {
             ${settingsRow('btn-help', '❓', tHtml('settings.help'), tHtml('settings.help.sub'))}
             ${settingsRow('btn-codex', '📖', tHtml('settings.codex'), tHtml('settings.codex.sub'), '', 'data-codex="home" hidden')}
             ${settingsRow('btn-leaderboard', '🏆', tHtml('settings.leaderboard'), tHtml('settings.leaderboard.sub'))}
+            ${settingsRow('btn-arena', '🏟️', tHtml('settings.arena'), tHtml('settings.arena.sub'), '', 'hidden')}
             ${settingsRow('btn-redeem-code', '🎁', tHtml('settings.redeem'), tHtml('settings.redeem.sub'))}
             ${settingsRow('btn-player-options', '⚔️', tHtml('settings.options'), '')}
             ${settingsRow('btn-notifications', '🔔', tHtml('settings.notifications'), tHtml('settings.notifications.sub'))}
@@ -153,6 +155,7 @@ export class SettingsScreen implements Screen {
 
     this.container.querySelector('#btn-help')!.addEventListener('click', () => this.openHelp());
     this.container.querySelector('#btn-leaderboard')!.addEventListener('click', () => this.onOpenLeaderboard?.());
+    this.container.querySelector('#btn-arena')!.addEventListener('click', () => this.arena?.open());
     this.container.querySelector('#btn-redeem-code')!.addEventListener('click', () => {
       this.closeRedeemCode?.();
       this.closeRedeemCode = openRedeemCode();
@@ -177,6 +180,10 @@ export class SettingsScreen implements Screen {
 
   setOnOpenLeaderboard(open: () => void): void {
     this.onOpenLeaderboard = open;
+  }
+
+  setArena(arena: { exists: () => boolean; open: () => void }): void {
+    this.arena = arena;
   }
 
   openHelp(): void {
@@ -491,6 +498,7 @@ export class SettingsScreen implements Screen {
     const pct = state?.character?.combatPrefs?.autoRetreatBelowPct ?? DEFAULT_COMBAT_PREFS.autoRetreatBelowPct;
     const codex = this.container.querySelector<HTMLElement>('#btn-codex');
     if (codex) codex.hidden = !state?.character?.codexVersion;
+    this.container.querySelector<HTMLElement>('#btn-arena')!.hidden = !this.arena?.exists();
     const options = this.container.querySelector('#btn-player-options .ui-row-sub');
     if (options) setHtml(options, pct ? tHtml('settings.options.retreatBelow', { percent: formatPct(pct) }) : tHtml('settings.options.retreatOff'));
     const account = this.container.querySelector('#btn-sign-out .ui-row-sub');

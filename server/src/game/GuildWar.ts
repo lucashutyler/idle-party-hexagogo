@@ -7,6 +7,7 @@ import type {
   DefendableRoom, GuildWarMatchSummary, GuildWarSettings, MailboxContents, PartyCombatantInit, RoomBattle, WarFighter, WarFighterSlot, WarGuildRef, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
+import { DuelQueue } from './DuelQueue.js';
 import { dueDay, nextBattleAt, warDay, warDayNumber } from './GuildWarClock.js';
 import type { GuildWarStore, SavedGuildWar, SavedRoomOwner } from './GuildWarStore.js';
 import type { PlayerSession } from './PlayerSession.js';
@@ -17,8 +18,6 @@ import { NOT_IN_A_GUILD, RANK_REFUSALS } from './social/GuildSystem.js';
 import type { GuildSystem } from './social/GuildSystem.js';
 import type { MailboxSystem } from './social/MailboxSystem.js';
 
-const SLICE_MS = 8;
-const STEPS_PER_CHECK = 20;
 const RETRY_AFTER_MS = 60_000;
 const WARN_BEFORE_LOCK_MS = 60 * 60_000;
 const LINEUPS_LAST_MS = 1_000;
@@ -59,6 +58,8 @@ export interface GuildWarDeps {
   warnUntended: (guild: GuildData, rooms: number, minutes: number) => void;
   /** Teams have just locked. */
   locked: () => void;
+  /** Shared with other fights that nobody watches, so only one runs at a time. */
+  queue?: DuelQueue;
   now?: () => number;
 }
 
@@ -117,8 +118,10 @@ export class GuildWar {
   private cleanedDay = '';
   private sharedRev = 0;
   private readonly now: () => number;
+  private readonly queue: DuelQueue;
 
   constructor(private readonly deps: GuildWarDeps) {
+    this.queue = deps.queue ?? new DuelQueue();
     this.now = deps.now ?? (() => Date.now());
   }
 
@@ -459,17 +462,12 @@ export class GuildWar {
   /** A slice at a time, so nobody's own fight waits. False when the server is stopping. */
   private async fight(room: FrozenRoom): Promise<boolean> {
     try {
-      while (!room.battle.done) {
-        const until = performance.now() + SLICE_MS;
-        do room.battle.advance(STEPS_PER_CHECK); while (!room.battle.done && performance.now() < until);
-        await new Promise(resolve => setImmediate(resolve));
-        if (this.stopped) return false;
-      }
+      return await this.queue.run(room.battle, () => this.stopped);
     } catch (err) {
       console.error(`[GuildWar] The battle for room ${room.roomId} broke off; its holder stays:`, err);
       room.failed = true;
+      return true;
     }
-    return true;
   }
 
   /** Written before the day is settled, under ids a rerun uses again. The seed keeps an id from giving its room away. */

@@ -8,6 +8,7 @@ const QUARTERLY: SeasonDefinition = {
   ladders: [
     { id: 'low', name: 'Low', board: { kind: 'player_xp', minLevel: 1, maxLevel: 20 }, rewards: [{ toRank: 1, cosmeticIds: ['early', 'medal'] }, { toRank: 5, cosmeticIds: ['gone'] }] },
     { id: 'guilds', name: 'Guilds', board: { kind: 'guild_xp' }, rewards: [] },
+    { id: 'teams', name: 'Teams', board: { kind: 'arena', arenaId: 'pit' }, rewards: [] },
   ],
 };
 const ONCE: SeasonDefinition = {
@@ -23,11 +24,12 @@ const STATUS: SeasonAdminStatus = {
   past: [{ ...RUN, occurrence: 'p@1', name: 'Thaw', owed: 2, ladders: [{ id: 'low', name: 'Low', board: { kind: 'guild_xp' }, rows: [{ rank: 1, name: null, score: 5 }] }] }],
 };
 
-function context(seasons: SeasonDefinition[], { readOnly = false, isSuperAdmin = true } = {}): AdminContext {
+function context(seasons: SeasonDefinition[], { readOnly = false, isSuperAdmin = true, arenaName = '' } = {}): AdminContext {
   return {
     me: { isSuperAdmin },
     getDisplayContent: () => ({
       seasons: Object.fromEntries(seasons.map(s => [s.id, s])),
+      arenas: { cave: { id: 'cave', name: 'Cave' }, ...(arenaName ? { pit: { id: 'pit', name: arenaName } } : {}) },
       cosmetics: { early: { id: 'early', kind: 'title', name: 'the Early' }, medal: { id: 'medal', kind: 'badge', name: 'Medal' }, moss: { id: 'moss', kind: 'dye', name: 'Moss' } },
     }),
     isReadOnly: () => readOnly, versionQueryParam: () => '?versionId=v1', patchVersionContent: vi.fn(), rerenderTab: vi.fn(),
@@ -74,6 +76,13 @@ describe('SeasonsTab', () => {
     expect(el.querySelector('b')).toBeNull();
   });
 
+  it('names the arena of a ladder, or gives its id once it has gone', async () => {
+    status = { past: [{ ...RUN, occurrence: 'p@1', name: 'Thaw', ladders: [{ id: 't', name: 'Old teams', board: { kind: 'arena', arenaId: 'pit' }, rows: [] }] }] };
+    const named = await page(context([QUARTERLY], { arenaName: 'The Pit' }));
+    for (const text of ['Teams (Arena rating, The Pit)', 'Old teams (Arena rating, The Pit)']) expect(named.textContent).toContain(text);
+    expect((await page(context([QUARTERLY]))).textContent).toContain('Teams (Arena rating, pit)');
+  });
+
   it('shows a damaged one instead of failing', async () => {
     status = { past: [] };
     const el = await page(context([{ id: 'bad', name: 'Bad' } as SeasonDefinition]));
@@ -113,16 +122,18 @@ describe('SeasonsTab', () => {
     click('.se-add-reward');
     click('#sef-add-ladder');
     const { ladders } = readSeasonForm(document, 'q');
-    expect(ladders.map(l => l.rewards.length)).toEqual([1, 0, 0]);
-    expect(new Set(ladders.map(l => l.id)).size).toBe(3);
+    expect(ladders.map(l => l.rewards.length)).toEqual([1, 0, 0, 0]);
+    expect(new Set(ladders.map(l => l.id)).size).toBe(4);
     click('.se-remove-ladder');
-    expect(readSeasonForm(document, 'q').ladders).toHaveLength(2);
+    expect(readSeasonForm(document, 'q').ladders).toHaveLength(3);
   });
 
   it('hides fields the choice doesn\'t use, and shows the times on the reader\'s clock', () => {
     open(ONCE);
     expect(document.querySelector<HTMLElement>('#sef-once')!.hidden).toBe(false);
     expect(document.querySelector<HTMLElement>('.se-levels')!.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>('.se-arena-field')!.hidden).toBe(true);
+    expect(document.querySelector('.se-arena')!.textContent).toContain('Cave');
     expect(document.querySelector('#sef-times')!.textContent).toContain(new Date('2031-01-01T00:00:00Z').toLocaleString());
   });
 });

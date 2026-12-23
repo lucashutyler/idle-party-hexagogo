@@ -10,6 +10,8 @@ import {
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   ALL_CLASS_NAMES, EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTE_LINE, MAX_EMOTE_NAME, MAX_EMOTE_ORDER,
   COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS, MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO,
+  ARENA_REWARD_PLACES, ARENA_RULE_INFO, ARENA_TOURNAMENT_SIZES, MAX_ARENA_LEVEL, MAX_ARENA_NAME, MAX_ARENA_REWARD_COSMETICS, MAX_ARENA_ROUND_MINUTES, MAX_ARENA_TEAM, MAX_ARENA_TEXT,
+  MAX_ARENA_TOURNAMENTS, MAX_TOURNAMENT_ROUND_MINUTES, MIN_ARENA_ROUND_MINUTES, MIN_ARENA_TEAM, MIN_TOURNAMENT_ROUND_MINUTES,
   MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS, MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MAX_SEASON_DAYS, MIN_SEASON_DAYS, SEASON_BOARD_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
@@ -585,6 +587,7 @@ const sharedComponents = {
                   kind: { type: 'string', enum: Object.keys(SEASON_BOARD_INFO) },
                   minLevel: { type: 'integer', minimum: 1, maximum: MAX_SEASON_LEVEL, description: 'player_xp only, and needed there' },
                   maxLevel: { type: 'integer', minimum: 1, maximum: MAX_SEASON_LEVEL, description: 'player_xp only, and needed there' },
+                  arenaId: { type: 'string', description: 'arena only, and needed there' },
                 },
               },
               rewards: {
@@ -602,6 +605,56 @@ const sharedComponents = {
             },
           },
         },
+      },
+    },
+    ArenaDefinition: {
+      type: 'object',
+      description: 'Where teams of players sign up once and the server fights their matches. Unknown fields are refused.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'teamSize', 'roundMinutes'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_arena' },
+        name: { type: 'string', maxLength: MAX_ARENA_NAME },
+        description: { type: 'string', maxLength: MAX_ARENA_TEXT },
+        icon: { type: 'string', description: 'One emoji' },
+        teamSize: { type: 'integer', minimum: MIN_ARENA_TEAM, maximum: MAX_ARENA_TEAM, description: 'Exact' },
+        maxSameClass: { type: 'integer', minimum: 1, maximum: MAX_ARENA_TEAM, description: 'How many of one class a team may have' },
+        minLevel: { type: 'integer', minimum: 1, maximum: MAX_ARENA_LEVEL },
+        maxLevel: { type: 'integer', minimum: 1, maximum: MAX_ARENA_LEVEL },
+        roundMinutes: { type: 'integer', minimum: MIN_ARENA_ROUND_MINUTES, maximum: MAX_ARENA_ROUND_MINUTES, description: 'From one round of matches to the next' },
+        rules: {
+          type: 'object', additionalProperties: false,
+          description: 'How a match goes. Whatever is left out has the default of the guild war.',
+          properties: Object.fromEntries(Object.entries(ARENA_RULE_INFO).map(([key, info]) => [key, info.kind === 'number'
+            ? { type: 'number', minimum: info.min, maximum: info.max, description: info.description }
+            : { type: 'boolean', description: info.description }])),
+        },
+        tournaments: {
+          type: 'array', maxItems: MAX_ARENA_TOURNAMENTS,
+          items: {
+            type: 'object', additionalProperties: false,
+            required: ['id', 'name', 'schedule', 'maxTeams', 'roundMinutes'],
+            properties: {
+              id: { type: 'string', maxLength: 60 },
+              name: { type: 'string', maxLength: MAX_ARENA_NAME },
+              schedule: { type: 'object', description: 'How long teams can enter, as in a world event. The first round is fought when it ends.' },
+              maxTeams: { type: 'integer', enum: [...ARENA_TOURNAMENT_SIZES] },
+              roundMinutes: { type: 'integer', minimum: MIN_TOURNAMENT_ROUND_MINUTES, maximum: MAX_TOURNAMENT_ROUND_MINUTES },
+              rewards: {
+                type: 'array', maxItems: ARENA_REWARD_PLACES.length,
+                description: 'toPlace rises down the list. A place gets the first line that reaches it.',
+                items: {
+                  type: 'object', required: ['toPlace', 'cosmeticIds'],
+                  properties: {
+                    toPlace: { type: 'integer', enum: [...ARENA_REWARD_PLACES] },
+                    cosmeticIds: { type: 'array', minItems: 1, maxItems: MAX_ARENA_REWARD_COSMETICS, items: { type: 'string' }, description: 'Titles or badges' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        closed: { type: 'boolean', description: 'Keeps teams and ratings, and stops rounds, sign-ups and new tournaments' },
       },
     },
     FactionDefinition: {
@@ -1065,6 +1118,7 @@ export const adminSwaggerSpec = {
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
     { name: 'Factions', description: 'Groups players gain and lose standing with' },
     { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
+    { name: 'Arenas', description: 'Where teams of players fight each other' },
     { name: 'Emotes', description: 'Emotes and victory poses' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
@@ -1655,7 +1709,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete a cosmetic',
         description: 'Players who own it keep it in their save, unseen, and have it again if the id comes back.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it, or a season gives it or is still running with it as a prize' } },
+        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it, or a season or an arena tournament gives it or is still running with it as a prize' } },
       },
     },
     // ── Factions ──
@@ -1719,8 +1773,35 @@ export const adminSwaggerSpec = {
             properties: { occurrence: { type: 'string', description: 'From the status' }, award: { type: 'boolean', description: 'Whether to give the prizes' } },
           } } },
         },
-        responses: { 200: { description: 'The status now' }, 400: { description: 'A field is missing' }, 409: { description: 'That season is already over' } },
+        responses: { 200: { description: 'The status now' }, 400: { description: 'A field is missing' }, 409: { description: 'That season is already over, or an arena round of it is being fought' } },
       },
+    },
+    // ── Arenas ──
+    '/api/admin/arenas': {
+      get: { tags: ['Arenas'], summary: 'List all arenas', responses: { 200: { description: 'All arenas keyed by ID' } } },
+    },
+    '/api/admin/arenas/{id}': {
+      put: {
+        tags: ['Arenas'],
+        summary: 'Add or update an arena',
+        description: 'Teams and ratings stay. A tournament that teams have entered goes on as it was.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the prizes are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ArenaDefinition' } } } },
+        responses: { 200: { description: 'Arena saved, returns all arenas' }, 400: { description: 'The problems found' } },
+      },
+      delete: {
+        tags: ['Arenas'],
+        summary: 'Delete an arena',
+        description: 'Players no longer see it. Its teams and ratings come back with an arena of the same id.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Arena deleted, returns all arenas' }, 400: { description: 'Arena not found, or a season has a ladder of it' } },
+      },
+    },
+    '/api/admin/arena-status': {
+      get: { tags: ['Arenas'], summary: 'For each arena on this server, its teams in numbers, the next round and its tournaments', responses: { 200: { description: 'The status' } } },
     },
     // ── Themes ──
     '/api/admin/themes': {

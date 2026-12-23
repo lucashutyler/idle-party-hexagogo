@@ -46,6 +46,10 @@ function makeSnapshot(): ContentSnapshot {
       id: 'frost', name: 'Frost', description: 'Climb.', schedule: { kind: 'quarterly' },
       ladders: [{ id: 'all', name: 'All', board: { kind: 'guild_xp' }, rewards: [{ toRank: 1, cosmeticIds: ['early'] }] }],
     }],
+    arenas: [{
+      id: 'pit', name: 'Pit', description: 'Fight.', teamSize: 3, roundMinutes: 60,
+      tournaments: [{ id: 'cup', name: 'Cup', schedule: { kind: 'weekly', days: [6], time: '12:00', durationMinutes: 60 }, maxTeams: 8, roundMinutes: 10, rewards: [{ toPlace: 1, cosmeticIds: ['early'] }] }],
+    }],
     factions: [{
       id: 'owls', name: 'Owls', description: 'Hoot.', min: -10, max: 10, killFloor: -5, killCap: 5,
       tiers: [{ name: 'Low', at: -10 }, { name: 'High', at: 5, cosmeticId: 'early' }],
@@ -149,7 +153,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'factions', 'emotes', 'gameRules'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'arenas', 'factions', 'emotes', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -170,6 +174,7 @@ describe('content problems and broken links', () => {
     snapshot.dungeons![0].firstClearRewards = [{ itemId: 'gone', chance: 1 }];
     snapshot.bossSchedules![0].rewards!.push({ itemId: 'gone', chance: 1 });
     snapshot.seasons![0].ladders[0].rewards.push({ toRank: 2, cosmeticIds: ['gone'] });
+    snapshot.arenas![0].tournaments![0].rewards!.push({ toPlace: 2, cosmeticIds: ['gone'] });
     snapshot.factions![0].tiers[1].cosmeticId = 'gone';
     snapshot.factions![0].opposes = [{ factionId: 'gone', percent: 5 }];
     snapshot.monsters[0].reputation = [{ factionId: 'gone', amount: 1 }];
@@ -190,7 +195,7 @@ describe('content problems and broken links', () => {
     expect(issues.map(i => i.message)).toEqual(findContentProblems(snapshot));
     expect(issues.every(i => i.fixable)).toBe(true);
     expect(new Set(issues.map(i => `${i.type} ${i.id}`))).toEqual(new Set([
-      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade', 'bossSchedules warden', 'seasons frost', 'factions owls', 'quests hunt',
+      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade', 'bossSchedules warden', 'seasons frost', 'arenas pit', 'factions owls', 'quests hunt',
     ]));
 
     expect(removeBrokenLinks(snapshot)).toBe(issues.length);

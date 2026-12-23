@@ -39,6 +39,7 @@ import { finderLine, finderPromptKey, groupInvite } from '../ui/dungeonFinderTex
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
 import { openFriendInvites } from '../ui/FriendInvitesWindow';
+import { openArena } from '../ui/ArenaWindow';
 import { LeaderboardModal } from '../ui/LeaderboardModal';
 import { patchRows, playerRowHtml, statusDotHtml } from '../ui/playerRow';
 import type { PlayerRowOptions } from '../ui/playerRow';
@@ -330,6 +331,10 @@ export class SocialScreen implements Screen {
 
   openSeason(part: 'now' | 'past', occurrence?: string): void {
     this.leaderboard.openSeason(part, occurrence);
+  }
+
+  openArena(arenaId?: string): void {
+    openArena(this.gameClient, (username, anchor) => this.showUserPopup(username, anchor), arenaId);
   }
 
   openLeaderboard(): void {

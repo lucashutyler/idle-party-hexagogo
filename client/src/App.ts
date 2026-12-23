@@ -494,6 +494,7 @@ export class App {
     const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice());
 
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
+    settingsScreen.setArena({ exists: () => this.worldCache.hasArenas(), open: () => socialScreen.openArena() });
 
     mapScreen.setOnOpenRecords(dungeonId => socialScreen.openDungeonRecords(dungeonId));
     this.openDungeonRecords = dungeonId => socialScreen.openDungeonRecords(dungeonId);
@@ -646,6 +647,9 @@ export class App {
           break;
         case 'season':
           socialScreen.openSeason(target.part, target.occurrence);
+          break;
+        case 'arena':
+          socialScreen.openArena(target.arenaId);
           break;
         case 'none':
           break;
