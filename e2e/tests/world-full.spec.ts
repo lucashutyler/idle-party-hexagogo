@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { GAME_PORT, WEB_PORT } from '../ports';
 import { ADMIN_EMAIL, PROJECTS } from '../world';
-import { expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, splashGone, test } from './fixtures';
+import { expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, scrollTo, splashGone, test } from './fixtures';
 
 /** A full world would turn away every other test's new players, so each project fills one of its own. */
 const REPO = path.resolve(import.meta.dirname, '../..');
@@ -94,7 +94,7 @@ test('the sign-in screen says so first, and turns a new player away once the add
   await expect(card).toContainText('New players need an invite link from a friend who plays here');
   await expectNoSidewaysScroll(page);
   await expectNoAxeProblems(page, 'the sign-in screen of a full world', ['#screen-login']);
-  await page.locator('#login-email').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('#login-email'));
   await expect(page.locator('#login-email')).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('notice.png') });
 
@@ -105,7 +105,7 @@ test('the sign-in screen says so first, and turns a new player away once the add
   await page.screenshot({ path: test.info().outputPath('refused.png') });
   if (isPhone()) {
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.locator('.login-fields .login-button').scrollIntoViewIfNeeded();
+    await scrollTo(page.locator('.login-fields .login-button'));
     await expect(page.locator('.login-fields .login-button')).toBeInViewport();
     await expectNoSidewaysScroll(page);
     await page.screenshot({ path: test.info().outputPath('landscape.png') });
@@ -118,7 +118,7 @@ test('with the largest text the email field can still be reached', async ({ page
   await expect(page.locator('.login-invite')).toContainText('This world is full');
   await expectNoSidewaysScroll(page);
   for (const field of ['#login-email', '.login-fields .login-button']) {
-    await page.locator(field).scrollIntoViewIfNeeded();
+    await scrollTo(page.locator(field));
     await expect(page.locator(field)).toBeInViewport({ ratio: 1 });
   }
 });
