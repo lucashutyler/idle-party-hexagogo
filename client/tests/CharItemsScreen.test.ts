@@ -126,6 +126,24 @@ it('asks before throwing away a returned gift, shows when a gift goes back, and 
   t.screen.onDeactivate();
 });
 
+it('has a Factions tab only while a faction knows the hero', () => {
+  const t = setup('Knight', {}, EMPTY);
+  const tab = () => [...document.querySelectorAll<HTMLElement>('.hero-segments button')].find(b => b.textContent === 'Factions');
+  const known = makeState('Knight', {}, EMPTY);
+  Object.assign(known.character!, { reputation: { owls: 5 } });
+  Object.assign(t.worldCache, { isLoaded: true, getFaction: () => ({ id: 'owls', name: 'Owls', description: '', min: 0, max: 9, killFloor: 0, killCap: 9, tiers: [{ name: 'New', at: 0 }] }) });
+  expect(tab()).toBeUndefined();
+  t.push(known);
+  tab()!.click();
+  const shown = () => document.querySelector<HTMLElement>('[data-hero-tab]')!.dataset.heroTab;
+  expect(shown()).toBe('factions');
+  expect(document.querySelector('.hero-pane-factions')!.textContent).toContain('Standing 5');
+  t.push(makeState('Knight', {}, EMPTY));
+  expect(tab()).toBeUndefined();
+  expect(shown()).toBe('gear');
+  t.screen.onDeactivate();
+});
+
 function makeTrade(id: string, lastUpdatedBy: string) {
   return { id, status: 'proposed', lastUpdatedBy, initiator: { username: 'me', items: [] }, target: { username: 'friend', items: [] } };
 }

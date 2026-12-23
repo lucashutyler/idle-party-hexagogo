@@ -26,7 +26,7 @@ function makeSnapshot(): ContentSnapshot {
     tileTypes: [{ id: 'plains', name: 'Plains', color: '#fff', traversable: true }],
     recipes: [{ id: 'forge', name: 'Forge', ingredients: [], result: { itemId: 'blade', quantity: 1 } }],
     npcs: [{ id: 'bob', name: 'Bob', questIds: ['hunt'] }],
-    quests: [{ id: 'hunt', name: 'Hunt', description: '', scope: 'solo', objectives: [{ kind: 'visit', tileId: 'b' }], rewards: [] }],
+    quests: [{ id: 'hunt', name: 'Hunt', description: '', scope: 'solo', objectives: [{ kind: 'visit', tileId: 'b' }], rewards: [{ kind: 'reputation', factionId: 'owls', amount: 1 }] }],
     dungeons: [{ id: 'den', name: 'Den', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: 'rats', weight: 1 }] }] }],
     skills: [],
     skillSlotSchedules: [{ className: 'Knight', slots: [] }],
@@ -45,6 +45,14 @@ function makeSnapshot(): ContentSnapshot {
     seasons: [{
       id: 'frost', name: 'Frost', description: 'Climb.', schedule: { kind: 'quarterly' },
       ladders: [{ id: 'all', name: 'All', board: { kind: 'guild_xp' }, rewards: [{ toRank: 1, cosmeticIds: ['early'] }] }],
+    }],
+    arenas: [{
+      id: 'pit', name: 'Pit', description: 'Fight.', teamSize: 3, roundMinutes: 60,
+      tournaments: [{ id: 'cup', name: 'Cup', schedule: { kind: 'weekly', days: [6], time: '12:00', durationMinutes: 60 }, maxTeams: 8, roundMinutes: 10, rewards: [{ toPlace: 1, cosmeticIds: ['early'] }] }],
+    }],
+    factions: [{
+      id: 'owls', name: 'Owls', description: 'Hoot.', min: -10, max: 10, killFloor: -5, killCap: 5,
+      tiers: [{ name: 'Low', at: -10 }, { name: 'High', at: 5, cosmeticId: 'early' }],
     }],
     emotes: [{ id: 'wave', name: 'Wave', icon: '👋', motion: 'wave', uses: ['emote'], line: 'waves.' }],
     gameRules: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
@@ -145,7 +153,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'emotes', 'gameRules'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'arenas', 'factions', 'emotes', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -166,6 +174,11 @@ describe('content problems and broken links', () => {
     snapshot.dungeons![0].firstClearRewards = [{ itemId: 'gone', chance: 1 }];
     snapshot.bossSchedules![0].rewards!.push({ itemId: 'gone', chance: 1 });
     snapshot.seasons![0].ladders[0].rewards.push({ toRank: 2, cosmeticIds: ['gone'] });
+    snapshot.arenas![0].tournaments![0].rewards!.push({ toPlace: 2, cosmeticIds: ['gone'] });
+    snapshot.factions![0].tiers[1].cosmeticId = 'gone';
+    snapshot.factions![0].opposes = [{ factionId: 'gone', percent: 5 }];
+    snapshot.monsters[0].reputation = [{ factionId: 'gone', amount: 1 }];
+    snapshot.quests![0].rewards.push({ kind: 'reputation', factionId: 'gone', amount: 1 });
     snapshot.zones[0].encounterTable.push({ encounterId: 'gone', weight: 1 });
     Object.assign(snapshot.world.tiles[1], { shopId: 'gone', npcId: 'gone', dungeonId: 'gone', transitions: [{ mapId: DEFAULT_MAP_ID, tileId: 'gone' }] });
   }
@@ -182,7 +195,7 @@ describe('content problems and broken links', () => {
     expect(issues.map(i => i.message)).toEqual(findContentProblems(snapshot));
     expect(issues.every(i => i.fixable)).toBe(true);
     expect(new Set(issues.map(i => `${i.type} ${i.id}`))).toEqual(new Set([
-      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade', 'bossSchedules warden', 'seasons frost',
+      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade', 'bossSchedules warden', 'seasons frost', 'arenas pit', 'factions owls', 'quests hunt',
     ]));
 
     expect(removeBrokenLinks(snapshot)).toBe(issues.length);
@@ -194,7 +207,7 @@ describe('content problems and broken links', () => {
   it('can clear one entry and leave the rest', () => {
     const snapshot = makeSnapshot();
     breakLinks(snapshot);
-    expect(removeBrokenLinks(snapshot, { type: 'monsters', id: 'rat' })).toBe(1);
+    expect(removeBrokenLinks(snapshot, { type: 'monsters', id: 'rat' })).toBe(2);
     expect(findContentIssues(snapshot).some(i => i.type === 'monsters')).toBe(false);
     expect(findContentIssues(snapshot).some(i => i.type === 'shops')).toBe(true);
   });
@@ -286,6 +299,15 @@ describe('content advice', () => {
       'cosmetic-unsold': ['moss_dye'],
     });
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
+  });
+
+  it('counts what a guild room pays as a way to find lore', async () => {
+    const snapshot = makeSnapshot();
+    snapshot.items.push({ id: 'banner', name: 'Banner', rarity: 'common' });
+    snapshot.lore = [{ id: 'won', title: 'Won', text: 'x', triggers: [{ kind: 'item', itemId: 'banner' }] }];
+    expect((await rules(snapshot))['lore-unreachable']).toEqual(['won']);
+    Object.assign(snapshot.world.tiles[1], { defendable: { items: [{ itemId: 'banner', quantity: 1 }] } });
+    expect((await rules(snapshot))['lore-unreachable']).toBeUndefined();
   });
 
   it('points out a lore page that hangs on a fight, a shop or a dungeon no player can reach', async () => {

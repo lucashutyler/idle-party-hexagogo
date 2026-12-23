@@ -52,6 +52,14 @@ describe('WorldCache.roomsFoundByMap', () => {
     ]);
   });
 
+  it('has arenas only when the server says so', async () => {
+    const cache = await loadCache();
+    expect(cache.hasArenas()).toBe(false);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/world' ? { startTile: { col: 0, row: 0 }, tiles: [], hasArenas: true } : {})));
+    await cache.loadWorld();
+    expect(cache.hasArenas()).toBe(true);
+  });
+
   it('ignores ids it does not know and counts a repeated id once', async () => {
     const cache = await loadCache();
     const found = cache.roomsFoundByMap(['c1', 'c1', 'gone', 's1']);

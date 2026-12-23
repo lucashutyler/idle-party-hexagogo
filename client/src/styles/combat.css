@@ -2301,7 +2301,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--tc);
+  color: color-mix(in srgb, var(--tc) 60%, white);
   font-size: 11px;
   font-weight: 900;
   line-height: 1;
@@ -3511,4 +3511,312 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
 }
 :where(:root[data-motion="reduced"]) .combat-dungeon-card {
   animation-name: combat-dungeon-card-fade;
+}
+
+/* ── Roguelike run ───────────────────────────────────────── */
+#screen-combat[data-roguelike] .combat-dungeon-track {
+  flex-basis: 45px;
+  height: 45px;
+}
+.run-track {
+  width: 100%;
+  margin: 0;
+  gap: 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.run-track:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: -3px;
+}
+.run-track[data-offer="open"] {
+  background: rgba(var(--gold-rgb), 0.22);
+}
+.run-track[data-offer="open"] .dungeon-track-label {
+  color: var(--gold);
+}
+.run-track-bar {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 246, 224, 0.25);
+}
+.run-track-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+.run-track-part,
+.run-offer-time {
+  flex: none;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.run-track .run-offer-time {
+  margin-left: auto;
+  font-size: var(--fs-md);
+}
+.combat-run-open {
+  display: none;
+}
+@media (max-height: 500px) {
+  .combat-run-open:not([hidden]) {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1.5px solid var(--outline);
+    border-radius: var(--radius-pill);
+    background: linear-gradient(180deg, #7a48e6 0%, #5a30c8 100%);
+    color: #fff;
+    font-size: var(--fs-xs);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .combat-run-open::after {
+    content: '';
+    position: absolute;
+    inset: -8px -2px;
+  }
+  .combat-run-open[data-offer] {
+    border-color: var(--gold);
+  }
+  #screen-combat[data-roguelike] .combat-dungeon-floor {
+    display: none !important;
+  }
+}
+
+.boon-picker,
+.run-window {
+  max-width: 420px;
+  text-align: left;
+}
+.item-popup.boon-picker .item-popup-name,
+.item-popup.run-window .item-popup-name {
+  margin: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.boon-about,
+.boon-status,
+.run-window-body {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.boon-about {
+  text-align: center;
+}
+.boon-about p,
+.run-window-body p {
+  margin: 4px 0 0;
+}
+.boon-twist b {
+  color: var(--gold);
+}
+.boon-clock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
+.boon-clock-track {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--shade-rgb), 0.6);
+}
+.boon-clock-fill {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transform-origin: left;
+  transition: transform 1s linear;
+}
+.boon-clock[data-last-call] .boon-clock-fill {
+  background: var(--red);
+}
+:where(:root[data-motion="reduced"]) .boon-clock-fill {
+  transition: none;
+}
+.boon-clock-time {
+  min-width: 34px;
+  color: var(--text-1);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.boon-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.boon-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
+  box-shadow: inset 0 1px 0 var(--stroke-hi);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.boon-option:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 1px;
+}
+.boon-option[aria-pressed="true"] {
+  border-color: var(--gold);
+}
+.boon-option[aria-pressed="true"] .boon-name::after {
+  content: ' ✓';
+  color: var(--gold);
+}
+.boon-icon {
+  flex: none;
+  width: 32px;
+  font-size: var(--fs-xl);
+  line-height: 1.2;
+  text-align: center;
+}
+.boon-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.boon-name {
+  color: var(--text-1);
+  font-size: var(--fs-md);
+  font-weight: 800;
+  line-height: 1.2;
+}
+.boon-effect,
+.boon-flavor,
+.boon-taken {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+}
+.boon-flavor {
+  font-style: italic;
+}
+.boon-votes {
+  flex: none;
+  color: var(--gold);
+  font-size: var(--fs-sm);
+  font-weight: 800;
+}
+.boon-status {
+  margin: 8px 0 0;
+  text-align: center;
+}
+.boon-status:empty {
+  display: none;
+}
+.boon-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 10px;
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+}
+.boon-foot .boon-leave {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 14px;
+}
+.run-floor {
+  text-align: center;
+}
+.run-window-body h3 {
+  margin: 14px 0 0;
+  color: var(--gold);
+  font-size: var(--fs-md);
+  line-height: 1.3;
+}
+.run-boons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-boon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+.run-boon + .run-boon {
+  border-top: 1px solid var(--stroke);
+}
+@media (min-width: 768px) and (min-height: 501px) {
+  .item-popup.boon-picker {
+    max-width: 720px;
+  }
+  .boon-options {
+    flex-direction: row;
+  }
+  .boon-option {
+    position: relative;
+    flex: 1 1 0;
+    flex-direction: column;
+    padding: 14px 12px;
+    text-align: center;
+  }
+  .boon-option .boon-main {
+    flex: 0 1 auto;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .item-popup-overlay > .item-popup.boon-picker {
+    max-width: 760px;
+    max-height: 96dvh;
+    padding-top: 10px;
+  }
+  .boon-picker .boon-options {
+    flex-direction: row;
+    margin-top: 6px;
+  }
+  .boon-picker .boon-option {
+    flex: 1 1 0;
+    padding: 6px 8px;
+  }
+  .boon-picker .boon-icon {
+    width: 24px;
+  }
+  .boon-picker .boon-flavor {
+    display: none;
+  }
+  .boon-picker .boon-foot,
+  .boon-picker .boon-status {
+    margin-top: 4px;
+  }
 }

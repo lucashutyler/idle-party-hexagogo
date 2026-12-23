@@ -70,6 +70,18 @@ describe('questsOpenedNext', () => {
     expect(JSON.stringify(next)).not.toContain('Name of b');
   });
 
+  it('says only the standing of one the player lacks it for, and drops one nobody can get', () => {
+    const owls = { id: 'owls', name: 'Owls', description: '', min: 0, max: 9, killFloor: 0, killCap: 9, tiers: [{ name: 'New', at: 0 }, { name: 'High', at: 5 }] };
+    const next = (standing: number, over: Partial<QuestDefinition> = {}, known = true) => questsOpenedNext(input(
+      [quest('a'), quest('b', ['a'], { requiredReputation: { factionId: 'owls', tier: 1 }, ...over })], ['a'], [],
+      { reputation: { standings: { owls: standing }, factionOf: () => (known ? owls : undefined) } },
+    ));
+    expect(next(4)).toEqual([{ questId: 'after:a:0', afterId: 'a', refusal: 'Needs High with Owls.' }]);
+    expect(next(5)).toMatchObject([{ questId: 'b', name: 'Name of b' }]);
+    expect(next(4, { requiredLevel: 9 })).toEqual([{ questId: 'after:a:0', afterId: 'a', requiredLevel: 9 }]);
+    expect(next(4, {}, false)).toEqual([]);
+  });
+
   it('leaves out what is taken, done, still blocked, started from nothing or given by nobody', () => {
     const quests = [quest('a'), quest('taken', ['a']), quest('done', ['a']), quest('blocked', ['a', 'open']), quest('open'), quest('orphan', ['a'])];
     const full = input(quests, ['a', 'done'], ['taken']);

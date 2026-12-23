@@ -1,5 +1,6 @@
 import type { ItemDrop } from './ItemTypes.js';
 import type { DamageType } from './CharacterStats.js';
+import type { ReputationChange } from './FactionTypes.js';
 import { effectiveMonsterLevel } from './MonsterLevels.js';
 
 // --- Types ---
@@ -62,6 +63,8 @@ export interface MonsterDefinition {
   tier?: MonsterTier;
   /** Absent → the tier default (boss 480 s, raid 3600 s, none for trash/elite). */
   enrage?: MonsterEnrage;
+  /** What each player in a won fight gains or loses with factions for this kill. */
+  reputation?: ReputationChange[];
 }
 
 export interface MonsterInstance {

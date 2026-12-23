@@ -147,13 +147,13 @@ export function itemPreviewHtml(item: ItemDefinition, skills: Record<string, Ski
 }
 
 function sourceDetail(source: ItemSource): string {
-  const { kind, chance = 1, minQty = 1, maxQty = minQty, price, floor } = source;
+  const { kind, chance = 1, minQty = 1, maxQty = minQty, price, floor, toFloor } = source;
   const amount = maxQty > minQty ? `${minQty}–${maxQty}` : String(minQty);
   switch (kind) {
     case 'monster':
       return dropOddsText(chance) || 'Never drops: its chance is 0';
     case 'dungeon':
-      return `${floor === undefined ? 'First clear' : `Floor ${floor}`}: ${formatChance(chance)}, ${amount} each time`;
+      return `${floor === undefined ? 'First clear' : toFloor === undefined ? `Floor ${floor}` : `Floors ${floor}–${toFloor}`}: ${formatChance(chance)}, ${amount} each time`;
     case 'shop':
       return `${price ?? 0}g each`;
     case 'salvage':

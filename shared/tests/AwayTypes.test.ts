@@ -17,6 +17,7 @@ import {
   recordAwayMastery,
   recordAwayCloseCall,
   recordAwayRouteStopped,
+  recordAwayStanding,
   addAwayMoment,
   mergeAwayLedgers,
   topAwayMoments,
@@ -175,6 +176,24 @@ describe('recap style', () => {
     const l = recordAwayBattle(fresh(0), { won: true });
     expect(awayRecapStyle(addAwayMoment(l, { at: 1, kind: 'quest_ready', text: 'q' }), 12 * MIN)).toBe('modal');
     expect(awayRecapStyle(addAwayMoment(l, { at: 1, kind: 'opened', text: 'o' }), 12 * MIN)).toBe('modal');
+  });
+});
+
+describe('standings', () => {
+  const owls = { factionId: 'owls', name: 'Owls' };
+
+  it('keep the first start and the last end, in one ledger and across two', () => {
+    let a = recordAwayStanding(fresh(0), { ...owls, from: 0, to: 40, tierFrom: 'Mid', tierTo: 'Mid' });
+    a = recordAwayStanding(a, { ...owls, from: 40, to: 60, tierFrom: 'Mid', tierTo: 'High' });
+    expect(a.standings).toEqual([{ ...owls, from: 0, to: 60, tierFrom: 'Mid', tierTo: 'High' }]);
+    const b = recordAwayStanding(fresh(0), { ...owls, from: 60, to: 5, tierFrom: 'High', tierTo: 'Mid' });
+    expect(mergeAwayLedgers(a, b).standings).toEqual([{ ...owls, from: 0, to: 5, tierFrom: 'Mid', tierTo: 'Mid' }]);
+    expect(mergeAwayLedgers(fresh(0), fresh(0))).not.toHaveProperty('standings');
+  });
+
+  it('call for the window only for a new rank', () => {
+    const style = (tierTo: string) => awayRecapStyle(recordAwayStanding(fresh(0), { ...owls, from: 0, to: 60, tierFrom: 'Mid', tierTo }), 12 * MIN);
+    expect([style('Mid'), style('High')]).toEqual(['toast', 'modal']);
   });
 });
 

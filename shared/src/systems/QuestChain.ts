@@ -1,5 +1,7 @@
 import type { QuestDefinition } from './QuestTypes.js';
 import type { QuestStepInfo, QuestStepState } from './RoomLock.js';
+import { reputationRefusal } from './FactionTypes.js';
+import type { ReputationContext } from './FactionTypes.js';
 
 /** How deep a prerequisite chain is followed; authored chains are far shorter. */
 export const QUEST_CHAIN_DEPTH_CAP = 200;
@@ -8,6 +10,7 @@ export interface QuestChainProgress {
   completed: ReadonlySet<string>;
   active: ReadonlySet<string>;
   level: number;
+  reputation?: ReputationContext;
 }
 
 const STATE_RANK: Record<QuestStepState, number> = { active: 0, available: 1, needs_level: 2, unavailable: 3 };
@@ -34,13 +37,19 @@ export function nextQuestStep(
   }
 
   const step = best ?? { quest: target, state: 'unavailable' as const };
+  const refusal = step.state === 'unavailable' && isOffered(step.quest.id) ? standingRefusal(step.quest, progress) : null;
   return {
     questId: step.quest.id,
     questName: step.quest.name,
     state: step.state,
     ...(step.quest.requiredLevel !== undefined ? { requiredLevel: step.quest.requiredLevel } : {}),
     remaining: unfinished.length,
+    ...(refusal ? { refusal } : {}),
   };
+}
+
+function standingRefusal({ requiredReputation }: QuestDefinition, { reputation }: QuestChainProgress): string | null {
+  return reputation ? reputationRefusal(requiredReputation, reputation) : null;
 }
 
 /** The target and every unfinished quest it waits on, depth first. */
@@ -67,7 +76,7 @@ function unfinishedClosure(
 
 function stepState(quest: QuestDefinition, progress: QuestChainProgress, isOffered: (questId: string) => boolean): QuestStepState {
   if (progress.active.has(quest.id)) return 'active';
-  if (!isOffered(quest.id)) return 'unavailable';
+  if (!isOffered(quest.id) || standingRefusal(quest, progress)) return 'unavailable';
   return (quest.requiredLevel ?? 0) <= progress.level ? 'available' : 'needs_level';
 }
 

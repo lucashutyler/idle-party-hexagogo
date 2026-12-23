@@ -440,6 +440,16 @@ export type {
   CosmeticKind, CosmeticKindInfo, CosmeticDefinition, PlayerCosmetics, PlayerLook, WornNames, OwnCosmetics, ClientSetCosmeticsMessage, ClientBuyCosmeticMessage,
 } from './systems/CosmeticTypes.js';
 
+// Factions
+export {
+  MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
+  applyReputation, netReputation, factionCountProblem, factionProblems, factionTierAt, monsterReputationProblems, reputationChangeProblems, reputationGateProblem,
+  reputationRefusal, reputationRequirementProblems, standingWith, titlesEarned,
+} from './systems/FactionTypes.js';
+export type {
+  FactionDefinition, FactionOf, FactionOpponent, FactionTier, FactionUnlock, ReputationChange, ReputationContext, ReputationRequirement, ReputationSource, StandingChange, Standings,
+} from './systems/FactionTypes.js';
+
 // Seasons
 export {
   MAX_SEASONS, MAX_SEASON_DAYS, MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS,
@@ -450,6 +460,21 @@ export type {
   ClientRequestSeasonMessage, PastSeasonView, SeasonAdminStatus, SeasonBoard, SeasonBoardInfo, SeasonDefinition, SeasonLadder, SeasonLadderView, SeasonPrize,
   SeasonReward, SeasonRow, SeasonSchedule, SeasonView, ServerSeasonMessage,
 } from './systems/SeasonTypes.js';
+
+// Arenas
+export {
+  ARENA_AWAY_DAYS, ARENA_LADDER_ROWS, ARENA_LOGS_KEPT, ARENA_MATCHES_KEPT, ARENA_PROPOSAL_HOURS, ARENA_RECENT_OPPONENTS, ARENA_REWARD_PLACES, ARENA_RULE_INFO, ARENA_RULE_KEYS,
+  ARENA_SEASON_MATCHES, ARENA_SEASON_OPPONENTS, ARENA_START_RATING, ARENA_TOURNAMENT_SIZES, MAX_ARENAS, MAX_ARENA_LEVEL, MAX_ARENA_LOG_LINES, MAX_ARENA_NAME,
+  MAX_ARENA_REWARD_COSMETICS, MAX_ARENA_ROUND_MINUTES, MAX_ARENA_TEAM, MAX_ARENA_TEXT, MAX_ARENA_TOURNAMENTS, MAX_TOURNAMENT_ROUND_MINUTES, MIN_ARENA_ROUND_MINUTES,
+  MIN_ARENA_TEAM, MIN_TOURNAMENT_ROUND_MINUTES, MIN_TOURNAMENT_TEAMS, TOURNAMENT_GAMES, TOURNAMENT_WINS,
+  arenaCountProblem, arenaProblems, arenaRewardAt, pairTeams, ratingChange, resolveArenaRules, seedBracket,
+} from './systems/ArenaTypes.js';
+export type {
+  ArenaAdminStatus, ArenaBracketMatchView, ArenaDefinition, ArenaFighter, ArenaLadderRow, ArenaMatchLog, ArenaMatchSummary, ArenaMemberView, ArenaNames, ArenaOutcome,
+  ArenaPrize, ArenaReward, ArenaRules, ArenaTeamView, ArenaTournament, ArenaTournamentView, ArenaView, ClientArenaAnswerMessage, ClientArenaEnterTournamentMessage,
+  ClientArenaMessage, ClientArenaProposeMessage, ClientArenaUsePositionsMessage, ClientArenaWithdrawMessage, ClientRequestArenaMatchMessage, ClientRequestArenasMessage,
+  PairableTeam, ServerArenaMatchMessage, ServerArenasMessage,
+} from './systems/ArenaTypes.js';
 
 // Emotes and victory poses
 export {
@@ -782,6 +807,7 @@ export type {
   ClientCraftQueueMessage,
   ClientCraftCancelMessage,
   ClientUseCombatScrollMessage,
+  ClientVoteBoonMessage,
   ClientCraftingState,
   ClientCraftingCatalog,
   ClientCraftingProgress,
@@ -842,7 +868,7 @@ export type {
   PricedShop,
   PricedShopItem,
 } from './systems/ShopTypes.js';
-export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopCosmeticProblems, shopPriceProblems, toShopSummary } from './systems/ShopTypes.js';
+export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopCosmeticProblems, shopGateProblems, shopGates, shopPriceProblems, shopStandingRefusal, toShopSummary } from './systems/ShopTypes.js';
 
 export type {
   HenchmanDefinition,
@@ -1051,6 +1077,14 @@ export type {
   DungeonEntryItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
+export {
+  BOON_CHOICE_MS, DEFAULT_BOON_CHOICES, MAX_BOON_DESCRIPTION, MAX_BOON_NAME, ROGUELIKE_LIMITS,
+  addToPot, boonBonusMax, boonBonusesFor, boonProblems, describeBoon, dungeonFloors, floorSources, isPotEmpty, potItemCount, potOf,
+  roguelikeProblems, rollFloors, rollOffer, rollTwist, runFloors, sanitizeRoguelikeRun, tallyVotes,
+} from './systems/RoguelikeTypes.js';
+export type {
+  BoonBonuses, BoonOffer, BoonTarget, FloorSource, RoguelikeBand, RoguelikeBoon, RoguelikeRules, RoguelikeRunInfo, RoguelikeRunState, RoguelikeTwist, RolledFloor, RunFloor, RunPot,
+} from './systems/RoguelikeTypes.js';
 
 export { MAX_GRID_SIDE, PARTY_GRID, facingRow, gridCells, gridShapeText, isGridShape, monsterGridOf } from './systems/GridShape.js';
 export type { GridShape } from './systems/GridShape.js';
@@ -1445,6 +1479,9 @@ export {
   recordAwayMastery,
   recordAwayCloseCall,
   recordAwayRouteStopped,
+  recordAwayArena,
+  awayArenaText,
+  recordAwayStanding,
   addAwayMoment,
   mergeAwayLedgers,
   topAwayMoments,
@@ -1458,6 +1495,7 @@ export type {
   AwayNotableItem,
   AwayMasteryUp,
   AwayCloseCall,
+  AwayStanding,
   AwayLedger,
   AwayProgress,
   AwayRecapStyle,

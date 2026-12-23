@@ -29,6 +29,25 @@ function ctx(reply: ServerCodexMessage = codexReply(), state: ServerStateMessage
   return { index: buildCodexIndex(reply, state, world), state, world };
 }
 
+it('says what a monster does to standing, and what a shop asks for until the player has it', () => {
+  const owls = { id: 'owls', name: 'Owls & Co', tiers: [{ name: 'Low', at: 0 }, { name: 'High', at: 50 }] };
+  vi.spyOn(world, 'getFaction').mockImplementation(id => (id === 'owls' ? owls as never : id === 'rats' ? { ...owls, id: 'rats', name: 'Rats', opposes: [{ factionId: 'owls', percent: 50 }] } as never : undefined));
+  const reply = codexReply();
+  const [shop] = reply.shops;
+  Object.assign(reply.monsters[0], { reputation: [{ factionId: 'owls', amount: -2 }, { factionId: 'rats', amount: 3 }, { factionId: 'gone', amount: 9 }] });
+  Object.assign(shop.stock[0], { requiredReputation: { factionId: 'owls', tier: 1 } });
+  const page = (kind: 'monster' | 'shop', id: string, standing: number) => {
+    const state = codexState();
+    Object.assign(state.character!, { reputation: { owls: standing } });
+    return text(render(codexEntryHtml({ kind, id }, ctx(reply, state))!));
+  };
+  expect(page('monster', reply.monsters[0].id, 0)).toContain('-2 with Owls & Co');
+  expect(page('monster', reply.monsters[0].id, 0)).toContain('+3 with Rats (you lose 50% of it with Owls & Co)');
+  expect(page('monster', reply.monsters[0].id, 0)).not.toContain('9 with');
+  expect(page('shop', shop.id, 49)).toContain('Needs High with Owls & Co.');
+  expect(page('shop', shop.id, 50)).not.toContain('Needs High');
+});
+
 function render(html: string): HTMLElement {
   const el = document.createElement('div');
   el.innerHTML = html;
@@ -129,6 +148,14 @@ describe('item entry', () => {
     expect(sectionText(el, 'Quests')).toBe('Quests Reward from Fangs for Fern (in progress) Reward from Old Debts');
     expect(sectionText(el, 'Dungeon reward')).toBe('Dungeon reward Reward in Damp Trial (dungeon)');
     expect(sectionText(el, 'Sold at')).toBe('');
+  });
+
+  it('marks a dungeon that changes every run, whose rewards wait for its end', () => {
+    Object.assign(world.getDungeon('damp_trial')!, { roguelike: { floorCount: 5, boons: [], bands: [{ fromFloor: 1, toFloor: 5, gridShape: { cols: 3, rows: 3 }, encounterTable: [], rewards: [{ itemId: 'fang', chance: 1 }] }] } });
+    const item = render(codexEntryHtml({ kind: 'item', id: 'fang' }, ctx(), false));
+    expect(sectionText(item, 'Dungeon reward')).toBe('Dungeon reward Reward in Damp Trial (dungeon, paid at the end of the run)');
+    const room = render(codexEntryHtml({ kind: 'room', id: 'g_wood' }, ctx(), false));
+    expect(sectionText(room, 'Here')).toBe('Here 🗝️ Damp Trial (dungeon, different every run)');
   });
 
   it('shows what is owned, where it is sold and what it makes', () => {

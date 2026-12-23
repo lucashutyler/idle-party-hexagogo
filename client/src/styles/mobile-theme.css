@@ -3566,7 +3566,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 }
 
 .dungeon-floor-pip[data-boss] {
-  background: linear-gradient(180deg, #c08bff 0%, #7b3fe0 100%);
+  background: linear-gradient(180deg, #6a38c2 0%, #4a2196 100%);
 }
 
 .dungeon-floor-pip[data-boss] .dungeon-floor-glyph { color: var(--gold); }
@@ -4204,7 +4204,7 @@ button.recap-quests-action {
 }
 
 .dungeon-result-modal[data-tone="ejected"] .dungeon-result-eyebrow {
-  color: #ff8fa3;
+  color: #ffa3b3;
 }
 
 .dungeon-result-title {
@@ -4299,6 +4299,10 @@ button.recap-quests-action {
   justify-content: flex-end;
   gap: 10px;
   padding: 12px 16px 16px;
+}
+
+.dungeon-result-actions > button {
+  min-height: 44px;
 }
 
 .dungeon-result-continue {

@@ -14,11 +14,12 @@ export const test = base.extend<{ quiet: void }>({
   }, { auto: true }],
 });
 
-/** No outside requests, and nothing that comes and goes and covers what is under it: the "Form a party?" card, and the "While you were away" toast once a run is five minutes old. */
+/** No outside requests, and nothing that comes and goes and covers what is under it: the "Form a party?" card, and "While you were away", a toast once a run is five minutes old and a window after thirty. */
 async function quieten(context: BrowserContext): Promise<void> {
   await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   await context.addInitScript(() => {
     localStorage.setItem('partySuggestions', 'off');
+    new MutationObserver(() => document.querySelector<HTMLElement>('.recap-continue')?.click()).observe(document, { childList: true, subtree: true });
     document.addEventListener('DOMContentLoaded', () => {
       document.head.appendChild(document.createElement('style')).textContent = '.recap-toast { display: none !important; }';
     });

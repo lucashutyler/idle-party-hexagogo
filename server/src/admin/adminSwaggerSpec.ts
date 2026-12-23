@@ -10,8 +10,11 @@ import {
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   ALL_CLASS_NAMES, EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTE_LINE, MAX_EMOTE_NAME, MAX_EMOTE_ORDER,
   COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS, MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO,
+  ARENA_REWARD_PLACES, ARENA_RULE_INFO, ARENA_TOURNAMENT_SIZES, MAX_ARENA_LEVEL, MAX_ARENA_NAME, MAX_ARENA_REWARD_COSMETICS, MAX_ARENA_ROUND_MINUTES, MAX_ARENA_TEAM, MAX_ARENA_TEXT,
+  MAX_ARENA_TOURNAMENTS, MAX_TOURNAMENT_ROUND_MINUTES, MIN_ARENA_ROUND_MINUTES, MIN_ARENA_TEAM, MIN_TOURNAMENT_ROUND_MINUTES,
   MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS, MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MAX_SEASON_DAYS, MIN_SEASON_DAYS, SEASON_BOARD_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
+  MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
   ECONOMY_RULE_INFO, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MENTORING_RULE_INFO, MONSTER_TIERS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
@@ -177,6 +180,10 @@ const sharedComponents = {
         xp: { type: 'number' },
         goldMin: { type: 'number' },
         goldMax: { type: 'number' },
+        reputation: {
+          type: 'array', maxItems: MAX_REPUTATION_CHANGES, description: 'Standing every paid player gains or loses for each one killed. Each faction once',
+          items: { type: 'object', required: ['factionId', 'amount'], properties: { factionId: { type: 'string' }, amount: { type: 'integer', description: 'Not 0' } } },
+        },
         drops: {
           type: 'array',
           items: {
@@ -239,6 +246,52 @@ const sharedComponents = {
         coinFactor: { type: 'number', minimum: 0, maximum: 1, description: "What this floor's monsters pay in coin. Absent pays in full. First-clear rewards are untouched." },
       },
     },
+    RoguelikeRules: {
+      type: 'object',
+      description: 'Draws other floors on every run. Coins and items are paid only when the last floor is cleared.',
+      required: ['floorCount', 'bands', 'boons'],
+      properties: {
+        floorCount: { type: 'integer', minimum: 1, maximum: 30 },
+        choices: { type: 'integer', minimum: 2, maximum: 3, description: 'Boons offered after each floor. Absent is 3.' },
+        bands: {
+          type: 'array',
+          description: 'What the floors are drawn from. Together they cover every floor once. Other fields as on DungeonFloor.',
+          items: {
+            type: 'object',
+            required: ['fromFloor', 'toFloor', 'gridShape', 'encounterTable'],
+            properties: {
+              fromFloor: { type: 'integer', minimum: 1 },
+              toFloor: { type: 'integer', minimum: 1 },
+              gridShape: { type: 'object', properties: { cols: { type: 'integer', minimum: 1, maximum: 5 }, rows: { type: 'integer', minimum: 1, maximum: 5 } } },
+              encounterTable: { type: 'array', items: { type: 'object', properties: { encounterId: { type: 'string' }, weight: { type: 'number' } } } },
+              isBoss: { type: 'boolean' },
+              rewards: { type: 'array', items: { $ref: '#/components/schemas/DungeonReward' } },
+              xpFactor: { type: 'number', minimum: 0, maximum: 1 },
+              coinFactor: { type: 'number', minimum: 0, maximum: 1 },
+              twistChance: { type: 'number', minimum: 0, maximum: 1 },
+              twists: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, weight: { type: 'number' }, effects: { type: 'array', items: { type: 'object' } } } } },
+            },
+          },
+        },
+        boons: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'name', 'icon', 'weight', 'target', 'bonuses'],
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              description: { type: 'string' },
+              icon: { type: 'string', description: 'An emoji' },
+              weight: { type: 'number' },
+              maxPicks: { type: 'integer', minimum: 1, maximum: 5 },
+              target: { type: 'object', description: "{kind: 'party'} or {kind: 'class', className}" },
+              bonuses: { type: 'object', description: 'Set bonus fields, without grantedSkillIds' },
+            },
+          },
+        },
+      },
+    },
     DungeonReward: {
       type: 'object',
       required: ['itemId', 'chance'],
@@ -258,6 +311,7 @@ const sharedComponents = {
         name: { type: 'string' },
         description: { type: 'string' },
         floors: { type: 'array', items: { $ref: '#/components/schemas/DungeonFloor' } },
+        roguelike: { $ref: '#/components/schemas/RoguelikeRules' },
         records: { type: 'array', items: { type: 'string', enum: ['fastest', 'damage', 'least_taken'] }, description: 'Records kept and shown to players. Absent keeps all three; empty keeps none.' },
         entryRequirements: {
           type: 'object',
@@ -533,6 +587,7 @@ const sharedComponents = {
                   kind: { type: 'string', enum: Object.keys(SEASON_BOARD_INFO) },
                   minLevel: { type: 'integer', minimum: 1, maximum: MAX_SEASON_LEVEL, description: 'player_xp only, and needed there' },
                   maxLevel: { type: 'integer', minimum: 1, maximum: MAX_SEASON_LEVEL, description: 'player_xp only, and needed there' },
+                  arenaId: { type: 'string', description: 'arena only, and needed there' },
                 },
               },
               rewards: {
@@ -548,6 +603,91 @@ const sharedComponents = {
                 },
               },
             },
+          },
+        },
+      },
+    },
+    ArenaDefinition: {
+      type: 'object',
+      description: 'Where teams of players sign up once and the server fights their matches. Unknown fields are refused.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'teamSize', 'roundMinutes'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_arena' },
+        name: { type: 'string', maxLength: MAX_ARENA_NAME },
+        description: { type: 'string', maxLength: MAX_ARENA_TEXT },
+        icon: { type: 'string', description: 'One emoji' },
+        teamSize: { type: 'integer', minimum: MIN_ARENA_TEAM, maximum: MAX_ARENA_TEAM, description: 'Exact' },
+        maxSameClass: { type: 'integer', minimum: 1, maximum: MAX_ARENA_TEAM, description: 'How many of one class a team may have' },
+        minLevel: { type: 'integer', minimum: 1, maximum: MAX_ARENA_LEVEL },
+        maxLevel: { type: 'integer', minimum: 1, maximum: MAX_ARENA_LEVEL },
+        roundMinutes: { type: 'integer', minimum: MIN_ARENA_ROUND_MINUTES, maximum: MAX_ARENA_ROUND_MINUTES, description: 'From one round of matches to the next' },
+        rules: {
+          type: 'object', additionalProperties: false,
+          description: 'How a match goes. Whatever is left out has the default of the guild war.',
+          properties: Object.fromEntries(Object.entries(ARENA_RULE_INFO).map(([key, info]) => [key, info.kind === 'number'
+            ? { type: 'number', minimum: info.min, maximum: info.max, description: info.description }
+            : { type: 'boolean', description: info.description }])),
+        },
+        tournaments: {
+          type: 'array', maxItems: MAX_ARENA_TOURNAMENTS,
+          items: {
+            type: 'object', additionalProperties: false,
+            required: ['id', 'name', 'schedule', 'maxTeams', 'roundMinutes'],
+            properties: {
+              id: { type: 'string', maxLength: 60 },
+              name: { type: 'string', maxLength: MAX_ARENA_NAME },
+              schedule: { type: 'object', description: 'How long teams can enter, as in a world event. The first round is fought when it ends.' },
+              maxTeams: { type: 'integer', enum: [...ARENA_TOURNAMENT_SIZES] },
+              roundMinutes: { type: 'integer', minimum: MIN_TOURNAMENT_ROUND_MINUTES, maximum: MAX_TOURNAMENT_ROUND_MINUTES },
+              rewards: {
+                type: 'array', maxItems: ARENA_REWARD_PLACES.length,
+                description: 'toPlace rises down the list. A place gets the first line that reaches it.',
+                items: {
+                  type: 'object', required: ['toPlace', 'cosmeticIds'],
+                  properties: {
+                    toPlace: { type: 'integer', enum: [...ARENA_REWARD_PLACES] },
+                    cosmeticIds: { type: 'array', minItems: 1, maxItems: MAX_ARENA_REWARD_COSMETICS, items: { type: 'string' }, description: 'Titles or badges' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        closed: { type: 'boolean', description: 'Keeps teams and ratings, and stops rounds, sign-ups and new tournaments' },
+      },
+    },
+    FactionDefinition: {
+      type: 'object',
+      description: 'A group whose opinion of a player goes up and down with quests and kills. Everyone starts at 0. Unknown fields are refused.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'tiers', 'min', 'max', 'killFloor', 'killCap'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_wardens', description: 'Keep it once live: saves hold it' },
+        name: { type: 'string', maxLength: MAX_FACTION_NAME },
+        description: { type: 'string', maxLength: MAX_FACTION_DESCRIPTION },
+        icon: { type: 'string', description: 'One emoji' },
+        min: { type: 'integer', minimum: -MAX_STANDING, maximum: 0 },
+        max: { type: 'integer', minimum: 0, maximum: MAX_STANDING },
+        killFloor: { type: 'integer', description: 'From min to 0. Kills never bring a standing below it; quests can' },
+        killCap: { type: 'integer', description: 'From 0 to max. Kills never lift a standing above it; quests can' },
+        tiers: {
+          type: 'array', minItems: MIN_FACTION_TIERS, maxItems: MAX_FACTION_TIERS,
+          description: 'Lowest first; the first starts at min. Quests and shops name a tier by its place here, counted from 0',
+          items: {
+            type: 'object', additionalProperties: false, required: ['name', 'at'],
+            properties: {
+              name: { type: 'string', maxLength: MAX_FACTION_TIER_NAME },
+              at: { type: 'integer', description: 'The standing it starts at' },
+              cosmeticId: { type: 'string', description: 'A title, given for keeps on reaching the tier. Only on a tier that starts above 0' },
+            },
+          },
+        },
+        opposes: {
+          type: 'array', maxItems: MAX_FACTIONS - 1, description: 'Factions that lose standing when this one gains',
+          items: {
+            type: 'object', additionalProperties: false, required: ['factionId', 'percent'],
+            properties: { factionId: { type: 'string' }, percent: { type: 'integer', minimum: 1, maximum: 100, description: 'Of the gain' } },
           },
         },
       },
@@ -976,7 +1116,9 @@ export const adminSwaggerSpec = {
     { name: 'Game rules', description: 'World-wide numbers in one object, one section per feature' },
     { name: 'Sets', description: 'Item sets, their bonuses and looks' },
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
+    { name: 'Factions', description: 'Groups players gain and lose standing with' },
     { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
+    { name: 'Arenas', description: 'Where teams of players fight each other' },
     { name: 'Emotes', description: 'Emotes and victory poses' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
@@ -1567,7 +1709,30 @@ export const adminSwaggerSpec = {
         summary: 'Delete a cosmetic',
         description: 'Players who own it keep it in their save, unseen, and have it again if the id comes back.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it, or a season gives it or is still running with it as a prize' } },
+        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it, or a season or an arena tournament gives it or is still running with it as a prize' } },
+      },
+    },
+    // ── Factions ──
+    '/api/admin/factions': {
+      get: { tags: ['Factions'], summary: 'List all factions', responses: { 200: { description: 'All factions keyed by ID' } } },
+    },
+    '/api/admin/factions/{id}': {
+      put: {
+        tags: ['Factions'],
+        summary: 'Add or update a faction',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the rivals, titles and gates are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/FactionDefinition' } } } },
+        responses: { 200: { description: 'Faction saved, returns all factions' }, 400: { description: 'The problems found, or a quest or shop that asks for a tier it no longer has' } },
+      },
+      delete: {
+        tags: ['Factions'],
+        summary: 'Delete a faction',
+        description: 'Players keep their standing with it in their save, unseen, and have it again if the id comes back.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Faction deleted, returns all factions' }, 400: { description: 'Faction not found, or a monster, quest, shop or other faction names it' } },
       },
     },
     // ── Seasons ──
@@ -1608,8 +1773,35 @@ export const adminSwaggerSpec = {
             properties: { occurrence: { type: 'string', description: 'From the status' }, award: { type: 'boolean', description: 'Whether to give the prizes' } },
           } } },
         },
-        responses: { 200: { description: 'The status now' }, 400: { description: 'A field is missing' }, 409: { description: 'That season is already over' } },
+        responses: { 200: { description: 'The status now' }, 400: { description: 'A field is missing' }, 409: { description: 'That season is already over, or an arena round of it is being fought' } },
       },
+    },
+    // ── Arenas ──
+    '/api/admin/arenas': {
+      get: { tags: ['Arenas'], summary: 'List all arenas', responses: { 200: { description: 'All arenas keyed by ID' } } },
+    },
+    '/api/admin/arenas/{id}': {
+      put: {
+        tags: ['Arenas'],
+        summary: 'Add or update an arena',
+        description: 'Teams and ratings stay. A tournament that teams have entered goes on as it was.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the prizes are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ArenaDefinition' } } } },
+        responses: { 200: { description: 'Arena saved, returns all arenas' }, 400: { description: 'The problems found' } },
+      },
+      delete: {
+        tags: ['Arenas'],
+        summary: 'Delete an arena',
+        description: 'Players no longer see it. Its teams and ratings come back with an arena of the same id.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Arena deleted, returns all arenas' }, 400: { description: 'Arena not found, or a season has a ladder of it' } },
+      },
+    },
+    '/api/admin/arena-status': {
+      get: { tags: ['Arenas'], summary: 'For each arena on this server, its teams in numbers, the next round and its tournaments', responses: { 200: { description: 'The status' } } },
     },
     // ── Themes ──
     '/api/admin/themes': {

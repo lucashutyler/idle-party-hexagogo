@@ -1,6 +1,7 @@
 import {
   DAMAGE_TYPES, DUNGEON_RECORD_METRICS, ELEMENT_RESIST_FIELDS, MAX_ELEMENT_RESIST_PERCENT, MAX_GRID_SIDE, MONSTER_SKILL_CATALOG, MONSTER_TIERS, PARTY_GRID, distinctClassProblems,
   gridCells, isDamageType, isDungeonRecordMetric, isGridShape, isValidFloorFactor,
+  roguelikeProblems,
 } from '@idle-party-rpg/shared';
 import type { DungeonDefinition, ElementResistBonuses, EncounterDefinition, HenchmanDefinition, ItemDefinition, MonsterDefinition, SetDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
 
@@ -99,6 +100,10 @@ export function dungeonGridProblems(dungeon: DungeonDefinition): string[] {
   return dungeon.floors.flatMap((floor, index) => (isGridShape(floor.gridShape)
     ? []
     : [`Dungeon '${dungeon.id}' floor ${index} (floorNumber ${floor.floorNumber}) ${GRID_RULE}.`]));
+}
+
+export function dungeonRoguelikeProblems(dungeon: DungeonDefinition): string[] {
+  return roguelikeProblems(dungeon).map(problem => `Dungeon '${dungeon.id}' ${problem}`);
 }
 
 export function dungeonRecordProblems({ id, records }: DungeonDefinition): string[] {

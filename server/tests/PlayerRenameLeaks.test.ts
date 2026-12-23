@@ -158,9 +158,12 @@ async function busyWorld(): Promise<World> {
   const definition = { id: 's', name: 'S', description: 'S', schedule: { kind: 'quarterly' }, ladders: [] };
   Object.assign(pm.seasons, {
     current: { ...run, occurrence: 's@2', definition, players: new Map([[OLD, { xp: 5, level: 1 }]]), guilds: new Map() },
-    past: [{ ...run, occurrence: 's@1', name: 'S', ladders: [{ id: 'l', name: 'L', board: { kind: 'guild_xp' }, rows: [row] }], owed: [{ username: OLD, cosmeticIds: [], places: [] }] }],
+    past: [{ ...run, occurrence: 's@1', name: 'S', ladders: [{ id: 'l', name: 'L', board: { kind: 'guild_xp' }, rows: [row] }, { id: 't', name: 'T', board: { kind: 'arena', arenaId: 'pit' }, rows: [{ rank: 1, score: 5, members: [OLD, 'Bo'] }] }], owed: [{ username: OLD, cosmeticIds: [], places: [] }] }],
   });
   pm['emoteLimits'].take(OLD);
+  pm['arenaLimits'].take(OLD);
+  pm.arenas.parts.book.propose('pit', OLD, [{ username: OLD, gridPosition: 0 }, { username: 'Bo', gridPosition: 1 }]);
+  pm.arenas.parts.book.state.tournaments.push({ id: 't', entrants: [], rounds: [], owed: [{ username: OLD, place: 1, cosmeticIds: [] }] } as never);
 
   refusal(pm.friends.sendRequest('Bo', OLD) === 'created' ? null : 'request');
   refusal(pm.friends.acceptRequest(OLD, 'Bo'));

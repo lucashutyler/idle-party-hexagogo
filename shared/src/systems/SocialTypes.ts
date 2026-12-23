@@ -1,5 +1,6 @@
 // ── Social System Types ─────────────────────────────────────
 
+import type { GoldGain } from './OutcomeTypes.js';
 import type { ClientReportPlayerMessage } from './ReportTypes.js';
 import type { NotificationEntry, NotificationPreferences } from './NotificationTypes.js';
 // Must stay `import type`: erases the HenchmanTypes <-> SocialTypes cycle at compile time.
@@ -251,6 +252,8 @@ export interface MailboxEntry extends MailboxContents {
   commission?: boolean;
   /** From the Market: gold for a sale, or a lot that didn't sell. It can only be taken, and is `returned` too. */
   market?: 'sold' | 'unsold';
+  /** What its gold counts as in the game totals once taken, when the flags above don't say. */
+  goldReason?: GoldGain;
 }
 
 // --- Chat System ---

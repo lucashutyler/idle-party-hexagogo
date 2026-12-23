@@ -1,5 +1,6 @@
 import type { PartyInvite, PartyJoinRequest, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
+import { isEmptyPot, potText } from '../combat/RoguelikeRun';
 import { confirmDialog } from './ConfirmDialog';
 import type { ConfirmDialogOptions } from './ConfirmDialog';
 
@@ -15,10 +16,14 @@ export function inviteWhereText(invite: Pick<PartyInvite, 'sameMap' | 'sameRoom'
   return place ? `In ${place}` : null;
 }
 
-/** The dungeon-run line a party change adds while the party is in a dungeon, or null. */
+/** What a party change costs while the party is in a dungeon: the run, and the pots of a roguelike one. Null outside. */
 export function runEndsWarning(state: ServerStateMessage | null): string | null {
   if (!state?.dungeon) return null;
-  return (state.social?.party?.members.length ?? 0) > 1 ? PARTY_RUN_ENDS_WARNING : OWN_RUN_ENDS_WARNING;
+  const pot = state.dungeon.roguelike?.pot;
+  if ((state.social?.party?.members.length ?? 0) > 1) {
+    return pot ? `${PARTY_RUN_ENDS_WARNING} Everyone in it loses their pot. Yours holds ${potText(pot)}.` : PARTY_RUN_ENDS_WARNING;
+  }
+  return pot && !isEmptyPot(pot) ? `${OWN_RUN_ENDS_WARNING} You lose your pot: ${potText(pot)}.` : OWN_RUN_ENDS_WARNING;
 }
 
 /** What to ask before removing a member from the party. */

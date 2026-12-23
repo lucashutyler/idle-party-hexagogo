@@ -1,4 +1,4 @@
-import { SEASON_GUILD_MEMBER_DAYS } from '@idle-party-rpg/shared';
+import { ARENA_PROPOSAL_HOURS, SEASON_GUILD_MEMBER_DAYS } from '@idle-party-rpg/shared';
 import { escapeHtml } from './ItemIcon';
 
 export interface HelpTopic {
@@ -159,6 +159,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'factions',
+    title: 'Factions',
+    body: [
+      'Some worlds have factions, groups with an opinion of you. Quests and fights change your standing with them, and helping one can cost you with its rivals. Hero gets a Factions tab once one of them has heard of you.',
+      'The tab shows your rank, how far the next one is and what it opens: quests, things in shops or a title. A padlock in a shop means it wants a higher rank first. If your standing falls, what a rank opened shuts again, but a title is yours for good.',
+      'In a party everyone gets the full amount. Fights only move your standing within limits, and quests can take it past them.',
+    ],
+  },
+  {
     id: 'seasons',
     title: 'Seasons',
     body: [
@@ -168,11 +177,29 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'arenas',
+    title: 'Arenas',
+    body: [
+      `Where a world has arenas, Settings has an Arena row and the Leaderboard an Arena tab. A party of the right size signs up as a team, once everyone in it has agreed within ${ARENA_PROPOSAL_HOURS} hours. Hired fighters can\'t join.`,
+      'The server then fights your matches against teams of similar rating, also while you are away. You fight as you are at that moment, without potions, and stay in your room. You lose nothing but rating.',
+      'Arena, then Team, has your latest matches with their logs. Anyone in the team can withdraw it. Some arenas have tournaments, which can give titles and badges.',
+    ],
+  },
+  {
     id: 'dungeons',
     title: 'Dungeons',
     body: [
       'A key on the Map marks a dungeon entrance. Inside, your party fights floor after floor.',
       'One lost fight ends the run, and the next visit starts from the first floor. A first clear can pay a bonus.',
+    ],
+  },
+  {
+    id: 'roguelike-dungeons',
+    title: 'Dungeons that change every run',
+    body: [
+      'Some dungeons draw new floors each time, and some floors have a twist that changes the fight. After each floor your party picks a boon: a bonus for the whole party or for one class, which lasts until the run ends.',
+      'Everyone votes. The most votes win, and a tie goes to the party owner\'s vote. You have 20 seconds, and less once everyone here has chosen. Away from the game, the choice is made for you.',
+      'XP is yours at once. Coins and items go into your pot, and they are yours when your party clears the last floor. A defeat, leaving or losing a party member ends the run, and the pot goes with it. Tap the line under the Battle header to see your pot and boons.',
     ],
   },
   {

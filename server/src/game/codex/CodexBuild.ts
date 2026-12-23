@@ -9,6 +9,7 @@ import {
   pricedShop,
   tableMonsterIds,
   tableShares,
+  floorSources,
 } from '@idle-party-rpg/shared';
 import type {
   CodexBossRoom,
@@ -29,7 +30,7 @@ import { loreIndexOf } from './LoreIndex.js';
 
 export type CodexContent = Pick<ContentStore,
   'contentEpoch' | 'getWorld' | 'getTileType' | 'getAllZones' | 'getAllEncounters' | 'getAllMonsters'
-  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman' | 'getAllLore' | 'getCosmetic' | 'getAllBossSchedules'>;
+  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman' | 'getAllLore' | 'getCosmetic' | 'getFaction' | 'getAllBossSchedules'>;
 
 export interface CodexTableSpawns {
   readonly spawns: readonly string[];
@@ -173,7 +174,7 @@ function buildContentIndex(content: CodexContent): CodexContentIndex {
   const dungeonSpawns = new Map<string, readonly string[]>();
   for (const [id, dungeon] of Object.entries(content.getAllDungeons())) {
     const spawns = new Set<string>();
-    for (const floor of dungeon.floors ?? []) {
+    for (const floor of floorSources(dungeon)) {
       const floorTables: (readonly EncounterTableEntry[])[] = floor.encounterTable?.length
         ? [floor.encounterTable]
         : entranceZoneTables(entranceZones.get(id), zones);
@@ -232,21 +233,26 @@ function codexMonster(id: string, input: CodexBuildInput, content: CodexContent)
   if (def.passive) monster.passive = true;
   const traits = monsterTraits(def);
   if (traits) monster.traits = traits;
+  const reputation = (def.reputation ?? []).filter(({ factionId }) => !!content.getFaction(factionId));
+  if (reputation.length > 0) monster.reputation = reputation;
   return monster;
 }
 
 function codexShop(id: string, content: CodexContent): CodexShop | null {
   const def = content.getShop(id);
   if (!def) return null;
-  const { inventory, cosmetics, diceTable } = pricedShop(def, itemId => content.getItem(itemId), cosmeticId => content.getCosmetic(cosmeticId));
+  const { inventory, cosmetics, diceTable, requiredReputation } = pricedShop(def, itemId => content.getItem(itemId), cosmeticId => content.getCosmetic(cosmeticId));
   const stock = inventory
     .filter(line => !!content.getItem(line.itemId))
-    .map(line => ({ itemId: line.itemId, price: line.price }));
+    .map(({ itemId, price, requiredReputation: needs }) => ({ itemId, price, ...(needs && { requiredReputation: needs }) }));
   const hires = (def.henchmanIds ?? []).flatMap(henchmanId => {
     const hire = content.getHenchman(henchmanId);
     return hire ? [{ name: hire.name, emoji: hire.emoji, level: hire.level }] : [];
   });
-  return { id, name: def.name, stock, hires, ...(cosmetics && { cosmetics }), ...(diceTable && { dice: true }) };
+  return {
+    id, name: def.name, stock, hires, ...(cosmetics && { cosmetics }), ...(diceTable && { dice: true }),
+    ...(diceTable?.requiredReputation && { diceReputation: diceTable.requiredReputation }), ...(requiredReputation && { requiredReputation }),
+  };
 }
 
 /** One table per distinct key of the found rooms, in found order; fights are fought encounters as their met monsters. */

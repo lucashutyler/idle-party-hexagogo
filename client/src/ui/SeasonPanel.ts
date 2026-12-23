@@ -1,5 +1,5 @@
 import type { PastSeasonView, SeasonBoard, SeasonLadderView, SeasonPrize, SeasonRow, SeasonView, ServerSeasonMessage } from '@idle-party-rpg/shared';
-import { COSMETIC_KIND_INFO, MAX_SEASON_LEVEL, SEASON_BOARD_INFO, SEASON_GUILD_MEMBER_DAYS, SEASON_ROWS } from '@idle-party-rpg/shared';
+import { ARENA_SEASON_MATCHES, ARENA_SEASON_OPPONENTS, COSMETIC_KIND_INFO, MAX_SEASON_LEVEL, SEASON_BOARD_INFO, SEASON_GUILD_MEMBER_DAYS, SEASON_ROWS } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
 import { guildTagHtml } from './guildTag';
@@ -22,15 +22,21 @@ function isOfPlayers(board: SeasonBoard): boolean {
   return SEASON_BOARD_INFO[board.kind].of === 'player';
 }
 
+/** "You", "Your guild" or "Your team". */
+function readerText(board: SeasonBoard): string {
+  return { player: 'You', guild: 'Your guild', team: 'Your team' }[SEASON_BOARD_INFO[board.kind].of];
+}
+
 function dateText(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function momentText(at: number): string {
+export function momentText(at: number): string {
   return new Date(at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function scoreText(score: number, board: SeasonBoard): string {
+  if (board.kind === 'arena') return `Rating ${score.toLocaleString()}`;
   if (board.kind !== 'guild_clears') return `${score.toLocaleString()} XP`;
   return `${score.toLocaleString()} ${score === 1 ? 'dungeon' : 'dungeons'}`;
 }
@@ -49,6 +55,7 @@ export function boardAbout(board: SeasonBoard): string {
     case 'player_xp': return isForEveryLevel(board) ? 'XP that each player earns this season.' : `XP earned this season, for players ${levelsText(board)}. You stay on the first ladder you earn XP on, even when you gain levels.`;
     case 'guild_xp': return 'XP that members earn this season while they are in the guild.';
     case 'guild_clears': return 'Dungeons that members clear this season. A run counts once for the guild, however many members are in it.';
+    case 'arena': return `The ratings of the teams in this arena, which start again with the season. A team gets a place after ${ARENA_SEASON_MATCHES} matches against ${ARENA_SEASON_OPPONENTS} different teams.`;
   }
 }
 
@@ -63,7 +70,7 @@ function titleHtml({ name, icon }: { name: string; icon?: string }): string {
   return `<div class="season-title">${icon ? `<span aria-hidden="true">${escapeHtml(icon)}</span> ` : ''}${escapeHtml(name)}</div>`;
 }
 
-function prizeHtml({ id, kind, name, emoji }: SeasonPrize): string {
+export function prizeHtml({ id, kind, name, emoji }: SeasonPrize): string {
   const badge = emoji ? `<span aria-hidden="true">${lookBadgeHtml({ badge: { id, emoji, name } })}</span>` : '';
   return `<span class="season-prize">${badge}<span><strong>${escapeHtml(name)}</strong> <span class="season-prize-kind">${COSMETIC_KIND_INFO[kind].label}</span></span></span>`;
 }
@@ -75,7 +82,7 @@ function placesText(from: number, to: number): string {
 function prizesHtml({ rewards, board }: SeasonLadderView): string {
   const tiers = rewards.map(({ toRank, prizes }, i) => ({ from: (rewards[i - 1]?.toRank ?? 0) + 1, toRank, prizes })).filter(({ prizes }) => prizes.length > 0);
   if (tiers.length === 0) return '';
-  const who = isOfPlayers(board) ? '' : ` They go to every member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end.`;
+  const who = isOfPlayers(board) ? '' : board.kind === 'arena' ? ' They go to every player in the team.' : ` They go to every member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end.`;
   return `
     <div class="season-card">
       <div class="social-guild-label">Prizes to keep</div>
@@ -89,7 +96,9 @@ function prizesHtml({ rewards, board }: SeasonLadderView): string {
 function ownHtml({ own, board, rewards, counts, entrants }: SeasonLadderView): string {
   const ofPlayers = isOfPlayers(board);
   if (!own) {
-    const why = ofPlayers
+    const why = board.kind === 'arena'
+      ? counts ? 'Your team has no place here yet.' : 'Sign up for this arena to take part in this ladder.'
+      : ofPlayers
       ? counts ? 'You have no place yet. Earn XP to get one.' : 'Your XP doesn\'t count on this ladder.'
       : counts ? 'Your guild has no place here yet.' : 'Join a guild to take part in this ladder.';
     return `<div class="season-card season-own">${why}</div>`;
@@ -98,7 +107,7 @@ function ownHtml({ own, board, rewards, counts, entrants }: SeasonLadderView): s
   const now = prizes.length > 0 ? `<div>Prize for this place: ${prizes.map(({ name }) => escapeHtml(name)).join(', ')}</div>` : '';
   return `
     <div class="season-card season-own">
-      <div><strong>${ofPlayers ? 'You' : 'Your guild'}: #${own.rank.toLocaleString()}</strong> of ${entrants.toLocaleString()} · ${scoreText(own.score, board)}</div>${now}
+      <div><strong>${readerText(board)}: #${own.rank.toLocaleString()}</strong> of ${entrants.toLocaleString()} · ${scoreText(own.score, board)}</div>${now}
     </div>`;
 }
 
@@ -113,7 +122,7 @@ function rowHtml({ rank, name, tag, score, own }: SeasonRow, board: SeasonBoard)
   return `
     <div class="social-user-row social-rank-row${own ? ' self' : ''}">
       <span class="social-rank-num${rank <= 3 ? ` social-rank-top social-rank-${rank}` : ''}">${rank}</span>
-      ${who}${own ? `<span class="season-you">${ofPlayers ? 'You' : 'Your guild'}</span>` : ''}
+      ${who}${own ? `<span class="season-you">${readerText(board)}</span>` : ''}
       <span class="guild-score">${scoreText(score, board)}</span>
     </div>`;
 }
@@ -154,7 +163,7 @@ function hasSeason({ current, next, past }: ServerSeasonMessage): boolean {
 }
 
 /** Fills a picker without rewriting it for a new choice, so it keeps the focus. */
-function paintPicker(select: HTMLSelectElement, options: readonly { id: string; name: string }[], chosen: string | undefined): void {
+export function paintPicker(select: HTMLSelectElement, options: readonly { id: string; name: string }[], chosen: string | undefined): void {
   select.hidden = options.length < 2;
   setHtml(select, options.map(({ id, name }) => `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`).join(''));
   if (chosen !== undefined && select.value !== chosen) select.value = chosen;

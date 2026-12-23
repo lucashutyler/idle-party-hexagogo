@@ -77,6 +77,7 @@ function setup() {
   }) as unknown as GameClient;
 
   const worldCache = {
+    hasArenas: () => false,
     getSkillContent: () => ({ skills: {} }),
     getTileOn: () => ({ zone: 'zone_key' }),
     getSlotSchedule: () => [],
@@ -437,6 +438,18 @@ describe('SocialScreen confirmations', () => {
       t.screen.onDeactivate();
     });
 
+    it.each([
+      ['.social-kick-btn[data-username="bob"]'],
+      ['.social-party-leave-btn'],
+    ])('%s says that every pot goes with a roguelike run', (selector) => {
+      const t = setup();
+      t.push([], partyOfThree, { dungeon: { ...inDungeon.dungeon, roguelike: { boons: [], pot: { gold: 1240, itemCount: 6 } } } });
+      t.screen.onActivate();
+      (document.querySelector(selector) as HTMLButtonElement).click();
+      expect(confirmBody()).toContain(`${RUN_ENDS} Everyone in it loses their pot. Yours holds 1,240 gold and 6 items.`);
+      t.screen.onDeactivate();
+    });
+
     it('asks before accepting an invite, with the same warning', async () => {
       const t = setup();
       t.push(['dave'], partyOfThree, inDungeon);
@@ -451,6 +464,15 @@ describe('SocialScreen confirmations', () => {
       t.acceptBtn('dave')!.click();
       await answerConfirm(true);
       expect(t.send('sendAcceptPartyInvite')).toHaveBeenCalledWith('party_dave');
+      t.screen.onDeactivate();
+    });
+
+    it('says nothing of an empty pot to a lone player', () => {
+      const t = setup();
+      t.push(['dave'], {}, { dungeon: { ...inDungeon.dungeon, roguelike: { boons: [], pot: { gold: 0, itemCount: 0 } } } });
+      t.screen.onActivate();
+      t.acceptBtn('dave')!.click();
+      expect(confirmBody()).toBe('You will leave your current party. Your dungeon run will end.');
       t.screen.onDeactivate();
     });
 

@@ -2,6 +2,7 @@ import type { ClientSocialState, PlayerListEntry, ServerStateMessage } from '@id
 import { isBlockedUser } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
+import { ArenaLadderPanel } from './ArenaLadderPanel';
 import { DungeonRecordsPanel } from './DungeonRecordsPanel';
 import { GuildLeaderboard } from './GuildLeaderboard';
 import { escapeHtml } from './ItemIcon';
@@ -18,6 +19,7 @@ const SEARCH_DEBOUNCE_MS = 120;
 
 const TABS = [{ id: 'players', label: 'Players' }, { id: 'guilds', label: 'Guilds' }, { id: 'dungeons', label: 'Dungeons' }];
 const SEASON_TAB = { id: 'season', label: 'Season' };
+const ARENA_TAB = { id: 'arena', label: 'Arena' };
 
 type SortMode = 'level' | 'status' | 'name';
 type Filter = 'all' | 'room' | 'zone' | 'friends' | 'guild';
@@ -41,7 +43,7 @@ function plural(count: number, noun: string): string {
 }
 
 /**
- * Every player ranked by level, guilds by their week, the best clears of each dungeon and the season, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
+ * Every player ranked by level, guilds by their week, the best clears of each dungeon, the season and the arenas, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
  * growing on scroll. See docs/architecture/client.md → Leaderboard.
  */
 export class LeaderboardModal {
@@ -50,6 +52,7 @@ export class LeaderboardModal {
   private guilds: GuildLeaderboard | null = null;
   private dungeons: DungeonRecordsPanel | null = null;
   private season: SeasonPanel | null = null;
+  private arena: ArenaLadderPanel | null = null;
   private tab = 'players';
   private hasSeason = false;
   private unsubscribe?: () => void;
@@ -94,6 +97,7 @@ export class LeaderboardModal {
         <div class="leaderboard-guilds social-panel" hidden></div>
         <div class="leaderboard-dungeons social-panel" hidden></div>
         <div class="leaderboard-season social-panel" hidden></div>
+        <div class="leaderboard-arena social-panel" hidden></div>
         <div class="leaderboard-body social-panel">
           <div class="social-users-toolbar">
             <div class="social-toolbar-search">
@@ -131,6 +135,7 @@ export class LeaderboardModal {
       this.paintTabs();
     });
     this.season.ask();
+    this.arena = new ArenaLadderPanel(overlay.querySelector('.leaderboard-arena')!, this.gameClient, this.onUserClick);
     this.body!.addEventListener('click', (e) => this.onClick(e));
     wireSegments(overlay.querySelector('.leaderboard-tabs')!, tab => this.showTab(tab));
     this.showTab('players');
@@ -165,6 +170,8 @@ export class LeaderboardModal {
     this.dungeons = null;
     this.season?.destroy();
     this.season = null;
+    this.arena?.destroy();
+    this.arena = null;
     if (!this.overlay) return;
     release(this.overlay);
     this.overlay.remove();
@@ -180,17 +187,20 @@ export class LeaderboardModal {
     this.overlay.querySelector<HTMLElement>('.leaderboard-guilds')!.hidden = tab !== 'guilds';
     this.overlay.querySelector<HTMLElement>('.leaderboard-dungeons')!.hidden = tab !== 'dungeons';
     this.overlay.querySelector<HTMLElement>('.leaderboard-season')!.hidden = tab !== 'season';
+    this.overlay.querySelector<HTMLElement>('.leaderboard-arena')!.hidden = tab !== 'arena';
     if (tab === 'guilds') this.guilds?.show();
     if (tab === 'dungeons') this.dungeons?.show(dungeonId);
     if (tab === 'season') this.season?.show(part, occurrence);
+    if (tab === 'arena') this.arena?.show();
   }
 
-  /** The Season tab is only there when the world has a season to show. */
+  /** The Season and Arena tabs are only there when the world has something to show in them. */
   private paintTabs(): void {
     const tabs = this.overlay?.querySelector('.leaderboard-tabs');
     if (!tabs) return;
     deferWhilePressed(tabs, () => {
-      setHtml(tabs, renderSegments(this.hasSeason || this.tab === SEASON_TAB.id ? [...TABS, SEASON_TAB] : TABS, this.tab));
+      const items = [...TABS, ...(this.hasSeason || this.tab === SEASON_TAB.id ? [SEASON_TAB] : []), ...(this.worldCache.hasArenas() ? [ARENA_TAB] : [])];
+      setHtml(tabs, renderSegments(items, this.tab));
       tabs.querySelector('.ui-segment.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   }

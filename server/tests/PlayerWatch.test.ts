@@ -190,6 +190,23 @@ describe('viewing a player', () => {
     expect(ws.of('error')).toEqual([{ type: 'error', message: 'Busy.', code: 'season_refused' }]);
   });
 
+  it('answers what the arena window asks, as the player, and signs up nobody', async () => {
+    const arenas = vi.spyOn(world.pm, 'buildArenas').mockReturnValueOnce({ type: 'arenas', arenas: [] }).mockReturnValueOnce('Busy.');
+    const match = vi.spyOn(world.pm, 'readArenaMatch').mockResolvedValue('Gone.');
+    const change = vi.spyOn(world.pm, 'changeArenaTeam');
+    const { ws } = await open();
+    ws.say({ type: 'request_arenas' });
+    ws.say({ type: 'request_arenas' });
+    ws.say({ type: 'request_arena_match', matchId: 'a1' });
+    await vi.waitFor(() => expect(ws.of('error')).toMatchObject([{ message: 'Busy.', code: 'arena_refused' }, { message: 'Gone.', code: 'arena_refused' }]));
+    expect(arenas).toHaveBeenCalledWith('Anna', { watching: true });
+    expect(match).toHaveBeenCalledWith('Anna', 'a1', { watching: true });
+    expect(ws.of('arenas')).toHaveLength(1);
+    ws.say({ type: 'arena_propose', arenaId: 'pit' });
+    expect(ws.of('error').at(-1)).toMatchObject({ code: 'view_only' });
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it('answers what the guild room windows ask, as the player, without using up their requests', async () => {
     const war = vi.spyOn(world.pm, 'buildGuildWar').mockReturnValue({ type: 'guild_war' } as never);
     const history = vi.spyOn(world.pm, 'buildGuildWarHistory').mockReturnValue('Not found.');
@@ -292,6 +309,12 @@ describe('viewing a player', () => {
     expect(buy).not.toHaveBeenCalled();
   });
 
+  it('shows what the player\'s standing opens', async () => {
+    const factionUnlocks = { owls: [{ tier: 1, kind: 'title' as const, name: 'the Early' }] };
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...world.pm.buildWholeState('Anna')!, factionUnlocks });
+    expect((await open()).ws.of('state')[0].factionUnlocks).toEqual(factionUnlocks);
+  });
+
   it('shows how much the player staked at dice, and never rolls for them', async () => {
     const real = world.pm.buildWholeState('Anna')!;
     vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, diceStakedToday: 30 });
@@ -341,6 +364,25 @@ describe('viewing a player', () => {
     again.close();
     expect(watch.sessionViewedBy(SUPER.email)).toBeUndefined();
     expect(connect(id).of('state')).toHaveLength(1);
+  });
+
+  it('answers a page of the view about the player in it, not the admin', async () => {
+    const { id, ws } = await open();
+    const who = (url: string, email = SUPER.email) => watch.sessionForPage(url, 'Super', email)?.username;
+    expect(who('/m/scenery')).toBe('Super');
+    expect(who(`/m/scenery?watch=${id}`)).toBe('Anna');
+    expect(who(`/m/scenery?watch=${id}`, 'admin@x.test')).toBeUndefined();
+    ws.close();
+    expect(who(`/m/scenery?watch=${id}`)).toBeUndefined();
+  });
+
+  it('shows the world events the player sees', async () => {
+    const event = { id: 'moon', name: 'Moon' };
+    const session = world.pm.getSessionByUsername('Anna')!;
+    const getState = session.getState.bind(session);
+    vi.spyOn(session, 'getState').mockImplementation((...args) => ({ ...getState(...args), worldEvents: [event] }) as never);
+    const { ws } = await open();
+    expect(ws.of('state')[0].worldEvents).toEqual([event]);
   });
 
   it('refuses an admin with no player name of their own', async () => {

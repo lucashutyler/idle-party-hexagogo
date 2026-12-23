@@ -3,6 +3,8 @@ import { isSoldCosmetic } from './CosmeticTypes.js';
 import type { CosmeticDefinition } from './CosmeticTypes.js';
 import { diceTableProblems } from './DiceTypes.js';
 import type { DiceTable } from './DiceTypes.js';
+import { reputationGateProblem, reputationRefusal, reputationRequirementProblems } from './FactionTypes.js';
+import type { FactionOf, ReputationContext, ReputationRequirement } from './FactionTypes.js';
 import { entriesOf, isBetween, isFields, isWhole } from './FieldChecks.js';
 import { itemSellValue } from './ItemTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
@@ -13,6 +15,8 @@ export interface ShopItem {
   itemId: string;
   /** Gold cost to buy this item. Absent: the item's value at the shop's `markupPercent`. */
   price?: number;
+  /** Standing needed to buy it. */
+  requiredReputation?: ReputationRequirement;
 }
 
 export type PricedShopItem = ShopItem & { price: number };
@@ -27,6 +31,8 @@ export interface ShopService {
 export interface ShopCosmetic {
   cosmeticId: string;
   price: number;
+  /** Standing needed to buy it. */
+  requiredReputation?: ReputationRequirement;
 }
 
 export type PricedShopCosmetic = ShopCosmetic & { cosmetic: CosmeticDefinition };
@@ -46,6 +52,8 @@ export interface ShopDefinition {
   markupPercent?: number;
   /** What selling in this shop's room pays, as a percent of an item's value. Never lowers what the bags get anywhere. */
   buybackPercent?: number;
+  /** Standing needed for everything here but hires and selling. */
+  requiredReputation?: ReputationRequirement;
 }
 
 /** A shop as players see it: every line for sale has its price. */
@@ -72,9 +80,9 @@ export function pricedShop(
     const item = itemOf(line.itemId);
     return item && isWhole(markupPercent, min, max) ? [{ ...line, price: markupPrice(item, markupPercent) }] : [];
   });
-  const cosmetics = (shop.cosmetics ?? []).flatMap(({ cosmeticId, price }): PricedShopCosmetic[] => {
+  const cosmetics = (shop.cosmetics ?? []).flatMap(({ cosmeticId, price, requiredReputation }): PricedShopCosmetic[] => {
     const cosmetic = cosmeticOf(cosmeticId);
-    return cosmetic && isSoldCosmetic(cosmetic) && isWhole(price, 1, MAX_GOLD) ? [{ cosmeticId, price, cosmetic }] : [];
+    return cosmetic && isSoldCosmetic(cosmetic) && isWhole(price, 1, MAX_GOLD) ? [{ cosmeticId, price, cosmetic, ...(requiredReputation && { requiredReputation }) }] : [];
   });
   return {
     ...rest, inventory,
@@ -100,16 +108,49 @@ export function shopPriceProblems(shop: ShopDefinition): string[] {
       problems.push(`sells '${String(itemId)}' at a price that isn't a number of 0 or more.`);
     }
   }
+  problems.push(...reputationRequirementProblems(shop.requiredReputation));
+  for (const { itemId, requiredReputation } of entriesOf(shop.inventory)) {
+    problems.push(...reputationRequirementProblems(requiredReputation).map(problem => `sells '${String(itemId)}', whose ${problem}`));
+  }
   return [...problems, ...cosmeticLineProblems(shop.cosmetics), ...(shop.diceTable === undefined ? [] : diceTableProblems(shop.diceTable))];
+}
+
+/** Why this player can't use the shop, or this line of it, or null. Hires and selling never ask. */
+export function shopStandingRefusal(
+  shop: Pick<ShopDefinition, 'requiredReputation'>,
+  line: { requiredReputation?: ReputationRequirement } | undefined,
+  reputation: ReputationContext,
+): string | null {
+  return reputationRefusal(shop.requiredReputation, reputation) ?? reputationRefusal(line?.requiredReputation, reputation);
+}
+
+/** Every gate of a shop, with what it is on. */
+export function shopGates(shop: ShopDefinition): { on: string; required: ReputationRequirement }[] {
+  const gate = (on: string, { requiredReputation }: { requiredReputation?: ReputationRequirement }) => (requiredReputation ? [{ on, required: requiredReputation }] : []);
+  return [
+    ...gate('the shop', shop),
+    ...(shop.inventory ?? []).flatMap(line => gate(`item '${line.itemId}'`, line)),
+    ...(shop.cosmetics ?? []).flatMap(line => gate(`cosmetic '${line.cosmeticId}'`, line)),
+    ...(shop.diceTable ? gate('the dice table', shop.diceTable) : []),
+  ];
+}
+
+/** Gates of a sound shop that ask for something these factions don't have. */
+export function shopGateProblems(shop: ShopDefinition, factionOf: FactionOf): string[] {
+  return shopGates(shop).flatMap(({ on, required }) => {
+    const problem = reputationGateProblem(required, factionOf);
+    return problem ? [`${on}: ${problem}`] : [];
+  });
 }
 
 function cosmeticLineProblems(lines: unknown): string[] {
   if (lines === undefined) return [];
-  if (!Array.isArray(lines) || !lines.every(isFields)) return ['cosmetics must be a list of { cosmeticId, price }, or left out.'];
+  if (!Array.isArray(lines) || !lines.every(isFields)) return ['cosmetics must be a list of { cosmeticId, price, requiredReputation? }, or left out.'];
   const ids = lines.map(({ cosmeticId }) => String(cosmeticId));
   return [
     ...lines.filter(({ price }) => !isWhole(price, 1, MAX_GOLD))
       .map(({ cosmeticId }) => `sells cosmetic '${String(cosmeticId)}' at a price that isn't a whole number from 1 to ${MAX_GOLD}.`),
+    ...lines.flatMap(({ cosmeticId, requiredReputation }) => reputationRequirementProblems(requiredReputation).map(problem => `sells cosmetic '${String(cosmeticId)}', whose ${problem}`)),
     ...[...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))].map(id => `sells cosmetic '${id}' more than once.`),
   ];
 }

@@ -2,6 +2,7 @@ import { hasKey, isFields, isOneEmoji, isTextUpTo, isWhole, listProblems, unknow
 import type { Fields } from './FieldChecks.js';
 import type { CosmeticDefinition } from './CosmeticTypes.js';
 import { textProblems } from './CosmeticTypes.js';
+import { ARENA_SEASON_MATCHES, ARENA_SEASON_OPPONENTS, ARENA_START_RATING } from './ArenaTypes.js';
 import { zonedTime } from './WorldEventTypes.js';
 import type { EventOccurrence } from './WorldEventTypes.js';
 
@@ -16,7 +17,9 @@ export type SeasonBoard =
   /** For players whose first counted XP of the season came at `minLevel` to `maxLevel`. */
   | { kind: 'player_xp'; minLevel: number; maxLevel: number }
   | { kind: 'guild_xp' }
-  | { kind: 'guild_clears' };
+  | { kind: 'guild_clears' }
+  /** The ratings of an arena's teams. They start again when a season with this ladder starts, and when it ends. */
+  | { kind: 'arena'; arenaId: string };
 
 /** For places down to `toRank` that no tier before it covers. */
 export interface SeasonReward {
@@ -49,13 +52,14 @@ export interface SeasonBoardInfo {
   /** For whoever makes a season. */
   description: string;
   /** Who stands on it. */
-  of: 'player' | 'guild';
+  of: 'player' | 'guild' | 'team';
 }
 
 export const SEASON_BOARD_INFO: Readonly<Record<SeasonBoard['kind'], SeasonBoardInfo>> = {
   player_xp: { label: 'Player XP', of: 'player', description: 'XP each player earns. A player stays in the first level range they earn XP in.' },
   guild_xp: { label: 'Guild XP', of: 'guild', description: 'XP a guild\'s members earn while in it.' },
   guild_clears: { label: 'Guild dungeon clears', of: 'guild', description: 'Dungeons a guild\'s members clear. One run counts once, however many members were in it.' },
+  arena: { label: 'Arena rating', of: 'team', description: `The ratings of the teams in one arena (arenaId), which start again at ${ARENA_START_RATING}. A team needs ${ARENA_SEASON_MATCHES} matches against ${ARENA_SEASON_OPPONENTS} different teams to place, and every player in it wins the prize.` },
 };
 
 export const MAX_SEASONS = 50;
@@ -108,6 +112,9 @@ function scheduleProblems(schedule: unknown): string[] {
 
 function boardProblems(board: unknown, label: string): string[] {
   if (!isFields(board) || !hasKey(SEASON_BOARD_INFO, board.kind)) return [`${label}: board kind must be one of ${Object.keys(SEASON_BOARD_INFO).join(', ')}.`];
+  if (board.kind === 'arena') {
+    return [...unknownFields(board, ['kind', 'arenaId'], `${label}'s board`), ...(isId(board.arenaId) ? [] : [`${label}: arenaId must be the id of an arena.`])];
+  }
   if (board.kind !== 'player_xp') return unknownFields(board, ['kind'], `${label}'s board`);
   const { minLevel, maxLevel } = board;
   const fine = isWhole(minLevel, 1, MAX_SEASON_LEVEL) && isWhole(maxLevel, minLevel, MAX_SEASON_LEVEL);
@@ -156,6 +163,7 @@ function ladderClashes(ladders: readonly SeasonLadder[]): string[] {
     if (a.kind === 'player_xp' && b.kind === 'player_xp') {
       return a.minLevel <= b.maxLevel && b.minLevel <= a.maxLevel ? [...same, `${pair} share levels.`] : same;
     }
+    if (a.kind === 'arena' && b.kind === 'arena' && a.arenaId !== b.arenaId) return same;
     return a.kind === b.kind ? [...same, `${pair} count the same thing.`] : same;
   }));
 }
@@ -202,11 +210,11 @@ export type SeasonPrize = Pick<CosmeticDefinition, 'id' | 'kind' | 'name' | 'emo
 /** Equal scores share a rank, and the next one skips ahead: 1, 2, 2, 4. */
 export interface SeasonRow {
   rank: number;
-  /** The player's or guild's name; null for a player who is gone. */
+  /** The player's or guild's name, or a team's names in a row; null for a player who is gone. */
   name: string | null;
   tag?: string;
   score: number;
-  /** The reader, or their guild. */
+  /** The reader, or their guild or team. */
   own?: true;
 }
 
@@ -220,7 +228,7 @@ export interface SeasonLadderView {
   own?: SeasonRow;
   /** How many have a score. */
   entrants: number;
-  /** The reader's scores count here: their level range, or any guild ladder while in a guild. */
+  /** The reader's scores count here: their level range, any guild ladder while in a guild, or their arena team. */
   counts?: true;
 }
 

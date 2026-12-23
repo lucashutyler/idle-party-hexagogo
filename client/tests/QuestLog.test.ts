@@ -757,4 +757,11 @@ describe('quest chains in the log', () => {
       'Known: talk to Olma', 'A new quest is waiting somewhere you haven\'t found yet.', 'A new quest opens at level 9.',
     ]);
   });
+
+  it('says what standing a next quest needs', () => {
+    const t = setup();
+    t.push({ questGuide: guide({ next: [{ questId: 'after:a:0', afterId: 'a', refusal: 'Needs High with <Owls>.' }] }) });
+    new QuestLog(t.gameClient, t.worldCache).open();
+    expect(document.querySelector('.quest-log-next-row')!.textContent!.trim()).toBe('A new quest opens with better standing. Needs High with <Owls>.');
+  });
 });

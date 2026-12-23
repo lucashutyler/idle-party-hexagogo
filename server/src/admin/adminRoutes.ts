@@ -14,11 +14,11 @@ import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
-  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, shopCosmeticProblems, shopPriceProblems,
+  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
   TileTypeDefinition, TileTypeLook, CutsceneDefinition, BossSchedule, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
-  SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, EmoteDefinition,
+  SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, ArenaDefinition, FactionDefinition, EmoteDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -29,6 +29,8 @@ import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
+import { arenaProblemsIn } from '../game/ArenaContent.js';
+import { factionProblemsIn, lockedByStandingProblem, monsterFactionProblems, questFactionProblems } from '../game/FactionContent.js';
 import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
@@ -47,7 +49,7 @@ import { canSeeVersion, registerTransferRoutes } from './transferRoutes.js';
 import { serverInfo } from '../serverInfo.js';
 import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
-import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
+import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, dungeonRoguelikeProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
 import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
@@ -555,6 +557,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       themes: content.getAllThemes(),
       cosmetics: content.getAllCosmetics(),
       seasons: content.getAllSeasons(),
+      arenas: content.getAllArenas(),
+      factions: content.getAllFactions(),
       emotes: content.getAllEmotes(),
       gameRules: content.getGameRules(),
       world: content.getWorld(),
@@ -614,6 +618,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, world: result.world });
     } else {
       const content = getContentStore();
+      const locked = lockedByStandingProblem({ rooms: [tileInput] }, Object.values(content.getAllQuests()));
+      if (locked) { res.status(400).json({ error: locked }); return; }
       const result = await content.addOrUpdateTile({ id: '', ...tileInput });
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       const relocated = rebuildGrid();
@@ -794,6 +800,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, monsters: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const unknown = monsterFactionProblems(monster, id => content.getFaction(id));
+      if (unknown.length > 0) { res.status(400).json({ error: unknown.join(' ') }); return; }
       await content.addOrUpdateMonster(monster);
       res.json({ success: true, monsters: content.getAllMonsters() });
     }
@@ -1102,7 +1110,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     } else {
       const content = getContentStore();
       const priceProblems = shopPriceProblems(shop);
-      const problems = priceProblems.length > 0 ? priceProblems : shopCosmeticProblems(shop, id => content.getCosmetic(id));
+      const problems = priceProblems.length > 0 ? priceProblems
+        : [...shopCosmeticProblems(shop, id => content.getCosmetic(id)), ...shopGateProblems(shop, id => content.getFaction(id))];
       if (problems.length > 0) { res.status(400).json({ error: `Shop '${shop.id}' ${problems.join(' ')}` }); return; }
       await content.addOrUpdateShop(shop);
       res.json({ success: true, shops: content.getAllShops() });
@@ -1638,7 +1647,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const content = getContentStore();
     const others = Object.values(content.getAllSeasons()).filter(other => other.id !== season.id);
     const tooMany = seasonCountProblem(others.length + 1);
-    const problems = [...seasonProblemsIn(season, id => content.getCosmetic(id), others), ...(tooMany ? [tooMany] : [])];
+    const problems = [...seasonProblemsIn(season, id => content.getCosmetic(id), new Set(Object.keys(content.getAllArenas())), others), ...(tooMany ? [tooMany] : [])];
     if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
     await content.addOrUpdateSeason(season);
     res.json({ success: true, seasons: content.getAllSeasons() });
@@ -1662,6 +1671,90 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   /** The season under way on this server, the next one and the last few, with their standings. */
   router.get('/season-status', (_req, res) => {
     res.json(getPlayerManager().seasons.status());
+  });
+
+  // ── Arena endpoints ─────────────────────────────────────
+
+  router.get('/arenas', (_req, res) => {
+    res.json({ arenas: getContentStore().getAllArenas() });
+  });
+
+  /** Add or update an arena. Supports ?versionId= for draft editing. */
+  router.put('/arenas/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const arena: ArenaDefinition = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertArena(versionId, arena);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, arenas: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const others = Object.values(content.getAllArenas()).filter(other => other.id !== arena.id);
+    const tooMany = arenaCountProblem(others.length + 1);
+    const problems = [...arenaProblemsIn(arena, id => content.getCosmetic(id)), ...(tooMany ? [tooMany] : [])];
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateArena(arena);
+    res.json({ success: true, arenas: content.getAllArenas() });
+  });
+
+  /** Delete an arena. Supports ?versionId= for draft editing. */
+  router.delete('/arenas/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteArena(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, arenas: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteArena(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, arenas: content.getAllArenas() });
+  });
+
+  /** The teams, rounds and tournaments of every arena on this server, in numbers. */
+  router.get('/arena-status', (_req, res) => {
+    res.json(getPlayerManager().arenas.status());
+  });
+
+  // ── Faction endpoints ────────────────────────────────────
+
+  router.get('/factions', (_req, res) => {
+    res.json({ factions: getContentStore().getAllFactions() });
+  });
+
+  /** Add or update a faction. Supports ?versionId= for draft editing. */
+  router.put('/factions/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const faction: FactionDefinition = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertFaction(versionId, faction);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, factions: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const { factions = [], quests, shops } = content.toSnapshot();
+    const problems = factionProblemsIn(faction, id => content.getCosmetic(id), { factions, quests, shops });
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateFaction(faction);
+    res.json({ success: true, factions: content.getAllFactions() });
+  });
+
+  /** Delete a faction. Supports ?versionId= for draft editing. */
+  router.delete('/factions/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteFaction(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, factions: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteFaction(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, factions: content.getAllFactions() });
   });
 
   // ── Emote endpoints ──────────────────────────────────────
@@ -1724,6 +1817,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, quests: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const places = { rooms: content.getWorld().tiles, tileTypes: Object.values(content.getAllTileTypes()) };
+      const problems = questFactionProblems(quest, Object.values(content.getAllQuests()), id => content.getFaction(id), places);
+      if (problems.length > 0) { res.status(400).json({ error: problems.join(' ') }); return; }
       await content.addOrUpdateQuest(quest);
       res.json({ success: true, quests: content.getAllQuests() });
     }
@@ -1761,6 +1857,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.put('/dungeons/:id', async (req, res) => {
     const versionId = req.query.versionId as string | undefined;
     const dungeon = req.body;
+    if (dungeon.roguelike && dungeon.floors === undefined) dungeon.floors = [];
     if (!dungeon.id || !dungeon.name || !Array.isArray(dungeon.floors)) {
       res.status(400).json({ error: 'Missing required fields: id, name, floors' });
       return;
@@ -1777,7 +1874,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         return;
       }
     }
-    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonGridProblems(dungeon), ...dungeonRecordProblems(dungeon)];
+    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonGridProblems(dungeon), ...dungeonRecordProblems(dungeon), ...dungeonRoguelikeProblems(dungeon)];
     if (factorProblems.length > 0) {
       res.status(400).json({ error: factorProblems.join(' ') });
       return;
@@ -1987,6 +2084,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, tileTypes: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const locked = lockedByStandingProblem({ tileTypes: [def] }, Object.values(content.getAllQuests()));
+      if (locked) { res.status(400).json({ error: locked }); return; }
       await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
       res.json({ success: true, tileTypes: content.getAllTileTypes() });
     }
@@ -2247,6 +2346,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const themesRecord = toRecord(draftEditor.getContentArray('themes', snapshot) as ThemeDefinition[]);
     const cosmeticsRecord = toRecord(draftEditor.getContentArray('cosmetics', snapshot) as CosmeticDefinition[]);
     const seasonsRecord = toRecord(draftEditor.getContentArray('seasons', snapshot) as SeasonDefinition[]);
+    const arenasRecord = toRecord(draftEditor.getContentArray('arenas', snapshot) as ArenaDefinition[]);
+    const factionsRecord = toRecord(draftEditor.getContentArray('factions', snapshot) as FactionDefinition[]);
     const emotesRecord = toRecord(draftEditor.getContentArray('emotes', snapshot) as EmoteDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
@@ -2259,7 +2360,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, bossSchedules: bossSchedulesRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, seasons: seasonsRecord, emotes: emotesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, bossSchedules: bossSchedulesRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, seasons: seasonsRecord, arenas: arenasRecord, factions: factionsRecord, emotes: emotesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */

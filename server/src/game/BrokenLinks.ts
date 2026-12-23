@@ -1,9 +1,11 @@
-import { harvestLoot, seasonProblems, tileLookProblems } from '@idle-party-rpg/shared';
+import { arenaProblems, factionProblems, harvestLoot, seasonProblems, tileLookProblems, floorSources } from '@idle-party-rpg/shared';
 import type { DefendableRoom, DungeonReward, EncounterTableEntry, HarvestOverride } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
+import { dropUnknownFactionLinks } from './FactionContent.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
 import { dropUnknownPrizes } from './SeasonContent.js';
+import { dropUnknownArenaPrizes } from './ArenaContent.js';
 import { withoutUnknownLookTypes } from './TileLookLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -13,7 +15,7 @@ function* encounterTables(snapshot: ContentSnapshot): Iterable<{ type: ContentSe
     if (tile.encounterTable) yield { type: 'rooms', id: tile.id, table: tile.encounterTable };
   }
   for (const dungeon of snapshot.dungeons ?? []) {
-    for (const floor of dungeon.floors) yield { type: 'dungeons', id: dungeon.id, table: floor.encounterTable };
+    for (const floor of floorSources(dungeon)) yield { type: 'dungeons', id: dungeon.id, table: floor.encounterTable };
   }
 }
 
@@ -57,6 +59,7 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   const skills = snapshot.skills && ids(snapshot.skills);
   const henchmen = snapshot.henchmen && ids(snapshot.henchmen);
   const cosmetics = snapshot.cosmetics && ids(snapshot.cosmetics);
+  const factions = snapshot.factions && ids(snapshot.factions);
   const mapOfRoom = new Map(snapshot.world.tiles.map(t => [t.id, t.mapId]));
 
   const stuck = unfixableTables(snapshot);
@@ -84,11 +87,20 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
     }
   }
   for (const monster of snapshot.monsters) {
-    if (wanted('monsters', monster.id)) keep(monster.drops, drop => items.has(drop.itemId));
+    if (!wanted('monsters', monster.id)) continue;
+    keep(monster.drops, drop => items.has(drop.itemId));
+    if (factions) keep(monster.reputation, change => factions.has(change.factionId));
+    if (monster.reputation?.length === 0) delete monster.reputation;
+  }
+  for (const quest of (factions && snapshot.quests) ?? []) {
+    if (wanted('quests', quest.id)) keep(quest.rewards, reward => reward.kind !== 'reputation' || factions!.has(reward.factionId));
+  }
+  for (const faction of snapshot.factions ?? []) {
+    if (wanted('factions', faction.id) && factionProblems(faction).length === 0) removed += dropUnknownFactionLinks(faction, factions!, cosmetics);
   }
   for (const dungeon of snapshot.dungeons ?? []) {
     if (!wanted('dungeons', dungeon.id)) continue;
-    for (const floor of dungeon.floors) keep(floor.rewards, reward => items.has(reward.itemId));
+    for (const floor of floorSources(dungeon)) keep(floor.rewards, reward => items.has(reward.itemId));
     keep(dungeon.firstClearRewards, reward => items.has(reward.itemId));
   }
   for (const shop of snapshot.shops ?? []) {
@@ -103,6 +115,9 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   }
   for (const season of (cosmetics && snapshot.seasons) ?? []) {
     if (wanted('seasons', season.id) && seasonProblems(season).length === 0) removed += dropUnknownPrizes(season, cosmetics!);
+  }
+  for (const arena of (cosmetics && snapshot.arenas) ?? []) {
+    if (wanted('arenas', arena.id) && arenaProblems(arena).length === 0) removed += dropUnknownArenaPrizes(arena, cosmetics!);
   }
   for (const npc of snapshot.npcs ?? []) {
     if (wanted('npcs', npc.id)) keep(npc.questIds, id => quests.has(id));

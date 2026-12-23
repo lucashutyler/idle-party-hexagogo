@@ -27,22 +27,28 @@ function clashProblems(season: SeasonDefinition, others: Iterable<SeasonDefiniti
     .map(other => ({ message: `runs at the same time as '${other.id}'. A quarterly season is always on, so no other can stand beside it.`, fixable: false }));
 }
 
-function problemsOf(season: SeasonDefinition, cosmetic: CosmeticLookup, others: Iterable<SeasonDefinition>): SeasonProblem[] {
+function arenaBoardProblems({ ladders }: SeasonDefinition, arenaIds: ReadonlySet<string>): SeasonProblem[] {
+  return ladders.flatMap(({ name, board }) => (board.kind === 'arena' && !arenaIds.has(board.arenaId)
+    ? [{ message: `ladder '${name}' is for unknown arena '${board.arenaId}'.`, fixable: false }] : []));
+}
+
+function problemsOf(season: SeasonDefinition, cosmetic: CosmeticLookup, arenaIds: ReadonlySet<string>, others: Iterable<SeasonDefinition>): SeasonProblem[] {
   const own = seasonProblems(season);
-  return own.length > 0 ? own.map(message => ({ message, fixable: false })) : [...prizeProblems(season, cosmetic), ...clashProblems(season, others)];
+  return own.length > 0 ? own.map(message => ({ message, fixable: false })) : [...prizeProblems(season, cosmetic), ...arenaBoardProblems(season, arenaIds), ...clashProblems(season, others)];
 }
 
 /** Everything wrong with one season in the content it would join. */
-export function seasonProblemsIn(season: SeasonDefinition, cosmetic: CosmeticLookup, others: Iterable<SeasonDefinition>): string[] {
-  return problemsOf(season, cosmetic, others).map(({ message }) => message);
+export function seasonProblemsIn(season: SeasonDefinition, cosmetic: CosmeticLookup, arenaIds: ReadonlySet<string>, others: Iterable<SeasonDefinition>): string[] {
+  return problemsOf(season, cosmetic, arenaIds, others).map(({ message }) => message);
 }
 
 export function findSeasonIssues(snapshot: ContentSnapshot): (SeasonProblem & { id: string })[] {
   const seasons = snapshot.seasons ?? [];
   const cosmetics = new Map((snapshot.cosmetics ?? []).map(cosmetic => [cosmetic?.id, cosmetic]));
+  const arenaIds = new Set((snapshot.arenas ?? []).map(arena => arena?.id));
   const issues = seasons.flatMap((season, index) => {
     const id = String(season?.id ?? `#${index}`);
-    return problemsOf(season, cosmeticId => cosmetics.get(cosmeticId), seasons.slice(0, index)).map(({ message, fixable }) => ({ id, message: `Season '${id}': ${message}`, fixable }));
+    return problemsOf(season, cosmeticId => cosmetics.get(cosmeticId), arenaIds, seasons.slice(0, index)).map(({ message, fixable }) => ({ id, message: `Season '${id}': ${message}`, fixable }));
   });
   const tooMany = seasonCountProblem(seasons.length);
   return tooMany ? [...issues, { id: '', message: tooMany, fixable: false }] : issues;
@@ -86,6 +92,15 @@ export function deletedPrizeProblem(cosmeticId: string, seasons: readonly Season
 export function prizesLost({ seasons = [], cosmetics = [] }: ContentSnapshot, inPlay: PrizesInPlay): { id: string }[] {
   const wearable = new Set(cosmetics.filter(cosmetic => !isSoldCosmetic(cosmetic)).map(({ id }) => id));
   return [...inPlay(seasons).keys()].filter(id => !wearable.has(id)).map(id => ({ id }));
+}
+
+/** What a deploy that has happened did to seasons, in plain words. */
+export function seasonWarnings(deployed: ContentSnapshot, inPlay: PrizesInPlay): string[] {
+  const unlisted = prizesLost(deployed, inPlay).filter(({ id }) => !seasonGiving(id, deployed.seasons ?? []));
+  return [
+    ...findSeasonIssues(deployed).map(({ message }) => message),
+    ...unlisted.map(({ id }) => `The season under way gives cosmetic '${id}', which this version lacks or sells, so its winners get nothing they can wear.`),
+  ];
 }
 
 export function isPastSeason({ schedule }: SeasonDefinition, now: number): boolean {

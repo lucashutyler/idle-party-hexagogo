@@ -25,9 +25,11 @@ import {
   isSoldCosmetic,
   themeProblems,
   seasonProblems,
+  arenaProblems,
   activeEconomy,
   itemSellValue,
   salePercent,
+  floorSources,
 } from '@idle-party-rpg/shared';
 import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
@@ -37,6 +39,9 @@ import { bossesWithBigXp, shortBosses } from './BossContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { givesNothing, isPastSeason, leavesLevelsOut, prizesLost } from './SeasonContent.js';
 import type { PrizesInPlay } from './SeasonContent.js';
+import { arenaPrizesLost, hasPastTournament } from './ArenaContent.js';
+import type { ArenaPrizesInPlay } from './ArenaContent.js';
+import { unreachableGates, untouchedFactions } from './FactionContent.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -56,6 +61,7 @@ const LOOKALIKE_STEP = 10;
 /** What is live and a deploy could lose. */
 export interface LiveLooks {
   prizesInPlay: PrizesInPlay;
+  arenaPrizesInPlay: ArenaPrizesInPlay;
   getAllTileTypes(): Readonly<Record<string, TileTypeDefinition>>;
   getAllSets(): Readonly<Record<string, SetDefinition>>;
 }
@@ -102,7 +108,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const tables: (EncounterTableEntry[] | undefined)[] = [
     ...zones.map(z => z.encounterTable),
     ...world.tiles.map(t => t.encounterTable),
-    ...dungeons.flatMap(d => d.floors.map(f => f.encounterTable)),
+    ...dungeons.flatMap(d => floorSources(d).map(f => f.encounterTable)),
   ];
   const foughtIds = new Set([...tables.flatMap(table => (table ?? []).map(entry => entry.encounterId)), ...bosses.map(boss => boss.encounterId)]);
   add('encounter-unused', 'encounters', 'Encounters no zone, room, dungeon or timed boss uses', encounters.filter(e => !foughtIds.has(e.id)));
@@ -121,7 +127,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   add('shop-unplaced', 'shops', 'Shops in no room', shops.filter(s => !placedShops.has(s.id)));
   add('npc-unplaced', 'npcs', 'NPCs in no room', npcs.filter(n => !placedNpcs.has(n.id)));
   add('dungeon-unplaced', 'dungeons', 'Dungeons with no entrance room', dungeons.filter(d => !placedDungeons.has(d.id)));
-  add('dungeon-grid-unusable', 'dungeons', 'Dungeons with a floor grid that can\'t be used, so it plays as 3x3', dungeons.filter(d => d.floors.some(f => !isGridShape(f.gridShape))));
+  add('dungeon-grid-unusable', 'dungeons', 'Dungeons with a floor grid that can\'t be used, so it plays as 3x3', dungeons.filter(d => floorSources(d).some(f => !isGridShape(f.gridShape))));
   add('zone-empty', 'zones', 'Zones with no rooms', zones.filter(z => !usedZones.has(z.id)));
 
   const offered = new Set(npcs.filter(n => placedNpcs.has(n.id)).flatMap(n => n.questIds ?? []));
@@ -156,6 +162,11 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   add('season-no-prizes', 'seasons', 'Seasons that give no titles or badges', seasons.filter(givesNothing));
   add('season-level-gap', 'seasons', 'Seasons with levels in none of their player ladders, so XP earned at those levels counts on none', seasons.filter(leavesLevelsOut));
   if (live) add('season-prize-lost', 'cosmetics', 'Prizes of the season under way that this version lacks or sells, so once it is live the winners get nothing they can wear', prizesLost(snapshot, live.prizesInPlay));
+  const arenas = (snapshot.arenas ?? []).filter(arena => arenaProblems(arena).length === 0);
+  add('arena-tournament-over', 'arenas', 'Arenas with a tournament whose dates have passed, so it never runs again', arenas.filter(arena => hasPastTournament(arena, Date.now())));
+  if (live) add('arena-prize-lost', 'cosmetics', 'Prizes of arena tournaments under way that this version lacks or sells, so once it is live the winners get nothing they can wear', arenaPrizesLost(snapshot, live.arenaPrizesInPlay));
+
+  add('faction-untouched', 'factions', 'Factions no quest or monster changes a player\'s standing with', untouchedFactions(snapshot));
 
   const liveSets = live?.getAllSets();
   add('set-look-faint', 'sets', 'Sets with a look whose colour is too dark to show on a card', sets.filter(s => looksOf(s).some(isFaintSetLook)));
@@ -179,16 +190,20 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const canStart = (recipe: RecipeDefinition) => !recipe.stationTypeIds || recipe.stationTypeIds.some(id => reachableTypes.has(id));
   add('recipe-station-nowhere', 'recipes', 'Recipes that start in a kind of room players can\'t get to', recipes.filter(r => !canStart(r)));
   const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
+  const shut = unreachableGates(snapshot.factions, { monsters: monsters.filter(m => foughtMonsters.has(m.id)), quests: quests.filter(q => offered.has(q.id)) }, { quests, shops });
+  add('quest-standing-unreachable', 'quests', 'Quests that need more standing with a faction than any quest or kill can give', shut.quests);
+  add('shop-standing-unreachable', 'shops', 'Shops with something that needs more standing with a faction than any quest or kill can give', shut.shops);
   const obtainable = indexItemSources({
     monsters: monsters.filter(m => foughtMonsters.has(m.id)), dungeons: dungeons.filter(d => placedDungeons.has(d.id)),
     shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes: recipes.filter(canStart), items,
     tileTypes: (snapshot.tileTypes ?? []).filter(type => harvestedTypes.has(type.id)), rooms: reachable,
   });
+  const guildPaid = new Set(reachable.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
   const canHappen = (trigger: LoreTrigger): boolean => {
     switch (trigger.kind) {
       case 'room': return foundRooms.has(trigger.roomId);
       case 'monster': return foughtMonsters.has(trigger.monsterId);
-      case 'item': return obtainable.has(trigger.itemId) || bossRewards.has(trigger.itemId);
+      case 'item': return obtainable.has(trigger.itemId) || bossRewards.has(trigger.itemId) || guildPaid.has(trigger.itemId);
       case 'quest': return offered.has(trigger.questId);
       case 'dungeon': return placedDungeons.has(trigger.dungeonId);
     }

@@ -3,8 +3,10 @@ import type { ServerGuildLogMessage } from './GuildTypes.js';
 import type { ServerGuildListMessage } from './GuildFinderTypes.js';
 import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import type { ClientRequestSeasonMessage, ServerSeasonMessage } from './SeasonTypes.js';
+import type { ClientArenaMessage, ServerArenaMatchMessage, ServerArenasMessage } from './ArenaTypes.js';
 import type { ClientRequestDungeonRecordsMessage, ServerDungeonRecordsMessage } from './DungeonRecordTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
+import type { FactionUnlock, Standings } from './FactionTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { PricedShop } from './ShopTypes.js';
 import type { HenchmanOffer } from './HenchmanTypes.js';
@@ -161,6 +163,8 @@ export interface ClientCharacterState {
   boundRoomId?: string;
   /** When this player can next return to town (epoch ms). Absent when they can now. */
   recallReadyAt?: number;
+  /** Standing by faction id, for the factions that know this player. Absent when none do. */
+  reputation?: Standings;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -239,6 +243,8 @@ export interface ServerStateMessage {
   cosmetics?: OwnCosmetics;
   /** The victory pose the player picked. Absent: their class's own. */
   victoryPose?: string;
+  /** What the tiers of the factions in `character.reputation` open, by faction id. Absent when nothing this player knows of. */
+  factionUnlocks?: Record<string, FactionUnlock[]>;
   /** Gold staked at dice today, over every table. Absent: none, or no dice table here. */
   diceStakedToday?: number;
   /** What selling pays right here, as a percent of an item's value. Absent: 100. */
@@ -279,6 +285,7 @@ export interface ServerStateMessage {
     dungeons?: Record<string, string>;
     /** Names of recipes given as rewards. */
     recipes?: Record<string, string>;
+    factions?: Record<string, string>;
   };
   /** Active dungeon run state (floor progress) — present only while the party is inside a dungeon. */
   dungeon?: DungeonRunInfo;
@@ -530,7 +537,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'season_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'season_refused' | 'arena_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -576,6 +583,8 @@ export type ServerMessage =
   | ServerGuildLeaderboardMessage
   | ServerDungeonRecordsMessage
   | ServerSeasonMessage
+  | ServerArenasMessage
+  | ServerArenaMatchMessage
   | ServerChatRemovedMessage
   | ServerChatReactionMessage
   | ServerMessageRequestsMessage
@@ -784,6 +793,13 @@ export interface ClientDrinkElixirMessage {
   itemId: string;
 }
 
+/** Choose one of the boons a roguelike run offers. A second vote replaces the first. */
+export interface ClientVoteBoonMessage {
+  type: 'vote_boon';
+  offerId: string;
+  boonId: string;
+}
+
 /** Read a combat scroll in the fight under way, on the player or hire standing at `targetPos`. */
 export interface ClientUseCombatScrollMessage {
   type: 'use_combat_scroll';
@@ -919,6 +935,7 @@ export type ClientMessage =
   | ClientSetPotionBeltMessage
   | ClientDrinkElixirMessage
   | ClientUseCombatScrollMessage
+  | ClientVoteBoonMessage
   | ClientCommissionRequestMessage
   | ClientCommissionRespondMessage
   | ClientCommissionWithdrawMessage
@@ -949,4 +966,5 @@ export type ClientMessage =
   | ClientSocialMessage
   | ClientRequestDungeonRecordsMessage
   | ClientRequestSeasonMessage
+  | ClientArenaMessage
   | ClientNotificationMessage;

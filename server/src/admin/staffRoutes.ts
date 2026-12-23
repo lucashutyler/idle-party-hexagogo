@@ -67,6 +67,7 @@ export function registerStaffRoutes(router: Router, { adminAuth, accountStore, p
     const { occurrence, award } = req.body ?? {};
     if (typeof occurrence !== 'string' || typeof award !== 'boolean') throw new StaffRefusal('Say which season to end and whether to give its prizes.');
     const { seasons } = playerManager();
+    if (seasons.isFinishingRound) throw new StaffRefusal('An arena round of this season is being fought. Try again in a minute.', 409);
     if (!seasons.endNow(occurrence, award)) throw new StaffRefusal('That season is already over.', 409);
     console.log(`[Admin] ${actorOf(req).label} ended season ${occurrence} ${award ? 'with' : 'without'} prizes`);
     return { status: seasons.status() };

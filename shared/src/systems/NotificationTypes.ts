@@ -50,6 +50,8 @@ export interface NotificationEventDefinition {
   defaultChannels: NotificationChannel[];
   /** Always sent on `defaultChannels`, and left out of the player's settings. */
   required?: true;
+  /** Means nothing a minute later, so it never waits in an email or push summary. */
+  fleeting?: true;
 }
 
 /** Every notification the server can currently emit. Add an entry here + a notify() call to add a new type. */
@@ -62,8 +64,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'party_ownership_transferred', category: 'party', label: 'Became party owner', defaultChannels: ['in_app'] },
   { eventKey: 'party_member_joined', category: 'party', label: 'Member joined your party', defaultChannels: [] },
   { eventKey: 'party_member_left', category: 'party', label: 'Member left your party', defaultChannels: [] },
-  { eventKey: 'dungeon_group_found', category: 'party', label: 'The dungeon finder found you a group', defaultChannels: ['in_app'] },
-  { eventKey: 'dungeon_group_ready', category: 'party', label: 'Your dungeon group is waiting for you to press Ready', defaultChannels: ['in_app'] },
+  { eventKey: 'dungeon_group_found', category: 'party', label: 'The dungeon finder found you a group', defaultChannels: ['in_app'], fleeting: true },
+  { eventKey: 'dungeon_group_ready', category: 'party', label: 'Your dungeon group is waiting for you to press Ready', defaultChannels: ['in_app'], fleeting: true },
   { eventKey: 'guild_invite_received', category: 'guild', label: 'Guild invite received', defaultChannels: ['in_app'] },
   { eventKey: 'guild_kicked', category: 'guild', label: 'Removed from guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_became_leader', category: 'guild', label: 'Became guild leader', defaultChannels: ['in_app'] },
@@ -90,6 +92,10 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'boss_rising', category: 'world_event', label: 'A timed boss is about to rise in a room you\'ve found', defaultChannels: [] },
   { eventKey: 'season_ended', category: 'world_event', label: 'You or your guild won something in a season', defaultChannels: ['in_app'] },
   { eventKey: 'season_started', category: 'world_event', label: 'A new season started', defaultChannels: [] },
+  { eventKey: 'arena_team_invite', category: 'world_event', label: 'Your party wants to sign up for an arena with you', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_team_news', category: 'world_event', label: 'What became of your arena team or its sign-up', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_tournament_result', category: 'world_event', label: 'An arena tournament you were in is over', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_round_result', category: 'world_event', label: 'Your arena team fought a match', defaultChannels: [] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
   { eventKey: 'chat_mention', category: 'dm', label: 'Someone said your name in chat', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },
@@ -263,6 +269,7 @@ export type NotificationNavigationTarget =
   | { kind: 'season'; part: 'now' | 'past'; occurrence?: string }
   /** Without a room, `noticeId` tells which boss. */
   | { kind: 'boss'; roomId?: string; noticeId?: string }
+  | { kind: 'arena'; arenaId?: string }
   | { kind: 'none' };
 
 /**
@@ -317,6 +324,13 @@ export function resolveNotificationNavigation(
     case 'season_ended': {
       const occurrence = entry.payload?.occurrence;
       return { kind: 'season', part: 'past', ...(typeof occurrence === 'string' ? { occurrence } : {}) };
+    }
+    case 'arena_team_invite':
+    case 'arena_team_news':
+    case 'arena_tournament_result':
+    case 'arena_round_result': {
+      const arenaId = entry.payload?.arenaId;
+      return { kind: 'arena', ...(typeof arenaId === 'string' ? { arenaId } : {}) };
     }
     default:
       return { kind: 'none' };

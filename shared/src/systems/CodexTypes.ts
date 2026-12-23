@@ -1,3 +1,4 @@
+import type { ReputationChange, ReputationRequirement } from './FactionTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
 import type { MonsterTier } from './MonsterTypes.js';
 import type { MonsterTraits } from './MonsterTraits.js';
@@ -70,6 +71,8 @@ export interface CodexMonster {
   drops: CodexMonsterDrop[];
   /** Distinct existing items in the definition's drops with chance > 0. */
   dropKinds: number;
+  /** What defeating one does to the player's standings. Absent when nothing. */
+  reputation?: ReputationChange[];
 }
 
 export interface CodexItem {
@@ -81,6 +84,7 @@ export interface CodexItem {
 export interface CodexShopStock {
   itemId: string;
   price: number;
+  requiredReputation?: ReputationRequirement;
 }
 
 export interface CodexShopHire {
@@ -98,6 +102,9 @@ export interface CodexShop {
   /** Absent when it sells none. */
   cosmetics?: PricedShopCosmetic[];
   dice?: true;
+  diceReputation?: ReputationRequirement;
+  /** Standing needed for everything here but hires. */
+  requiredReputation?: ReputationRequirement;
 }
 
 /** One encounter table that at least one found room uses. */

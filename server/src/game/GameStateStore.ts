@@ -106,6 +106,8 @@ export interface PlayerSaveData {
   victoryPose?: string;
   /** Gold staked at dice on one UTC day. Absent → none today. */
   dice?: DiceDay;
+  /** Faction id → standing. Absent → no faction knows the player. Kept while content lacks the faction. */
+  reputation?: Record<string, number>;
   /** Town room portal scrolls lead to. Absent → the world's start room. */
   boundRoomId?: string;
   /** When the player can next return to town for free (epoch ms). Absent → now. */

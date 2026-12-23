@@ -363,6 +363,18 @@ export function giveToInventory(inventory: Record<string, number>, itemId: strin
   return fits;
 }
 
+/** Adds what fits, and says what went in and what didn't. */
+function storeItems(inventory: Record<string, number>, items: readonly ItemStack[]): { delivered: ItemStack[]; left: ItemStack[] } {
+  const delivered: ItemStack[] = [];
+  const left: ItemStack[] = [];
+  for (const { itemId, quantity } of items) {
+    const fits = giveToInventory(inventory, itemId, quantity);
+    if (fits > 0) delivered.push({ itemId, quantity: fits });
+    if (fits < quantity) left.push({ itemId, quantity: quantity - fits });
+  }
+  return { delivered, left };
+}
+
 /** The items a job holds: its ingredients, plus an enhancement's target and insert. */
 export function jobHeldItems(recipe: RecipeDefinition, job: CraftJob): RecipeIngredient[] {
   const held = recipe.ingredients.map(ing => ({ ...ing }));
@@ -423,7 +435,7 @@ export interface ItemStack {
 
 /**
  * Remove the job at `index` and return everything it held. Items go back to `inventory`
- * (capped at MAX_STACK; overflow lost) unless the job is a commission, whose items are returned
+ * as far as MAX_STACK allows, with the rest in `left`, unless the job is a commission, whose items are returned
  * for the caller to send back to the owner. If the active job (index 0) is cancelled, the next
  * job's start time becomes `now`.
  */
@@ -433,7 +445,7 @@ export function cancelJobAt(
   inventory: Record<string, number>,
   queue: CraftQueueState,
   now: number,
-): { job: CraftJob; returned: ItemStack[] } | null {
+): { job: CraftJob; returned: ItemStack[]; left: ItemStack[] } | null {
   if (index < 0 || index >= queue.jobs.length) return null;
   const job = queue.jobs[index];
   const recipe = recipes[job.recipeId];
@@ -442,10 +454,8 @@ export function cancelJobAt(
   if (index === 0) {
     queue.activeStartedAtMs = queue.jobs.length > 0 ? now : null;
   }
-  if (!job.commission) {
-    for (const item of returned) giveToInventory(inventory, item.itemId, item.quantity);
-  }
-  return { job, returned };
+  const left = job.commission ? [] : storeItems(inventory, returned).left;
+  return { job, returned, left };
 }
 
 function heldWithoutRecipe(job: CraftJob): ItemStack[] {
@@ -463,8 +473,8 @@ export interface CompletedJobEvent {
   outputs: ItemStack[];
   /** Outputs actually added to the worker's inventory (none for a commission). */
   delivered: ItemStack[];
-  /** Output quantity lost to MAX_STACK overflow. */
-  quantityLost: number;
+  /** Outputs that didn't fit the worker's inventory. */
+  left: ItemStack[];
   /** A rune with no room to lead to: none was picked before the recipe made runes, or it is gone. What the job held went back instead. */
   handedBack?: true;
 }
@@ -560,16 +570,8 @@ function deliver(
   success: boolean,
   outputs: ItemStack[],
 ): CompletedJobEvent {
-  const delivered: ItemStack[] = [];
-  let quantityLost = 0;
-  if (!job.commission) {
-    for (const out of outputs) {
-      const fits = giveToInventory(inventory, out.itemId, out.quantity);
-      if (fits > 0) delivered.push({ itemId: out.itemId, quantity: fits });
-      quantityLost += out.quantity - fits;
-    }
-  }
-  return { recipeId, job, success, outputs, delivered, quantityLost };
+  const stored = job.commission ? { delivered: [], left: [] } : storeItems(inventory, outputs);
+  return { recipeId, job, success, outputs, ...stored };
 }
 
 export interface ActiveJobProgress {

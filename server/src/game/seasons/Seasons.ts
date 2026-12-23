@@ -5,7 +5,7 @@ import {
 import type {
   PastSeasonView, SeasonAdminStatus, SeasonDefinition, SeasonLadder, SeasonLadderView, SeasonPrize, SeasonRow, SeasonView, ServerSeasonMessage,
 } from '@idle-party-rpg/shared';
-import { renameMapKey, renamed } from '../UsernameKeyed.js';
+import { renameInList, renameMapKey, renamed } from '../UsernameKeyed.js';
 import type { UsernameKeyed } from '../UsernameKeyed.js';
 import type { GuildSeasonScore, PastSeason, PastSeasonRow, PlayerSeasonScore, SavedSeasons, SeasonStore, SeasonWinner } from './SeasonStore.js';
 
@@ -26,6 +26,11 @@ export interface SeasonWorld {
   isStaff(username: string): boolean;
   /** Undefined once it has closed. */
   guild(guildId: string): SeasonGuild | undefined;
+  /** Teams that have fought enough to place, best first. */
+  arenaStandings(arenaId: string): { teamId: string; members: string[]; rating: number }[];
+  arenaTeamOf(arenaId: string, username: string): string | null;
+  /** Some matches of a round are still to be fought. */
+  isArenaMidRound(arenaId: string): boolean;
 }
 
 export interface SeasonReader {
@@ -43,9 +48,11 @@ interface RunningSeason {
   guilds: Map<string, GuildSeasonScore>;
 }
 
-/** `key` is a username or a guild id. */
+/** `key` is a username, or the id of a guild or an arena team. */
 interface Place {
   key: string;
+  /** The players of a team. */
+  members?: string[];
   score: number;
   rank: number;
 }
@@ -81,6 +88,11 @@ export class Seasons implements UsernameKeyed {
     return this.current !== undefined;
   }
 
+  /** An arena of this season has matches left to fight, and the season can't end before that. */
+  get isFinishingRound(): boolean {
+    return !!this.current && arenasOf(this.current.definition.ladders).some(id => this.world.isArenaMidRound(id));
+  }
+
   addXp({ username, level, guildId }: SeasonReader, xp: number): void {
     const season = this.seasonNow();
     if (!season || xp <= 0) return;
@@ -110,7 +122,7 @@ export class Seasons implements UsernameKeyed {
   /** Ends the season now for the staff, with prizes or without. That run never starts again. */
   endNow(occurrence: string, award: boolean): boolean {
     this.roll();
-    if (this.current?.occurrence !== occurrence) return false;
+    if (this.current?.occurrence !== occurrence || this.isFinishingRound) return false;
     this.close(this.current, this.now(), award);
     this.start();
     return true;
@@ -162,6 +174,7 @@ export class Seasons implements UsernameKeyed {
     for (const { ladders, owed = [] } of this.past) {
       for (const row of [...ladders.flatMap(({ rows }) => rows), ...owed]) {
         if ('username' in row) row.username = renamed(row.username, oldUsername, newUsername);
+        else if ('members' in row) renameInList(row.members, oldUsername, newUsername);
       }
     }
     this.isDirty = true;
@@ -198,13 +211,33 @@ export class Seasons implements UsernameKeyed {
     };
   }
 
+  /** By arena id: the run its ratings belong to, which changes when a season with that arena starts and when it ends. */
+  arenaRuns(): Map<string, string> {
+    const runs = new Map<string, string>();
+    for (const { occurrence, ladders } of [...this.past].reverse()) for (const id of arenasOf(ladders)) runs.set(id, `${occurrence} over`);
+    if (this.current) for (const id of arenasOf(this.current.definition.ladders)) runs.set(id, this.current.occurrence);
+    return runs;
+  }
+
+  /** Arenas that mustn't start a round, because their season is over and only waits for the round under way. */
+  arenasToHold(): string[] {
+    return this.current && this.isOver(this.current) ? arenasOf(this.current.definition.ladders) : [];
+  }
+
   private seasonNow(): RunningSeason | undefined {
-    if (this.current && this.now() >= this.current.endsAt) this.roll();
-    return this.current;
+    if (this.current && this.isOver(this.current)) this.roll();
+    return this.current && !this.isOver(this.current) ? this.current : undefined;
+  }
+
+  private isOver({ endsAt }: RunningSeason): boolean {
+    return this.now() >= endsAt;
   }
 
   private roll(): void {
-    if (this.current && this.now() >= this.current.endsAt) this.close(this.current, this.current.endsAt, true);
+    if (this.current && this.isOver(this.current)) {
+      if (this.isFinishingRound) return;
+      this.close(this.current, this.current.endsAt, true);
+    }
     if (this.current) this.takeEdits(this.current);
     else this.start();
   }
@@ -255,7 +288,12 @@ export class Seasons implements UsernameKeyed {
     this.isDirty = true;
   }
 
-  private pastRow(kind: SeasonLadder['board']['kind'], { key, score, rank }: Place): PastSeasonRow {
+  private teamName(members: readonly string[]): string {
+    return members.map(name => (this.world.isPlayer(name) ? name : 'a former player')).join(', ');
+  }
+
+  private pastRow(kind: SeasonLadder['board']['kind'], { key, score, rank, members }: Place): PastSeasonRow {
+    if (members) return { rank, score, members: [...members] };
     return SEASON_BOARD_INFO[kind].of === 'player' ? { rank, score, username: key } : { rank, score, guildId: key, guildName: this.world.guild(key)?.name ?? '' };
   }
 
@@ -269,12 +307,16 @@ export class Seasons implements UsernameKeyed {
     };
     const joinedBy = endsAt - SEASON_GUILD_MEMBER_DAYS * DAY_MS;
     for (const { ladder, places } of standings) {
-      for (const { key, rank } of places) {
+      for (const { key, rank, members } of places) {
         const reward = seasonRewardAt(ladder.rewards, rank);
         if (!reward) break;
         const place = { ladder: ladder.name, rank };
         if (SEASON_BOARD_INFO[ladder.board.kind].of === 'player') {
           award(key, reward.cosmeticIds, place);
+          continue;
+        }
+        if (members) {
+          for (const username of members) if (this.canPlace(username)) award(username, reward.cosmeticIds, { ...place, isTeam: true });
           continue;
         }
         const guild = this.world.guild(key)!;
@@ -290,13 +332,16 @@ export class Seasons implements UsernameKeyed {
     return this.world.isPlayer(username) && !this.world.isStaff(username);
   }
 
-  /** Best first. Leaves out staff, suspended players and guilds that have closed. */
+  /** Best first. Leaves out staff and teams with staff in them, suspended players and guilds that have closed. */
   private placesOn(season: RunningSeason, ladder: SeasonLadder): Place[] {
-    const scores = [...this.scoresOn(season, ladder)].filter(([, score]) => score > 0).sort((a, b) => b[1] - a[1]);
+    const { board } = ladder;
+    const scores: Omit<Place, 'rank'>[] = board.kind === 'arena'
+      ? this.world.arenaStandings(board.arenaId).filter(({ members }) => members.some(name => this.canPlace(name)) && !members.some(name => this.world.isStaff(name))).map(({ teamId, members, rating }) => ({ key: teamId, score: rating, members }))
+      : [...this.scoresOn(season, ladder)].filter(([, score]) => score > 0).map(([key, score]) => ({ key, score }));
     const places: Place[] = [];
-    scores.forEach(([key, score], index) => {
+    scores.sort((a, b) => b.score - a.score).forEach((entry, index) => {
       const above = places[index - 1];
-      places.push({ key, score, rank: above?.score === score ? above.rank : index + 1 });
+      places.push({ ...entry, rank: above?.score === entry.score ? above.rank : index + 1 });
     });
     return places;
   }
@@ -304,7 +349,7 @@ export class Seasons implements UsernameKeyed {
   private* scoresOn({ definition, players, guilds }: RunningSeason, { id, board }: SeasonLadder): Iterable<[string, number]> {
     if (board.kind === 'player_xp') {
       for (const [username, { xp, level }] of players) if (seasonBracketOf(definition.ladders, level)?.id === id && this.canPlace(username)) yield [username, xp];
-    } else {
+    } else if (board.kind !== 'arena') {
       for (const [guildId, { xp, clears }] of guilds) if (this.world.guild(guildId)) yield [guildId, board.kind === 'guild_xp' ? xp : clears];
     }
   }
@@ -317,11 +362,12 @@ export class Seasons implements UsernameKeyed {
       name, description, ...(icon ? { icon } : {}), startsAt, endsAt,
       ladders: ladders.map((ladder): SeasonLadderView => {
         const isOfPlayers = SEASON_BOARD_INFO[ladder.board.kind].of === 'player';
-        const ownKey = isOfPlayers ? reader.username : reader.guildId;
+        const { board } = ladder;
+        const ownKey = isOfPlayers ? reader.username : board.kind === 'arena' ? this.world.arenaTeamOf(board.arenaId, reader.username) : reader.guildId;
         const places = this.placesOn(season, ladder);
-        const toRow = ({ key, rank, score }: Place): SeasonRow => {
-          const guild = isOfPlayers ? undefined : this.world.guild(key);
-          return { rank, name: guild?.name ?? key, ...(guild?.tag ? { tag: guild.tag } : {}), score, ...(key === ownKey ? { own: true as const } : {}) };
+        const toRow = ({ key, rank, score, members }: Place): SeasonRow => {
+          const guild = isOfPlayers || members ? undefined : this.world.guild(key);
+          return { rank, name: (members && this.teamName(members)) ?? guild?.name ?? key, ...(guild?.tag ? { tag: guild.tag } : {}), score, ...(key === ownKey ? { own: true as const } : {}) };
         };
         const own = places.find(({ key }) => key === ownKey);
         return {
@@ -330,7 +376,7 @@ export class Seasons implements UsernameKeyed {
           rows: places.slice(0, SEASON_ROWS).map(toRow),
           ...(own ? { own: toRow(own) } : {}),
           entrants: places.length,
-          ...((isOfPlayers ? ladder === bracket && !isStaff : reader.guildId !== null) ? { counts: true as const } : {}),
+          ...((isOfPlayers ? ladder === bracket && !isStaff : ownKey !== null) ? { counts: true as const } : {}),
         };
       }),
     };
@@ -341,6 +387,9 @@ export class Seasons implements UsernameKeyed {
       const { rank, score } = row;
       if ('username' in row) {
         return { rank, name: this.world.isPlayer(row.username) ? row.username : null, score, ...(row.username === reader?.username ? { own: true as const } : {}) };
+      }
+      if ('members' in row) {
+        return { rank, name: this.teamName(row.members), score, ...(reader && row.members.includes(reader.username) ? { own: true as const } : {}) };
       }
       const tag = this.world.guild(row.guildId)?.tag;
       return { rank, name: row.guildName, ...(tag ? { tag } : {}), score, ...(row.guildId === reader?.guildId ? { own: true as const } : {}) };
@@ -367,6 +416,10 @@ export class Seasons implements UsernameKeyed {
       past,
     };
   }
+}
+
+function arenasOf(ladders: readonly Pick<SeasonLadder, 'board'>[]): string[] {
+  return ladders.flatMap(({ board }) => (board.kind === 'arena' ? [board.arenaId] : []));
 }
 
 /** Texts and prizes follow the live entry. The dates, and which ladders there are and what they count, stay as the season began. */

@@ -1,5 +1,5 @@
-import { canClassEquipItem, effectsOfRoom, firstSkills, itemOf, skillChoices } from '@idle-party-rpg/shared';
-import type { ClassName, FightKind, ItemDefinition, PartyGridPosition, PlayerCombatSource, PlayerInspection, SimContent } from '@idle-party-rpg/shared';
+import { boonBonusesFor, canClassEquipItem, effectsOfRoom, firstSkills, itemOf, skillChoices, dungeonFloors } from '@idle-party-rpg/shared';
+import type { ClassName, FightKind, ItemDefinition, PartyGridPosition, PlayerCombatSource, PlayerInspection, RoguelikeRules, SimContent } from '@idle-party-rpg/shared';
 import type { ContentData } from '../types';
 
 export {
@@ -40,6 +40,18 @@ export function changeClass(character: PlayerCombatSource, className: ClassName,
   return { ...next, equippedSkills: firstSkills(next, content) };
 }
 
+/** The rules of the roguelike dungeon a fight choice is a floor of. */
+export function roguelikeOf(kind: FightKind, fightId: string, content: ContentData): RoguelikeRules | undefined {
+  return kind === 'floor' ? content.dungeons[fightId.slice(fightId.indexOf(':') + 1)]?.roguelike : undefined;
+}
+
+export function withBoons(characters: PlayerCombatSource[], boonIds: readonly string[], rules: RoguelikeRules | undefined): PlayerCombatSource[] {
+  return characters.map((character) => {
+    const extraBonuses = boonBonusesFor(character.className, boonIds, rules);
+    return extraBonuses ? { ...character, extraBonuses } : character;
+  });
+}
+
 /** A player as they fight now, from the read-only inspector. Null without a character. */
 export function characterFromInspection(player: PlayerInspection, gridPosition: PartyGridPosition): PlayerCombatSource | null {
   const { character, skills, consumables, takenAt } = player;
@@ -73,6 +85,6 @@ export function fightChoices(kind: FightKind, content: ContentData): FightChoice
     case 'room': return named(content.world.tiles.filter(tile => tile.encounterTable?.length || effectsOfRoom(tile, content.tileTypes[tile.type]).length)
       .map(({ id, name, zone, col, row }) => ({ id, label: `${name || 'Unnamed room'}, ${content.zones[zone]?.displayName ?? zone} (${col}, ${row})` })));
     case 'floor': return Object.values(content.dungeons).sort((a, b) => a.name.localeCompare(b.name))
-      .flatMap(({ id, name, floors }) => floors.map((floor, index) => ({ id: `${index}:${id}`, label: `${name}, floor ${index + 1}${floor.isBoss ? ' (boss)' : ''}` })));
+      .flatMap(({ id, name, ...dungeon }) => dungeonFloors(dungeon).map((floor, index) => ({ id: `${index}:${id}`, label: `${name}, floor ${index + 1}${floor.isBoss ? ' (boss)' : ''}` })));
   }
 }
