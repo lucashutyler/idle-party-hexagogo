@@ -61,8 +61,9 @@ test('elements are told in words and icons, not only colour', async ({ page }) =
     }).observe(document.querySelector('.combat-fx-layer')!, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
   });
   await openTab(page, 'combat');
+  // A skill put on counts from the next fight, and this one may have just begun.
   for (const [element, icon] of [['fire', '🔥'], ['cold', '❄️'], ['dark', '🌑']]) {
-    await expect(page.locator('html')).toHaveAttribute('data-floaters', new RegExp(`combat-floater-${element}[^|]*${icon}`), { timeout: 30_000 });
+    await expect(page.locator('html')).toHaveAttribute('data-floaters', new RegExp(`combat-floater-${element}[^|]*${icon}`), { timeout: 90_000 });
     await expect(page.locator(`.log-entry .dmg-${element}`).first()).toHaveText(`${icon} ${element}`, { timeout: 30_000 });
   }
   await check(page, 'battle');

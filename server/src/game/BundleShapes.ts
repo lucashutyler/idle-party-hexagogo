@@ -7,7 +7,7 @@ import {
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
   GuildWarSettings, HarvestNode, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
-  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition,
+  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, ShopItem, SkillDefinition,
   TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition, GameRulesSection,
 } from '@idle-party-rpg/shared';
 import { z } from 'zod';
@@ -136,8 +136,9 @@ const set = object<SetDefinition>({
 });
 
 const shop = object<ShopDefinition>({
-  id: safeId, name, inventory: list(z.strictObject({ itemId: safeId, price: number }), 5000),
+  id: safeId, name, inventory: list(object<ShopItem>({ itemId: safeId, price: number.optional() }), 5000),
   henchmanIds: ids(1000).optional(), services: list(z.strictObject({ recipeId: safeId, price: number })).optional(),
+  markupPercent: number.optional(), buybackPercent: number.optional(),
 });
 
 const henchman = object<HenchmanDefinition>({

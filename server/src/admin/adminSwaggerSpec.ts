@@ -8,9 +8,10 @@ import {
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
-  MENTORING_RULE_INFO, MENTORING_RULE_KEYS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
+  ECONOMY_RULE_INFO, MENTORING_RULE_INFO, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
+import type { WholeRuleInfo } from '@idle-party-rpg/shared';
 
 const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => {
   const info = GUILD_WAR_SETTING_INFO[key];
@@ -19,10 +20,8 @@ const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => 
   return [key, { ...shape, nullable: true, default: GUILD_WAR_DEFAULTS[key], description: info.description }];
 }));
 
-const mentoringProperties = Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
-  const { min, max, description } = MENTORING_RULE_INFO[key];
-  return [key, { type: 'integer', minimum: min, maximum: max, description }];
-}));
+const ruleProperties = (info: Readonly<Record<string, WholeRuleInfo>>) => Object.fromEntries(
+  Object.entries(info).map(([key, { min, max, description }]) => [key, { type: 'integer', minimum: min, maximum: max, description }]));
 
 const elementResistProperties = Object.fromEntries(ELEMENT_RESIST_FIELDS.map(field => [field, {
   type: 'integer', minimum: 0, maximum: MAX_ELEMENT_RESIST_PERCENT,
@@ -1283,7 +1282,10 @@ export const adminSwaggerSpec = {
           required: true,
           content: { 'application/json': { schema: {
             type: 'object',
-            properties: { mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: mentoringProperties } },
+            properties: {
+              mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: ruleProperties(MENTORING_RULE_INFO) },
+              economy: { type: 'object', nullable: true, description: 'What selling pays. Each shop has its own percents, on the shop.', properties: ruleProperties(ECONOMY_RULE_INFO) },
+            },
             example: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
           } } },
         },

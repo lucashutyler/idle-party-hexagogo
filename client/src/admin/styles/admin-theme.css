@@ -459,13 +459,13 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
   color: white;
   border-color: var(--admin-accent);
 }
-.admin-btn-primary:hover { filter: brightness(1.1); }
+.admin-btn-primary:hover { background: var(--admin-accent); filter: brightness(1.1); }
 .admin-btn-danger {
   background: var(--admin-danger);
   color: white;
   border-color: var(--admin-danger);
 }
-.admin-btn-danger:hover { filter: brightness(1.1); }
+.admin-btn-danger:hover { background: var(--admin-danger); filter: brightness(1.1); }
 
 /* ---- Tables ---- */
 .admin-table-wrap {

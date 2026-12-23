@@ -1,9 +1,34 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import type { HenchmanDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
-import { ARTISAN_MAX_UPGRADE, ENHANCE_ACTION_LABELS } from '@idle-party-rpg/shared';
-import { escapeHtml, putAdmin, deleteAdmin } from '../api';
+import type { HenchmanDefinition, ItemDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
+import { ARTISAN_MAX_UPGRADE, BUYBACK_PERCENT_RANGE, ENHANCE_ACTION_LABELS, MARKUP_PERCENT_RANGE, markupPrice, shopPriceProblems } from '@idle-party-rpg/shared';
+import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+
+type FormContent = Pick<NonNullable<ReturnType<AdminContext['getDisplayContent']>>, 'items' | 'recipes'>;
+type ShopPercent = 'markupPercent' | 'buybackPercent';
+
+export const SHOP_PERCENT_FIELDS: Readonly<Record<ShopPercent, { label: string; hint: string; min: number; max: number }>> = {
+  markupPercent: { label: 'Markup (percent)', hint: "Price of every item left without one, as a percent of its value. Empty, those items cost their value.", ...MARKUP_PERCENT_RANGE },
+  buybackPercent: { label: 'Buyback (percent)', hint: "What selling in this shop's room pays, as a percent of an item's value. It only counts when it is more than selling pays elsewhere.", ...BUYBACK_PERCENT_RANGE },
+};
+const SHOP_PERCENTS = Object.keys(SHOP_PERCENT_FIELDS) as ShopPercent[];
+
+function percentFieldHtml(key: ShopPercent, value: number | undefined): string {
+  const { label, hint, min, max } = SHOP_PERCENT_FIELDS[key];
+  return `<label>${escapeHtml(label)}<input type="number" id="shf-${key}" min="${min}" max="${max}" step="1" value="${escapeValue(value)}"><span class="admin-form-hint">${escapeHtml(hint)} From ${min} to ${max}.</span></label>`;
+}
+
+/** NaN for text that isn't a number, which the input itself reports as empty. */
+function readNumber(input: HTMLInputElement): number | undefined {
+  const typed = input.value.trim();
+  if (input.validity.badInput) return NaN;
+  return typed === '' ? undefined : Number(typed);
+}
+
+function readPercent(root: ParentNode, key: ShopPercent): number | undefined {
+  return readNumber(root.querySelector<HTMLInputElement>(`#shf-${key}`)!);
+}
 
 export class ShopsTab implements Tab {
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -71,7 +96,7 @@ export class ShopsTab implements Tab {
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
-    const priceMap = new Map<string, number>();
+    const priceMap = new Map<string, number | undefined>();
     const inShop = new Set<string>();
     for (const si of s.inventory) { priceMap.set(si.itemId, si.price); inShop.add(si.itemId); }
 
@@ -93,14 +118,13 @@ export class ShopsTab implements Tab {
 
     const itemRows = items.map(item => {
       const checked = inShop.has(item.id);
-      const price = priceMap.get(item.id) ?? (item.value ?? 1);
       return `
         <div class="admin-shop-row" data-item-name="${escapeHtml(item.name.toLowerCase())}">
           <label class="admin-checkbox">
             <input type="checkbox" class="shf-item-check" value="${item.id}" ${checked ? 'checked' : ''}>
             ${escapeHtml(item.name)}
           </label>
-          <label>Price <input type="number" class="shf-item-price" data-item-id="${item.id}" value="${price}" min="0"></label>
+          <label>Price <input type="number" class="shf-item-price" data-item-id="${item.id}" value="${escapeValue(priceMap.get(item.id))}" min="0"></label>
         </div>
       `;
     }).join('');
@@ -109,9 +133,15 @@ export class ShopsTab implements Tab {
       <input type="hidden" id="shf-id" value="${escapeHtml(s.id)}">
       <div class="admin-form-grid">
         <label>Name<input type="text" id="shf-name" value="${escapeHtml(s.name)}"></label>
+        ${SHOP_PERCENTS.map(key => percentFieldHtml(key, s[key])).join('')}
       </div>
       <fieldset class="admin-form-fieldset">
         <legend>Inventory</legend>
+        <div class="admin-form-hint">Leave a price empty to charge the one shown in grey.</div>
+        <div class="admin-checklist-toolbar" id="shf-own-prices">
+          <span class="admin-form-hint" role="status"></span>
+          <button class="admin-btn admin-btn-sm admin-btn-secondary" type="button">Clear these prices</button>
+        </div>
         <div class="admin-checklist-toolbar">
           <input type="search" id="shf-item-search" placeholder="Search items…" autocomplete="off">
           <label class="admin-checkbox">
@@ -158,9 +188,39 @@ export class ShopsTab implements Tab {
 
     this.wireItemFilter(root);
     this.wireHenchmanFilter(root);
+    this.wireComputedPrices(root, content.items);
 
     root.querySelector('#shf-cancel')?.addEventListener('click', modal.close);
-    root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, ctx, modal.close));
+    root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, content, ctx, modal.close));
+  }
+
+  private wireComputedPrices(root: HTMLElement, items: Record<string, ItemDefinition>): void {
+    const { min, max } = MARKUP_PERCENT_RANGE;
+    const ownPrices = root.querySelector<HTMLElement>('#shf-own-prices')!;
+    const stocked = (): HTMLInputElement[] => [...root.querySelectorAll<HTMLElement>('#shf-item-list .admin-shop-row')]
+      .filter(row => row.querySelector<HTMLInputElement>('.shf-item-check')!.checked)
+      .map(row => row.querySelector<HTMLInputElement>('.shf-item-price')!);
+    const showOwnPrices = (): void => {
+      const lines = stocked();
+      const own = lines.filter(input => readNumber(input) !== undefined).length;
+      ownPrices.style.display = own > 0 && readPercent(root, 'markupPercent') !== undefined ? '' : 'none';
+      ownPrices.querySelector('span')!.textContent = `Stocked items with a price of their own, which the markup doesn't change: ${own} of ${lines.length}.`;
+    };
+    const apply = (): void => {
+      const markup = readPercent(root, 'markupPercent') ?? 100;
+      const usable = markup >= min && markup <= max;
+      for (const input of root.querySelectorAll<HTMLInputElement>('.shf-item-price')) {
+        input.placeholder = usable ? String(markupPrice(items[input.dataset.itemId!], markup)) : '';
+      }
+      showOwnPrices();
+    };
+    root.querySelector('#shf-markupPercent')!.addEventListener('input', apply);
+    root.querySelector('#shf-item-list')!.addEventListener('input', showOwnPrices);
+    ownPrices.querySelector('button')!.addEventListener('click', () => {
+      for (const input of stocked()) input.value = '';
+      showOwnPrices();
+    });
+    apply();
   }
 
   private wireItemFilter(root: HTMLElement): void {
@@ -254,19 +314,22 @@ export class ShopsTab implements Tab {
     apply();
   }
 
-  private async saveForm(root: HTMLElement, ctx: AdminContext, close: () => void): Promise<void> {
+  private async saveForm(root: HTMLElement, { items, recipes = {} }: FormContent, ctx: AdminContext, close: () => void): Promise<void> {
     const existingId = (root.querySelector('#shf-id') as HTMLInputElement).value.trim();
     const name = (root.querySelector('#shf-name') as HTMLInputElement).value.trim();
     if (!name) { alert('Name is required.'); return; }
     const id = existingId || crypto.randomUUID();
 
+    const markupPercent = readPercent(root, 'markupPercent');
+    const buybackPercent = readPercent(root, 'buybackPercent');
     const inventory: ShopItem[] = [];
     root.querySelectorAll<HTMLInputElement>('.shf-item-check').forEach(cb => {
       if (cb.checked) {
         const itemId = cb.value;
         const priceInput = root.querySelector(`.shf-item-price[data-item-id="${itemId}"]`) as HTMLInputElement;
-        const price = parseInt(priceInput?.value) || 1;
-        inventory.push({ itemId, price });
+        const price = readNumber(priceInput);
+        if (price !== undefined) inventory.push({ itemId, price: Math.trunc(price) });
+        else inventory.push(markupPercent === undefined ? { itemId, price: markupPrice(items[itemId], 100) } : { itemId });
       }
     });
 
@@ -276,9 +339,11 @@ export class ShopsTab implements Tab {
     });
 
     const services: ShopService[] = [];
+    const unreadServices: string[] = [];
     root.querySelectorAll<HTMLInputElement>('.shf-service-check').forEach(cb => {
       if (!cb.checked) return;
       const priceInput = root.querySelector(`.shf-service-price[data-recipe-id="${CSS.escape(cb.value)}"]`) as HTMLInputElement | null;
+      if (priceInput?.validity.badInput) unreadServices.push(`The price of "${recipes[cb.value]?.name ?? cb.value}" isn't a number.`);
       const price = Math.max(0, parseInt(priceInput?.value ?? '') || 0);
       services.push({ recipeId: cb.value, price });
     });
@@ -287,7 +352,15 @@ export class ShopsTab implements Tab {
       id, name, inventory,
       henchmanIds: henchmanIds.length > 0 ? henchmanIds : undefined,
       services: services.length > 0 ? services : undefined,
+      markupPercent, buybackPercent,
     };
+    const problems = shopPriceProblems(shopDef);
+    if (problems.length + unreadServices.length > 0) {
+      const inLabels = (text: string): string => SHOP_PERCENTS.reduce((shown, key) => shown.replace(key, `"${SHOP_PERCENT_FIELDS[key].label}"`), text)
+        .replace(/^sells '(.+)' at/, (_all, id: string) => `"${items[id]?.name ?? id}" is sold at`);
+      alert([...problems.map(inLabels), ...unreadServices].join('\n'));
+      return;
+    }
     try {
       const data = await putAdmin<{ shops: Record<string, ShopDefinition> }>(
         `/api/admin/shops/${encodeURIComponent(id)}${ctx.versionQueryParam()}`, shopDef);

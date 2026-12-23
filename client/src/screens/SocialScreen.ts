@@ -249,7 +249,7 @@ export class SocialScreen implements Screen {
     // A confirm rejected on a stale nonce means the partner's offer moved. The
     // re-synced state repaints the new offer; this explains why nothing happened.
     this.gameClient.onServerError((message, code) => {
-      if (code === 'gift_refused' || code === 'trade_refused' || code === 'party_refused' || code === 'item_protected' || code === 'guild_refused' || code === 'friend_refused' || code === 'rate_limited') {
+      if (code === 'gift_refused' || code === 'trade_refused' || code === 'party_refused' || code === 'item_protected' || code === 'sale_repriced' || code === 'guild_refused' || code === 'friend_refused' || code === 'rate_limited') {
         showMapToast(document.body, message);
       }
       if (code !== 'trade_nonce_mismatch' || !this.tradeModalEl) return;
