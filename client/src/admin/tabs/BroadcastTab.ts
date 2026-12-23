@@ -40,9 +40,9 @@ export class BroadcastTab implements Tab {
             <textarea id="broadcast-text" rows="3" maxlength="${MAX_BROADCAST_TEXT}">${escapeHtml(text)}</textarea></label>
           <label class="admin-form-fullrow">Kind
             <select id="broadcast-topic">${(Object.keys(TOPIC_LABELS) as BroadcastTopic[]).map(key => `<option value="${key}"${key === topic ? ' selected' : ''}>${TOPIC_LABELS[key]}</option>`).join('')}</select></label>
-          <div class="admin-form-row">Also send to players who turned it on:
+          ${this.options.channels.length > 0 ? `<div class="admin-form-row">Also send to players who turned it on:
             ${this.options.channels.map(channel => `<label class="admin-checkbox"><input type="checkbox" data-channel="${channel}"${channels.includes(channel) ? ' checked' : ''}> ${CHANNEL_LABELS[channel]}</label>`).join('')}
-          </div>
+          </div>` : ''}
           <label class="admin-checkbox"><input type="checkbox" id="broadcast-critical"${critical ? ' checked' : ''}${topic === 'world_event' ? ' disabled' : ''}> Critical: the in-game notification also reaches players who turned announcements off</label>
         </fieldset>
         ${audienceFieldsHtml(this.audience, this.options)}

@@ -70,8 +70,13 @@ export class DiscordService {
       `This is for ${username}. Choose what to send, or turn this off, in the game under Settings → Notifications.`,
     ]);
     try {
-      const channelId = await this.openDm(link.id);
-      await this.sendTo(channelId, text, true);
+      const nonce = newNonce();
+      const callFirst = <T>(call: () => Promise<T>): Promise<T> => this.queue.add(() => {
+        if (!this.isLinked(email, link.id)) throw new Error('the account was unlinked or suspended meanwhile');
+        return call();
+      }, { first: true });
+      const channelId = await callFirst(() => this.requireApi().openDm(link.id));
+      await callFirst(() => this.requireApi().sendMessage(channelId, text, nonce));
       await this.deps.accounts.updateDiscord(email, link.id, ({ problem: _solved, ...kept }) => ({ ...kept, channelId }));
       return 'sent';
     } catch (err) {
@@ -115,9 +120,9 @@ export class DiscordService {
     return this.queue.add(() => this.requireApi().openDm(id), { first: true });
   }
 
-  private sendTo(channelId: string, text: string, first: boolean): Promise<void> {
-    const nonce = newNonce();
-    return this.queue.add(() => this.requireApi().sendMessage(channelId, text, nonce), { first });
+  private isLinked(email: string, discordId: string): boolean {
+    const account = this.deps.accounts.findByEmail(email);
+    return account?.discord?.id === discordId && !account.deactivated;
   }
 
   /** The player's link, if a message can go to it now. */

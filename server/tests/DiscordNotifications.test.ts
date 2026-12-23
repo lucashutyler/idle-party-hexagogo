@@ -103,6 +103,23 @@ describe('notifications on Discord', () => {
     expect(discord.messages).toHaveLength(1);
   });
 
+  it.each([
+    ['unlinked', '/messages', () => accounts.clearDiscord(ADA)],
+    ['suspended', '/messages', () => accounts.setDeactivated(ADA, true)],
+    ['unlinked', '/users/@me/channels', () => accounts.clearDiscord(ADA)],
+    ['suspended', '/users/@me/channels', () => accounts.setDeactivated(ADA, true)],
+  ])('drops a hello for a player who was %s while %s had to wait', async (_what, path, change) => {
+    discord.fail(path, 429, { retry_after: 60 });
+    const result = service.greet(accounts.findByEmail(ADA)!);
+    await vi.advanceTimersByTimeAsync(1000);
+    await change();
+    const calls = discord.calls.length;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await result).toBe('failed');
+    expect(discord.calls).toHaveLength(calls);
+    expect(texts()).toEqual([]);
+  });
+
   it('drops news that is over by the time its turn comes', async () => {
     notify.notify('Ada', 'party_invite_received', INVITE);
     notify.notify('Ada', 'boss_rising', { title: 'Boss', body: 'x', expiresAt: Date.now() + 100 });
@@ -183,7 +200,7 @@ describe('notifications on Discord', () => {
     expect(email.deliver).toHaveBeenCalledTimes(1);
     expect(texts()).toEqual([]);
     await vi.advanceTimersByTimeAsync(61_000);
-    expect(texts()).toEqual(['**2 new party invites**\n2 new party invites\nhttps://game.test']);
+    expect(texts()).toEqual(['**2 new party invites**\nhttps://game.test']);
   });
 
   it('waits for messages on their way when the server stops', async () => {

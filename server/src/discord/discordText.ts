@@ -4,9 +4,9 @@ export const MAX_DISCORD_TEXT = 1900;
 /** Addresses stay as they are, since a backslash would break them. Everything Discord reads as formatting is escaped. */
 const ADDRESS_OR_MARK = /https?:\/\/[\w./?=&%#:+-]+|[\\*_~|>#\-[\]()<@`]/g;
 
-/** A message as Discord will show it, with nothing in `title` or `lines` read as formatting, a mention or a hidden link. */
+/** A message as Discord will show it, without lines that only repeat the title, and with nothing in `title` or `lines` read as formatting, a mention or a hidden link. */
 export function discordMessage(title: string, lines: readonly string[], appUrl: string): string {
-  const text = [`**${plain(title)}**`, ...lines.map(plain)].join('\n');
+  const text = [`**${plain(title)}**`, ...lines.filter(line => line !== title).map(plain)].join('\n');
   return `${cut(text)}\n${appUrl}`;
 }
 

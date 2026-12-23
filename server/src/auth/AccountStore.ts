@@ -265,7 +265,9 @@ export class AccountStore {
     const account = this.findByEmail(email);
     if (!account || account.deactivated) return 'suspended';
     if (Object.values(this.accounts).some(other => other !== account && other?.discord?.id === id)) return 'taken';
-    account.discord = { id, name, linkedAt: new Date().toISOString() };
+    const before = account.discord;
+    const working = before?.id === id && !before.problem ? before.channelId : undefined;
+    account.discord = { id, name, linkedAt: new Date().toISOString(), ...(working ? { channelId: working } : {}) };
     await this.save();
     return 'linked';
   }

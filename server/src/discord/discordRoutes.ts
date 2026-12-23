@@ -19,7 +19,7 @@ export const GREET_WAIT_MS = 20_000;
 const MAX_LINKING = 1000;
 const MAX_LINKING_PER_ACCOUNT = 5;
 
-/** What the settings window shows. `untested`: linked, but no message has got through yet. */
+/** What the settings window shows. A link outlives Discord being switched off, so that it can still be removed. `untested`: no message has got through yet. */
 export interface DiscordStatus {
   configured: boolean;
   inviteUrl?: string;
@@ -33,6 +33,8 @@ export interface DiscordRouteOptions {
 }
 
 const ASK_AGAIN = 'Open the game and press Link Discord again under Settings → Notifications.';
+
+const CHOOSE = 'Choose what to send, in the game under Settings → Notifications.';
 
 const TEST_REFUSALS: Readonly<Record<Exclude<GreetResult, 'sent'>, string>> = {
   limited: 'A lot of messages went out lately. Try again later.',
@@ -61,11 +63,11 @@ export function createDiscordRoutes({ discord, accountStore, requireAuth }: Disc
   router.get('/', requireAuth, (req, res) => {
     const { isOn, inviteUrl } = discord();
     const link = accountOf(req)?.discord;
-    const problem = link && (link.problem?.kind ?? (link.channelId ? undefined : 'untested'));
+    const problem = isOn && link && (link.problem?.kind ?? (link.channelId ? undefined : 'untested'));
     const status: DiscordStatus = {
       configured: isOn,
       ...(isOn && inviteUrl ? { inviteUrl } : {}),
-      link: isOn && link ? { name: link.name, ...(problem ? { problem } : {}) } : null,
+      link: link ? { name: link.name, ...(problem ? { problem } : {}) } : null,
     };
     res.set('Cache-Control', 'no-store').json(status);
   });
@@ -98,7 +100,7 @@ export function createDiscordRoutes({ discord, accountStore, requireAuth }: Disc
     else res.status(409).json({ error: TEST_REFUSALS[result] });
   });
 
-  router.post('/unlink', whenOn, requireAuth, async (req, res) => {
+  router.post('/unlink', requireAuth, async (req, res) => {
     await accountStore.clearDiscord(req.session.email ?? '');
     res.json({ success: true });
   });
@@ -151,8 +153,13 @@ export function createDiscordRoutes({ discord, accountStore, requireAuth }: Disc
       sendPage(res, 409, 'Already linked', '<p>That Discord account is already linked to another account here. Unlink it there first.</p>');
       return false;
     }
-    if (await greet(account) === 'sent') {
-      sendPage(res, 200, 'Discord is linked', '<p>We sent you a message there. Nothing else will come until you choose what to send, in the game under Settings → Notifications.</p>');
+    const result = await greet(account);
+    if (result === 'sent') {
+      sendPage(res, 200, 'Discord is linked', `<p>We sent you a message there. ${CHOOSE}</p>`);
+    } else if (discord().canReach(account)) {
+      sendPage(res, 200, 'Discord is linked', `<p>${CHOOSE}</p>`);
+    } else if (result === 'limited') {
+      sendPage(res, 200, 'Linked, but not tried yet', '<p>Your Discord account is linked, but too many messages went out lately to send you one. Wait an hour, then press Try again in the game under Settings → Notifications.</p>');
     } else {
       sendPage(res, 200, 'Linked, but not working yet', '<p>Your Discord account is linked, but we couldn\'t send you a message there. The game says what to do, under Settings → Notifications.</p>');
     }

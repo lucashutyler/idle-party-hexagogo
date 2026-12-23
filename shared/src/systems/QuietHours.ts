@@ -1,4 +1,4 @@
-/** Hours in which push and email are held back. See docs/architecture/notifications.md → Quiet hours. */
+/** Hours in which pushes, emails and Discord messages are held back. See docs/architecture/notifications.md → Quiet hours. */
 export interface QuietHours {
   enabled: boolean;
   /** Minutes after local midnight, 0 to 1439. An end before the start runs past midnight; the same as the start means all day. */

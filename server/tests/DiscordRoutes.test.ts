@@ -76,7 +76,10 @@ describe('linking a Discord account', () => {
     const res = await link('77:Ada <b>');
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(await heading(res)).toBe('Discord is linked');
+    const page = await res.text();
+    expect(page).toContain('<h1>Discord is linked</h1>');
+    expect(page).toContain('Choose what to send');
+    expect(page).not.toContain('Nothing else will come');
     expect(await status()).toEqual({ configured: true, inviteUrl: INVITE, link: { name: 'Ada <b>' } });
     expect(discord.textsTo('77')).toEqual(['**Notifications will come here**\nThis is for Ada. Choose what to send, or turn this off, in the game under Settings → Notifications.\nhttps://game.test']);
     expect(accounts.findByEmail(ADA)!.discord).toEqual({ id: '77', name: 'Ada <b>', linkedAt: expect.any(String), channelId: 'dm-77' });
@@ -163,13 +166,33 @@ describe('linking a Discord account', () => {
 
   it('keeps a link it couldn\'t try yet', async () => {
     room = false;
-    expect(await heading(await link('77:Ada'))).toBe('Linked, but not working yet');
+    const page = await (await link('77:Ada')).text();
+    expect(page).toContain('<h1>Linked, but not tried yet</h1>');
+    expect(page).toContain('press Try again');
     expect((await status()).link).toEqual({ name: 'Ada', problem: 'untested' });
     const refused = await post('/test');
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'A lot of messages went out lately. Try again later.' }]);
     room = true;
     discord.fail('/messages', 400, { code: 50035 });
     expect(await (await post('/test')).json()).toEqual({ error: 'Discord didn\'t take the message. Try again in a few minutes.' });
+    expect((await status()).link).toEqual({ name: 'Ada', problem: 'untested' });
+  });
+
+  it('keeps a working link working when it is made again while messages are held back', async () => {
+    await link('77:Ada');
+    room = false;
+    expect(await heading(await link('77:Ada'))).toBe('Discord is linked');
+    expect((await status()).link).toEqual({ name: 'Ada' });
+    expect(service.canReach(accounts.findByEmail(ADA))).toBe(true);
+    await link('78:Other');
+    expect((await status()).link).toEqual({ name: 'Other', problem: 'untested' });
+  });
+
+  it('doesn\'t take a refused link for a working one when it is made again', async () => {
+    await link('77:Ada');
+    await accounts.updateDiscord(ADA, '77', old => ({ ...old, problem: { kind: 'refused', at: '' } }));
+    room = false;
+    await link('77:Ada');
     expect((await status()).link).toEqual({ name: 'Ada', problem: 'untested' });
   });
 
@@ -184,7 +207,7 @@ describe('linking a Discord account', () => {
   it('switches off when Discord turns the bot\'s token down', async () => {
     discord.fail('/users/@me/channels', 401);
     await link('77');
-    expect(await status()).toEqual({ configured: false, link: null });
+    expect(await status()).toEqual({ configured: false, link: { name: 'user77' } });
     expect(logged.filter(line => line.includes('DISCORD_BOT_TOKEN'))).toHaveLength(1);
     expect((await post('/start', BOB)).status).toBe(404);
   });
@@ -192,9 +215,18 @@ describe('linking a Discord account', () => {
   it('isn\'t there on a server that hasn\'t set it up', async () => {
     service = makeService(null);
     expect(await status()).toEqual({ configured: false, link: null });
-    for (const path of ['/start', '/test', '/unlink']) expect((await post(path)).status).toBe(404);
+    for (const path of ['/start', '/test']) expect((await post(path)).status).toBe(404);
     expect((await back({ state: 's', code: '77' })).status).toBe(404);
     expect(discord.calls).toEqual([]);
+  });
+
+  it('can still be unlinked once the server has switched Discord off', async () => {
+    await link('77:Ada');
+    service = makeService(null);
+    expect(await status()).toEqual({ configured: false, link: { name: 'Ada' } });
+    expect((await post('/unlink')).status).toBe(200);
+    expect(await status()).toEqual({ configured: false, link: null });
+    expect(accounts.findByEmail(ADA)).not.toHaveProperty('discord');
   });
 
   it('needs a signed-in player', async () => {

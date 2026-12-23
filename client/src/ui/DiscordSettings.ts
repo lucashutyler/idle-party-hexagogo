@@ -7,7 +7,7 @@ const NO_ANSWER = 'Could not reach the server. Try again.';
 
 type DiscordProblem = 'refused' | 'no_shared_server' | 'untested';
 
-/** `configured` is false on a server without Discord, and until the server has said otherwise. */
+/** `configured` is false on a server without Discord, and until the server has said otherwise. A link can remain from before Discord was switched off. */
 export interface DiscordStatus {
   configured: boolean;
   inviteUrl?: string;
@@ -45,7 +45,11 @@ function buttonHtml(action: string, label: string): string {
   return `<button type="button" class="pixel-btn notif-discord-btn" data-discord="${action}">${label}</button>`;
 }
 
-function linkHtml({ inviteUrl, link }: DiscordStatus): string {
+function linkHtml({ configured, inviteUrl, link }: DiscordStatus): string {
+  if (!configured) {
+    const off = '<p>Discord is off on this server, so nothing is sent there.';
+    return link ? `${off} You are still linked to <strong>${escapeHtml(link.name)}</strong>.</p><div class="notif-discord-actions">${buttonHtml('unlink', 'Unlink')}</div>` : `${off}</p>`;
+  }
   if (!link) {
     return `<p>Get notifications as Discord messages.</p><div class="notif-discord-actions">${buttonHtml('start', 'Link Discord')}</div>`;
   }
@@ -62,19 +66,23 @@ function linkHtml({ inviteUrl, link }: DiscordStatus): string {
   return `<p>Discord won't let us message ${name}. ${advice}</p><div class="notif-discord-actions">${join}${buttonHtml('test', 'Try again')}${unlink}</div>`;
 }
 
-/** The Discord box over the channel grid. It stays hidden on a server without Discord, and calls `onStatus` whenever the link changes. */
+/** The Discord box over the channel grid. It stays hidden on a server without Discord unless a link is left to remove, and calls `onStatus` whenever the link changes. */
 export function renderDiscordSettings(container: HTMLElement, onStatus: (status: DiscordStatus) => void): void {
   let status = NO_DISCORD;
   let note: Note | null = null;
   let busy = false;
   container.hidden = true;
-  container.innerHTML = '<h2 class="notif-digest-title">Discord</h2><div class="notif-discord-link"></div><p class="notif-discord-note" role="status"></p>';
+  container.innerHTML = '<h2 class="notif-digest-title" tabindex="-1">Discord</h2><div class="notif-discord-link"></div><p class="notif-discord-note" role="status"></p>';
   const body = container.querySelector<HTMLElement>('.notif-discord-link')!;
   const noteEl = container.querySelector<HTMLElement>('.notif-discord-note')!;
 
   const paint = (): void => deferWhilePressed(container, () => {
-    container.hidden = !status.configured;
+    const hadFocus = body.contains(document.activeElement);
+    container.hidden = !status.configured && !status.link && !note;
     setHtml(body, linkHtml(status));
+    if (hadFocus && !body.contains(document.activeElement)) {
+      (body.querySelector<HTMLElement>('.notif-discord-btn') ?? container.querySelector('h2')!).focus({ preventScroll: true });
+    }
     // Not disabled, which would drop the keyboard's place: `act` ignores a second press.
     container.setAttribute('aria-busy', String(busy));
     noteEl.textContent = note?.text ?? '';

@@ -71,15 +71,17 @@ test('a player links Discord, gets it working, picks what to send and unlinks it
   await expect(cell(settings)).toBeChecked();
   await expect(settings.locator('[data-cadence="discord"]')).toHaveValue('daily');
 
-  await box(settings).getByRole('button', { name: 'Unlink' }).click();
-  await page.getByRole('alertdialog', { name: 'Unlink Discord?' }).getByRole('button', { name: 'Unlink' }).click();
+  await box(settings).getByRole('button', { name: 'Unlink' }).press('Enter');
+  await page.getByRole('alertdialog', { name: 'Unlink Discord?' }).getByRole('button', { name: 'Unlink' }).press('Enter');
   await expect(box(settings)).toContainText('Unlinked.');
+  await expect(box(settings).getByRole('button', { name: 'Link Discord' })).toBeFocused();
   await expect(cell(settings)).toBeDisabled();
 });
 
 const LOOKS = {
   'not linked': { configured: true, link: null },
   linked: { configured: true, link: { name: LONG_NAME } },
+  'switched off': { configured: false, link: { name: LONG_NAME } },
   refused: { configured: true, inviteUrl: 'https://discord.gg/e2e-game', link: { name: LONG_NAME, problem: 'no_shared_server' } },
 };
 

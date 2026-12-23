@@ -108,7 +108,9 @@ describe('the channels of a broadcast', () => {
     const ctx = { rerenderTab: () => tab.render(root, ctx) } as unknown as AdminContext;
     tab.render(root, ctx);
     const boxes = () => [...root.querySelectorAll<HTMLInputElement>('[data-channel]')];
+    expect(root.textContent).not.toContain('Also send to players');
     await vi.waitFor(() => expect(boxes().map(box => box.dataset.channel)).toEqual(['email', 'discord']));
+    expect(root.textContent).toContain('Also send to players');
     boxes()[1].click();
     root.querySelector<HTMLButtonElement>('#broadcast-preview-btn')!.click();
     await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe('No.'));

@@ -210,6 +210,7 @@ describe('notification settings window', () => {
 
     it('asks before it unlinks', async () => {
       await show({ configured: true, link: { name: 'Ada' } });
+      box().querySelector<HTMLElement>('[data-discord="unlink"]')!.focus();
       press('unlink');
       await settle();
       const calls = () => vi.mocked(fetch).mock.calls.map(([url]) => url).filter(url => url === `${ROUTE}/unlink`);
@@ -222,6 +223,61 @@ describe('notification settings window', () => {
       expect(calls()).toHaveLength(1);
       expect(box().textContent).toContain('Unlinked.');
       expect(cell()!.disabled).toBe(true);
+      expect((document.activeElement as HTMLElement).dataset.discord).toBe('start');
+    });
+
+    it('keeps the choices when "Enable all" is pressed while Discord refuses messages', async () => {
+      await show({ configured: true, link: { name: 'Ada', problem: 'refused' } });
+      bulk('enable');
+      const { events, channelDisabled } = send.mock.calls[0][0];
+      expect(events.dm_received).toContain('discord');
+      expect(events.quest_ready).not.toContain('discord');
+      expect(channelDisabled.discord).toBe(false);
+    });
+
+    it('offers only Unlink when the server has switched Discord off', async () => {
+      await show({ configured: false, link: { name: '<b>Ada</b>' } });
+      expect(box().hidden).toBe(false);
+      expect(box().textContent).toContain('Discord is off on this server');
+      expect(box().textContent).toContain('<b>Ada</b>');
+      expect([...box().querySelectorAll<HTMLElement>('[data-discord]')].map(button => button.dataset.discord)).toEqual(['unlink']);
+      expect(cell()).toBeNull();
+      expect(container.querySelector('[data-cadence="discord"]')).toBeNull();
+      replies[`${ROUTE}/unlink`] = { body: { success: true } };
+      replies[ROUTE] = { body: { configured: false, link: null } };
+      box().querySelector<HTMLElement>('[data-discord="unlink"]')!.focus();
+      press('unlink');
+      await settle();
+      document.querySelector<HTMLElement>('.confirm-ok')!.click();
+      await settle();
+      await settle();
+      expect(box().textContent).toContain('Unlinked.');
+      expect(box().querySelector('button')).toBeNull();
+      expect(document.activeElement).toBe(box().querySelector('h2'));
+    });
+
+    it('keeps the keyboard\'s place when the link changes', async () => {
+      await show({ configured: true, link: null });
+      const comeBack = async (link: object | null) => {
+        replies[ROUTE] = { body: { configured: true, link } };
+        document.dispatchEvent(new Event('visibilitychange'));
+        await settle();
+      };
+      const email = () => container.querySelector<HTMLElement>('[data-cadence="email"]')!;
+      email().focus();
+      await comeBack({ name: 'Ada' });
+      expect(container.querySelector('[data-cadence="discord"]')).not.toBeNull();
+      expect(document.activeElement).toBe(email());
+
+      const before = email();
+      cell()!.focus();
+      await comeBack({ name: 'Ada B' });
+      expect(document.activeElement).toBe(cell());
+      expect(email()).toBe(before);
+
+      await comeBack({ name: 'Ada B', problem: 'refused' });
+      expect(cell()!.disabled).toBe(true);
+      expect(container.querySelector('.notif-prefs-channels')!.contains(document.activeElement)).toBe(true);
     });
 
     it('looks again when the player comes back to the page', async () => {
