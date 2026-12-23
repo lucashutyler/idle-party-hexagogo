@@ -189,9 +189,9 @@ function isSavedPartyHeading(value: unknown): value is SavedPartyHeading {
   return typeof v?.target === 'string' && typeof v.orderedBy === 'string' && (v.accept === undefined || Array.isArray(v.accept));
 }
 
-/** What a double tap gets once the first tap has gone through. */
 /** Has spaces, so no player can be called this. */
 const CRAFT_QUEUE_SENDER = 'your craft queue';
+/** What a double tap gets once the first tap has gone through. */
 export const GIFT_NOT_FOUND = 'Gift not found';
 const GIFT_SWEEP_MS = 60_000;
 /** The code is one that pages from before trades had gold already show as a toast. */
