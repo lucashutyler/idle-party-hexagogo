@@ -14,6 +14,8 @@ import type { DungeonRecordStore } from './DungeonRecordStore.js';
 import { JsonGuildWarStore } from './GuildWarStore.js';
 import type { GuildWarStore } from './GuildWarStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
+import { JsonMarketStore } from './social/MarketStore.js';
+import type { MarketStore } from './social/MarketStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
 import { JsonSaveJournalStore, replaySaveJournal } from './SaveJournal.js';
@@ -53,6 +55,7 @@ export class GameLoop {
   private guildScoreStore: GuildScoreStore;
   private readonly dungeonRecordStore: DungeonRecordStore = new JsonDungeonRecordStore();
   private readonly guildWarStore: GuildWarStore = new JsonGuildWarStore();
+  private readonly marketStore: MarketStore = new JsonMarketStore();
   private tradeStore: TradeStore;
   private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
@@ -152,7 +155,7 @@ export class GameLoop {
     this.grids = new WorldGrids(this.contentStore);
     console.log(`[Startup] World grids built (${this.grids.totalSize()} tiles across ${this.grids.mapIds().length} map(s)) in ${(performance.now() - t).toFixed(1)}ms`);
 
-    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore, guildWar: this.guildWarStore });
+    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore, guildWar: this.guildWarStore, market: this.marketStore });
     if (replayed) console.log('[Startup] Finished a save that was cut short');
 
     // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
@@ -178,6 +181,7 @@ export class GameLoop {
       this.tradeStore,
       this.commissionStore,
       this.guildWarStore,
+      this.marketStore,
     );
     this.playerManager.guildWar.restore(savedGuildWar);
     this.playerManager.partyBattles.setForecaster(this.forecaster);
@@ -198,6 +202,7 @@ export class GameLoop {
 
     const savedCommissions = await this.commissionStore.load();
     this.playerManager.commissions.restore(savedCommissions);
+    this.playerManager.market.system.restore(await this.marketStore.load());
 
     t = performance.now();
     const saves = await this.store.loadAll();

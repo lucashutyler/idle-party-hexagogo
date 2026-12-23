@@ -98,6 +98,16 @@ const SCHEMAS = {
   commission_request: message({ crafter: playerName, recipeId: id, choice: enhanceChoice, tipGold: z.number().optional() }),
   commission_respond: message({ id, accept: z.boolean() }),
   commission_withdraw: withId,
+  request_market: message({
+    view: shortText,
+    query: z.looseObject({
+      text: shortText.optional(), itemId: id.optional(), kind: shortText.optional(), rarity: shortText.optional(),
+      usable: z.boolean().optional(), sort: shortText.optional(), page: whole.optional(),
+    }).optional(),
+  }),
+  market_list: message({ itemId: id, quantity: whole, price: whole }),
+  market_buy: message({ listingId: id, price: whole }),
+  market_cancel: message({ listingId: id }),
 
   accept_quest: withQuest,
   turn_in_quest: withQuest,

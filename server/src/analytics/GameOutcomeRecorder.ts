@@ -1,4 +1,4 @@
-import { OUTCOME_ALL, baseItemId } from '@idle-party-rpg/shared';
+import { OUTCOME_ALL, baseItemId, parseItemKey } from '@idle-party-rpg/shared';
 import type { AnalyticsRange, GameEvent, ItemOutcome, OutcomeReport, PartyKind } from '@idle-party-rpg/shared';
 import type { FightOutcome, GameOutcomeSink, OutcomeFighter } from '../game/GameOutcomes.js';
 import { renameInSet, renameMapKey } from '../game/UsernameKeyed.js';
@@ -130,6 +130,22 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
   item(username: string, itemId: string, outcome: ItemOutcome, count = 1): void {
     this.record(tables => {
       if (!this.isLeftOut(username)) add(tables.items, baseItemId(itemId), outcome, count);
+    });
+  }
+
+  marketSale(buyer: string, seller: string, itemId: string, units: number, gold: number): void {
+    this.record(tables => {
+      if (this.isLeftOut(buyer) || this.isLeftOut(seller)) return;
+      const key = marketKey(itemId);
+      add(tables.market, key, 'sales', 1);
+      add(tables.market, key, 'units', units);
+      add(tables.market, key, 'gold', gold);
+    });
+  }
+
+  marketListing(seller: string, itemId: string, change: 'listed' | 'unsold', units: number): void {
+    this.record(tables => {
+      if (!this.isLeftOut(seller)) add(tables.market, marketKey(itemId), change, units);
     });
   }
 
@@ -265,6 +281,10 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
   private emptyDay(): RecordedDay {
     return { number: dayNumber(this.now()), tables: emptyTables() };
   }
+}
+
+function marketKey(itemId: string): string {
+  return parseItemKey(itemId)?.destinationTileId ? baseItemId(itemId) : itemId;
 }
 
 function partyKind(fighters: number, hires: number): PartyKind {

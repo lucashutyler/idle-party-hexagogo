@@ -1379,6 +1379,7 @@ export class CharItemsScreen implements Screen {
       const willOverflow = !!itemId && held + quantity > MAX_STACK;
       const note = entry.commission
         ? '<span class="mailbox-note">(back from a commission)</span>'
+        : entry.market ? `<span class="mailbox-note">(${entry.market === 'sold' ? 'for something you sold' : 'didn\'t sell'})</span>`
         : entry.returned ? '<span class="mailbox-note">(returned)</span>' : '';
       const purseFull = this.purseTooFull(entry);
       const overflow = willOverflow
@@ -1403,7 +1404,7 @@ export class CharItemsScreen implements Screen {
         </div>
         <div class="mailbox-actions">
           <button class="social-action-btn add-friend" data-mb-action="accept" data-entry-id="${escapeHtml(entry.id)}"${willOverflow || purseFull ? ' disabled' : ''}>Accept</button>
-          ${entry.commission ? '' : refuse}
+          ${entry.commission || entry.market ? '' : refuse}
         </div>
         ${message ? `<div class="mailbox-message">${escapeHtml(message)}</div>` : ''}
       </div>`;

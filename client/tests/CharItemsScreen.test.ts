@@ -211,6 +211,15 @@ describe('CharItemsScreen', () => {
     t.screen.onDeactivate();
   });
 
+  it('offers only to take what the Market sent', () => {
+    setup('Knight', {}, EMPTY, { mailbox: [
+      { id: 'a', fromUsername: 'Market', gold: 95, sentAt: 0, returned: true, market: 'sold' },
+      { id: 'b', fromUsername: 'Market', itemId: 'rusty_sword', quantity: 1, sentAt: 0, returned: true, market: 'unsold' },
+    ] });
+    expect([...document.querySelectorAll('.mailbox-note')].map(el => el.textContent)).toEqual(['(for something you sold)', '(didn\'t sell)']);
+    expect([...document.querySelectorAll<HTMLElement>('.mailbox-actions [data-mb-action]')].map(el => el.dataset.mbAction)).toEqual(['accept', 'accept']);
+  });
+
   it('shows a renamed item in the mailbox', () => {
     const gift = { id: 'g1', itemId: 'old_boot', quantity: 1, fromUsername: 'friend' };
     const t = setup('Knight', {}, { mainhand: 'rusty_sword' }, { mailbox: [gift] });

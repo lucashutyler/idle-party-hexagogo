@@ -866,6 +866,13 @@ export type {
 } from './systems/CraftingTypes.js';
 
 export {
+  DEFAULT_MARKET_QUERY, MARKET_KINDS, MARKET_PAGE_SIZE, MARKET_SENDER, MARKET_SORTS, MAX_MARKET_PAGE, marketFee, marketKindOf, marketLowestPrice, marketPriceProblem, marketRulesOf, parseMarketQuery,
+} from './systems/MarketTypes.js';
+export type {
+  ClientMarketListing, ClientMarketMessage, MarketAction, MarketKind, MarketListing, MarketQuery, MarketRules, MarketSale, MarketSort, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
+} from './systems/MarketTypes.js';
+
+export {
   MAX_COMMISSIONS_OUT,
   MAX_COMMISSIONS_IN,
   COMMISSION_EXPIRY_MS,

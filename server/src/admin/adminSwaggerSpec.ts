@@ -22,7 +22,7 @@ const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => 
 }));
 
 const ruleProperties = (info: Readonly<Record<string, WholeRuleInfo>>) => Object.fromEntries(
-  Object.entries(info).map(([key, { min, max, description }]) => [key, { type: 'integer', minimum: min, maximum: max, description }]));
+  Object.entries(info).map(([key, { min, max, description, whenAbsent }]) => [key, { type: 'integer', minimum: min, maximum: max, description, ...(whenAbsent === undefined ? {} : { nullable: true, default: whenAbsent }) }]));
 
 const guildLevelNumber = (key: keyof typeof GUILD_LEVEL_NUMBERS) => {
   const { min, max, description } = GUILD_LEVEL_NUMBERS[key];
@@ -1318,7 +1318,7 @@ export const adminSwaggerSpec = {
             type: 'object',
             properties: {
               mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: ruleProperties(MENTORING_RULE_INFO) },
-              economy: { type: 'object', nullable: true, description: 'What selling pays. Each shop has its own percents, on the shop.', properties: ruleProperties(ECONOMY_RULE_INFO) },
+              economy: { type: 'object', nullable: true, description: 'What selling pays, and the numbers of the player Market. Each shop has its own percents, on the shop.', properties: ruleProperties(ECONOMY_RULE_INFO) },
               guildLevels: { type: 'object', nullable: true, description: 'Guild XP from kills and dungeon clears, the levels it makes and the perks they buy.', properties: guildLevelsProperties },
             },
             example: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },

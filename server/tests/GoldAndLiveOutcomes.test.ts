@@ -44,7 +44,7 @@ type GoldEvent = [string, GoldReason, number];
 function goldSink(events: GoldEvent[]): GameOutcomeSink {
   const nothing = (): void => {};
   return {
-    fight: nothing, fightXp: nothing, rewardXp: nothing, item: nothing, skill: nothing,
+    fight: nothing, fightXp: nothing, rewardXp: nothing, item: nothing, skill: nothing, marketSale: nothing, marketListing: nothing,
     event: (names, event, count = 1) => { if (event in GOLD_FLOWS && count > 0) for (const name of names) events.push([name, event as GoldReason, count]); },
   };
 }
