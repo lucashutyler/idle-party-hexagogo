@@ -218,6 +218,20 @@ Every inn (`content.md` → Inns) shows the same board, where players say what t
 
 Inviting and asking to join are the ordinary messages with all their rules, so an offline poster who takes any invite sets off at once and everyone else finds the invite when they return. The player's own notice is `innNotice` in the state, outside `social`, and is absent while the world has no inn.
 
+### Homes
+
+A player can have one home, on a plan from content (`content.md` → Home plans and furniture). `Homes` (`server/src/game/social/Homes.ts`) has the rules, `HomeKeeping.ts` the pieces. The party keeps fighting while someone looks around; a home changes no fight and no reward.
+
+- **Moving in** (`claim_home { planId, seenPrice }`) needs the party in a room with that plan, the level and the gold (`gold_homes`). A price that changed since it was shown refuses it. Moving again pays again, and the furniture comes along.
+- **Arranging** (`edit_home`, ops `place`, `move`, `take`, `unstore`) works from any room. `place` takes from `stored` first, then one from the bags, and quest items are kept (`protectedItemRefusal`). `take` is refused when the bags have no room. At most `MAX_HOME_PIECES` (48) stand at once.
+- **Nothing is ever lost.** `settleHome` runs once per `contentEpoch` and on a new plan: what no longer fits, or is no furniture any more, goes to `stored`, which has no limit. While more than 48 pieces are stored, nothing is placed from the bags and no new plan is taken. A home whose plan is gone keeps everything there.
+- **Visitors** (`set_home_visitors`): nobody, friends (the default), friends and guild, or everyone. A block either way always shuts out. `visit_home` needs the visitor's party in a room of that home; the owner may be anywhere, or offline. Every refusal reads "You can't visit that home.", so it tells nobody why.
+- **Finding homes.** `homes` lists friends and guildmates whose home is here and would let the player in. A home open to everyone is reached from its owner's profile (`player_profile.home`: `here`, or a `roomId` the viewer has found, or nothing at all).
+- **A visit ends** at once when the party moves, on a block, a changed setting or the last connection closing, and on the next tick for a lost friend, a left guild, a dungeon or a content change. Visits live in memory. Everyone inside gets `home_view` on each change, without those they block or who block them.
+- **Invites** (`invite_to_home`) go to friends and guildmates the setting lets in, as the `home_invite` notification. One unread invite per inviter; another says it went out, so nobody learns what was read. It names a room only when the invited player has found one.
+- **Own window.** `request_homes` opens it and asks for `homes` on each change until `leave_home`. It is not in `state`: `state.home` holds only the plan's name.
+- **Limits:** 60 edits and 20 visits a minute, 10 invites in 10 minutes.
+
 ### Mentors
 
 While the world has mentoring rules (`content.md` → Game rules), a player at `mentorMinLevel` or above can offer to help new players. `set_mentor { enabled }` turns the offer on or off (`PlayerManager.setMentor`); it is refused with the reason below that level or while mentoring is off, and turning it off always works. It is saved as `mentor` and kept through a master reset, where it does nothing until the player is back at the level.

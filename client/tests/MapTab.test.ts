@@ -43,7 +43,7 @@ beforeEach(() => {
       plains: { id: 'plains', name: 'Plains', color: '#0f0', traversable: true },
       forest: { id: 'forest', name: 'Forest', color: '#080', traversable: true },
     },
-    encounters: {}, shops: {}, npcs: {}, dungeons: {}, items: {}, quests: {},
+    encounters: {}, shops: {}, npcs: {}, dungeons: {}, items: {}, quests: {}, homePlans: { loft: { id: 'loft', name: 'Loft' }, hut: { id: 'hut', name: 'Hut' } },
   } as unknown as ContentData;
   let ids = 1;
   vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(2 * ORIGIN);
@@ -242,6 +242,23 @@ describe('MapTab waypoints', () => {
     await settle();
     expect(serverRoom(id)!.waypoint).toBeUndefined();
   });
+});
+
+it('ticks the homes of a room, and unticks them', async () => {
+  click(1);
+  const id = server.tiles.find(t => t.col === 1)!.id;
+  const box = (plan: string) => document.querySelector<HTMLInputElement>(`#sidebar-homes input[value="${plan}"]`)!;
+  const tick = async (plan: string) => {
+    box(plan).checked = !box(plan).checked;
+    box(plan).dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+  };
+  await tick('loft');
+  await tick('hut');
+  expect(serverRoom(id)!.homePlanIds!.sort()).toEqual(['hut', 'loft']);
+  await tick('loft');
+  await tick('hut');
+  expect(serverRoom(id)!.homePlanIds).toBeUndefined();
 });
 
 describe('MapTab inns', () => {

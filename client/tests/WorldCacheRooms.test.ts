@@ -167,4 +167,15 @@ describe('WorldCache.hasFoundInn', () => {
     cache.updateUnlocked(['i1', 'i2']);
     expect(cache.hasFoundInn()).toBe(true);
   });
+
+  it('tells the same of homes', async () => {
+    const tiles = [room('i1', 'isle', 'plains', 0), { ...room('i2', 'isle', 'plains', 1), homePlanIds: ['loft'] }];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/world' ? { startTile: { col: 0, row: 0 }, maps: [], tiles } : {})));
+    const cache = new WorldCache();
+    await cache.loadWorld();
+    cache.updateUnlocked(['i1']);
+    expect(cache.hasFoundHomes()).toBe(false);
+    cache.updateUnlocked(['i1', 'i2']);
+    expect(cache.hasFoundHomes()).toBe(true);
+  });
 });

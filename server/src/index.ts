@@ -73,7 +73,8 @@ import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js
 import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
-import type { ClientDungeonFinderMessage } from '@idle-party-rpg/shared';
+import type { ClientDungeonFinderMessage, ClientHomeMessage } from '@idle-party-rpg/shared';
+import type { Homes } from './game/social/Homes.js';
 import type { PlayerManager } from './game/PlayerManager.js';
 import type { ClassName, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
 import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice, parseNotificationPreferences } from '@idle-party-rpg/shared';
@@ -126,6 +127,16 @@ function handleDungeonFinderMessage(playerManager: PlayerManager, username: stri
     case 'leave_dungeon_finder': return playerManager.leaveDungeonFinder(username);
     case 'answer_dungeon_offer': return playerManager.answerDungeonOffer(username, msg.groupId, msg.accept);
     case 'ready_dungeon_group': return playerManager.readyDungeonGroup(username, msg.groupId, msg.ready);
+  }
+}
+
+function handleHomeMessage(homes: Homes, username: string, msg: Exclude<ClientHomeMessage, { type: 'request_homes' | 'leave_home' }>): string | null {
+  switch (msg.type) {
+    case 'claim_home': return homes.claim(username, msg.planId, msg.seenPrice);
+    case 'edit_home': return homes.edit(username, msg);
+    case 'set_home_visitors': return homes.setVisitors(username, msg.visitors);
+    case 'visit_home': return homes.visit(username, msg.owner);
+    case 'invite_to_home': return homes.invite(username, msg.username);
   }
 }
 
@@ -1267,6 +1278,7 @@ wss.on('connection', (ws, req) => {
           partyMembers,
           goTo: playerManager.goToView(username, msg.username),
           place: playerManager.playerPlace(username, msg.username),
+          home: playerManager.homes.profileOf(username, msg.username),
           look: targetSession.getLook(),
           wornNames: targetSession.getWornNames(),
           ...(targetSession.isMentor() ? { mentor: true } : {}),
@@ -1973,6 +1985,22 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify(partyRefusal(error)));
           playerManager.sendStateToPlayer(username);
         }
+        return;
+      }
+
+      if (msg.type === 'request_homes') {
+        ws.send(JSON.stringify(playerManager.homes.open(username)));
+        return;
+      }
+
+      if (msg.type === 'leave_home') {
+        playerManager.homes.leave(username);
+        return;
+      }
+
+      if (msg.type === 'claim_home' || msg.type === 'edit_home' || msg.type === 'set_home_visitors' || msg.type === 'visit_home' || msg.type === 'invite_to_home') {
+        const error = handleHomeMessage(playerManager.homes, username, msg);
+        if (error) ws.send(JSON.stringify({ type: 'error', message: error, code: 'home_refused' } satisfies ServerErrorMessage));
         return;
       }
 

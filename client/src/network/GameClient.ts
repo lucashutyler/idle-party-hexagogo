@@ -1,4 +1,4 @@
-import type { InnAim, PartyAutoAccept, ServerInnBoardMessage, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
+import type { ClientHomeMessage, ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage, InnAim, PartyAutoAccept, ServerInnBoardMessage, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
@@ -40,6 +40,7 @@ type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
 type InnBoardListener = (message: ServerInnBoardMessage) => void;
+type HomeListener = (message: ServerHomesMessage | ServerHomeViewMessage | ServerHomeInvitedMessage) => void;
 type SeasonListener = (message: ServerSeasonMessage) => void;
 type ArenasListener = (message: ServerArenasMessage) => void;
 type ArenaMatchListener = (message: ServerArenaMatchMessage) => void;
@@ -131,6 +132,7 @@ export class GameClient {
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
   private innBoardListeners = new Set<InnBoardListener>();
+  private homeListeners = new Set<HomeListener>();
   private seasonListeners = new Set<SeasonListener>();
   private arenasListeners = new Set<ArenasListener>();
   private arenaMatchListeners = new Set<ArenaMatchListener>();
@@ -569,6 +571,8 @@ export class GameClient {
         for (const listener of this.dungeonRecordsListeners) listener(msg);
       } else if (msg.type === 'inn_board') {
         for (const listener of this.innBoardListeners) listener(msg);
+      } else if (msg.type === 'homes' || msg.type === 'home_view' || msg.type === 'home_invited') {
+        for (const listener of this.homeListeners) listener(msg);
       } else if (msg.type === 'season') {
         for (const listener of this.seasonListeners) listener(msg);
       } else if (msg.type === 'arenas') {
@@ -1761,6 +1765,15 @@ export class GameClient {
     return this.sendRaw({ type: 'remove_inn_notice' });
   }
 
+  sendHome(message: ClientHomeMessage): boolean {
+    return this.sendRaw({ ...message });
+  }
+
+  onHome(listener: HomeListener): () => void {
+    this.homeListeners.add(listener);
+    return () => { this.homeListeners.delete(listener); };
+  }
+
   sendRequestPartyJoin(username: string): void {
     this.sendRaw({ type: 'request_party_join', username });
   }
@@ -2001,6 +2014,7 @@ export class GameClient {
     this.guildLeaderboardListeners.clear();
     this.dungeonRecordsListeners.clear();
     this.innBoardListeners.clear();
+    this.homeListeners.clear();
     this.friendInvitesListeners.clear();
     this.themeSubmissionsListeners.clear();
     this.chatRemovedListeners.clear();

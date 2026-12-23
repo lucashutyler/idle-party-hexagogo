@@ -30,6 +30,7 @@ const PLURALS: Readonly<Record<string, string>> = {
   dm_received: 'new direct messages',
   chat_mention: 'mentions in chat',
   friend_request_received: 'new friend requests',
+  home_invite: 'invites to visit a home',
   friend_request_accepted: 'friend requests accepted',
   friend_invite_joined: 'friends joined from your invite links',
   trade_proposed: 'new trade offers',

@@ -14,14 +14,14 @@ import type {
 import { levelBandText } from './roomLevels';
 import type { LevelBand } from './roomLevels';
 
-export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'inn' | 'waypoint' | 'harvest';
+export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'inn' | 'homes' | 'waypoint' | 'harvest';
 
 export interface RoomAction {
   kind: RoomActionKind;
   icon: string;
   name: string;
   detail?: string;
-  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for an inn, a waypoint or a harvest node. */
+  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for an inn, homes, a waypoint or a harvest node. */
   targetId: string;
   questReady?: boolean;
   questAvailable?: boolean;
@@ -69,7 +69,7 @@ export interface RoomActionLookups {
   isLevelDanger?(band: LevelBand): boolean;
 }
 
-export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'inn' | 'harvest'>
+export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'inn' | 'homePlanIds' | 'harvest'>
   & Partial<Pick<WorldTileDefinition, 'type'>>;
 
 export const ROOM_ICONS = {
@@ -80,6 +80,7 @@ export const ROOM_ICONS = {
   players: '👥',
   bind: '📍',
   inn: '🛏️',
+  homes: '🏠',
   waypoint: '💠',
   harvest: '🧺',
   hall: '🏛️',
@@ -99,7 +100,7 @@ const MAX_COMPACT_ICONS = 3;
 
 const NO_QUEST_MARKS: QuestMarks = { ready: new Set(), available: new Set(), main: new Set() };
 
-/** Everything a room offers, in display order: NPC, shop, inn, dungeon, waypoint, harvest node, then one entry per exit. */
+/** Everything a room offers, in display order: NPC, shop, inn, homes, dungeon, waypoint, harvest node, then one entry per exit. */
 export function getRoomActions(
   room: RoomContents,
   lookups: RoomActionLookups,
@@ -115,6 +116,7 @@ export function getRoomActions(
 
   const inn = innOf(room);
   if (inn) actions.push({ kind: 'inn', icon: ROOM_ICONS.inn, name: inn.name ?? 'Inn', targetId: '' });
+  if (room.homePlanIds?.length) actions.push({ kind: 'homes', icon: ROOM_ICONS.homes, name: 'Homes', targetId: '' });
 
   const dungeon = room.dungeonId ? lookups.getDungeon(room.dungeonId) : undefined;
   if (dungeon) {
@@ -178,6 +180,7 @@ export function actionLabel(action: RoomAction): string {
     case 'travel': return action.unknownDoor ? "Travel to a room you haven't found" : `Travel to ${action.name}`;
     case 'bind': return action.atInn ? 'Stay at this inn' : 'Make this your town';
     case 'inn': return action.name;
+    case 'homes': return 'Homes';
     case 'waypoint': return 'Travel by waypoint';
     case 'harvest': return `${action.verb} ${action.name}`;
   }
@@ -200,6 +203,7 @@ export function actionShortLabel(action: RoomAction): string {
     case 'travel': return 'Travel';
     case 'bind': return action.atInn ? 'Stay' : 'My town';
     case 'inn': return 'Inn';
+    case 'homes': return 'Homes';
     case 'waypoint': return 'Waypoint';
     case 'harvest': return action.verb ?? DEFAULT_HARVEST_VERB;
   }

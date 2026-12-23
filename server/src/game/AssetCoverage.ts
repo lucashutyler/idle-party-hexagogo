@@ -114,7 +114,7 @@ export async function computeVersionAssetCoverage(
 
 /** The content that decides which art is used: the live store, or a snapshot through `artContentOf`. */
 export type ArtContent = Pick<ContentStore,
-  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllLore' | 'getAllCosmetics' | 'getAllEmotes' | 'getAllMapScenery' | 'getWorld' | 'getGameRules'>;
+  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllLore' | 'getAllCosmetics' | 'getAllHomePlans' | 'getAllEmotes' | 'getAllMapScenery' | 'getWorld' | 'getGameRules'>;
 
 export function artContentOf(snapshot: ContentSnapshot): ArtContent {
   const byId = <T extends { id: string }>(entries: readonly T[] | undefined): Record<string, T> => Object.fromEntries((entries ?? []).map(e => [e.id, e]));
@@ -131,6 +131,7 @@ export function artContentOf(snapshot: ContentSnapshot): ArtContent {
     getAllCutscenes: () => byId(snapshot.cutscenes),
     getAllLore: () => byId(snapshot.lore),
     getAllCosmetics: () => byId(snapshot.cosmetics),
+    getAllHomePlans: () => byId(snapshot.homePlans),
     getAllEmotes: () => byId(snapshot.emotes),
     getAllMapScenery: () => byId(snapshot.mapScenery),
     getWorld: () => snapshot.world,
@@ -230,6 +231,7 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ArtConten
       return Object.values(content.getAllEmotes()).flatMap(({ id, name, classArt }) =>
         (classArt ?? []).map(className => ({ id: classPoseArtId(className, id), label: `${className}: ${name}` })));
     case 'hallStyles': return hallStylePerks(content.getGameRules().guildLevels).map(({ id, name }) => ({ id, label: name }));
+    case 'homePlans': return Object.values(content.getAllHomePlans()).map(({ id, name }) => ({ id, label: name }));
     case 'equipSlots': return EQUIP_SLOTS.map(slot => ({ id: slot, label: slot }));
     case 'navIcons': return NAV_ICON_IDS.map(id => ({ id, label: id }));
     case 'fixed': return (info.fixedIds ?? []).map(id => ({ id, label: id }));

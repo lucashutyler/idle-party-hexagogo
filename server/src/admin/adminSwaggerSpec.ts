@@ -14,6 +14,7 @@ import {
   MAX_ARENA_TOURNAMENTS, MAX_TOURNAMENT_ROUND_MINUTES, MIN_ARENA_ROUND_MINUTES, MIN_ARENA_TEAM, MIN_TOURNAMENT_ROUND_MINUTES,
   MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS, MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MAX_SEASON_DAYS, MIN_SEASON_DAYS, SEASON_BOARD_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
+  HOME_COLS, HOME_ROWS, MAX_FURNISHING_SIZE, MAX_HOME_PLAN_DESCRIPTION, MAX_HOME_PLAN_NAME, MAX_HOME_PRICE, MAX_ROOM_HOME_PLANS,
   MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_EFFECT_KINDS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
@@ -143,6 +144,13 @@ const sharedComponents = {
           required: ['kind'],
           additionalProperties: false,
           properties: { kind: { type: 'string', enum: [...COMBAT_SCROLL_KINDS] } },
+        },
+        furnishing: {
+          type: 'object',
+          description: 'Furniture for a player\'s home: how many squares it covers. Not with equipSlot, consumable or any use',
+          required: ['width', 'height'],
+          additionalProperties: false,
+          properties: { width: { type: 'integer', minimum: 1, maximum: MAX_FURNISHING_SIZE }, height: { type: 'integer', minimum: 1, maximum: MAX_FURNISHING_SIZE } },
         },
       },
     },
@@ -692,6 +700,26 @@ const sharedComponents = {
         },
       },
     },
+    HomePlanDefinition: {
+      type: 'object',
+      description: 'A floor a player can have as their home. Rooms name it in homePlanIds. Unknown fields are refused.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'kind', 'cols', 'rows', 'price'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_attic', description: 'Keep it once live: saves hold it' },
+        name: { type: 'string', maxLength: MAX_HOME_PLAN_NAME },
+        description: { type: 'string', maxLength: MAX_HOME_PLAN_DESCRIPTION },
+        kind: { type: 'string', enum: ['player'] },
+        cols: { type: 'integer', minimum: HOME_COLS.min, maximum: HOME_COLS.max },
+        rows: { type: 'integer', minimum: HOME_ROWS.min, maximum: HOME_ROWS.max },
+        price: { type: 'integer', minimum: 0, maximum: MAX_HOME_PRICE, description: 'Gold, paid each time a player moves in. 0 = free' },
+        requiredLevel: { type: 'integer', minimum: 1 },
+        blocked: {
+          type: 'array', description: 'Squares nothing fits on. At least one square stays free',
+          items: { type: 'object', additionalProperties: false, required: ['col', 'row'], properties: { col: { type: 'integer', minimum: 0 }, row: { type: 'integer', minimum: 0 } } },
+        },
+      },
+    },
     BossSchedule: {
       type: 'object',
       description: 'A boss that takes over one room\'s fights while its schedule runs. Each player is paid at most once per appearance.',
@@ -845,6 +873,10 @@ const sharedComponents = {
             open: { type: 'boolean', enum: [true] },
             name: { type: 'string', maxLength: MAX_INN_NAME, description: "The inn's name. Absent = the room's own name.", example: 'The Lantern' },
           },
+        },
+        homePlanIds: {
+          type: 'array', minItems: 1, maxItems: MAX_ROOM_HOME_PLANS, items: { type: 'string' },
+          description: 'Homes players can move into here. Needs a walkable room that is no guild hall. Absent = none.',
         },
         transitions: {
           type: 'array',
@@ -1134,6 +1166,7 @@ export const adminSwaggerSpec = {
     { name: 'Sets', description: 'Item sets, their bonuses and looks' },
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
     { name: 'Factions', description: 'Groups players gain and lose standing with' },
+    { name: 'Home plans', description: 'Floors players can have as their home' },
     { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
     { name: 'Arenas', description: 'Where teams of players fight each other' },
     { name: 'Emotes', description: 'Emotes and victory poses' },
@@ -1778,6 +1811,27 @@ export const adminSwaggerSpec = {
         responses: { 200: { description: 'Faction deleted, returns all factions' }, 400: { description: 'Faction not found, or a monster, quest, shop or other faction names it' } },
       },
     },
+    // ── Home plans ──
+    '/api/admin/home-plans': {
+      get: { tags: ['Home plans'], summary: 'List all home plans', responses: { 200: { description: 'All home plans keyed by ID' } } },
+    },
+    '/api/admin/home-plans/{id}': {
+      put: {
+        tags: ['Home plans'],
+        summary: 'Add or update a home plan',
+        description: 'Furniture that no longer fits goes back to the owner\'s stored pieces.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/HomePlanDefinition' } } } },
+        responses: { 200: { description: 'Home plan saved, returns all home plans' }, 400: { description: 'The problems found' } },
+      },
+      delete: {
+        tags: ['Home plans'],
+        summary: 'Delete a home plan',
+        description: 'Players who live in one keep their furniture as stored pieces, and can move elsewhere.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Home plan deleted, returns all home plans' }, 400: { description: 'Home plan not found, or a room offers it' } },
+      },
+    },
     // ── Seasons ──
     '/api/admin/seasons': {
       get: { tags: ['Seasons'], summary: 'List all seasons', responses: { 200: { description: 'All seasons keyed by ID' } } },
@@ -2311,7 +2365,7 @@ export const adminSwaggerSpec = {
         summary: 'Audit which content is missing artwork',
         description: 'Joins every asset folder against the content expected to have art in it. Accounts for the fallback chains the client actually walks, so an id with no art of its own can still report that it renders real art via another kind.',
         parameters: [
-          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
+          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'home-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
           { name: 'includeEntries', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "Set to 'true' to include the per-id entries array on each kind" },
           { name: 'missingOnly', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "With includeEntries, set to 'true' to list only ids that have no art of their own" },
           { name: 'limit', in: 'query', required: false, schema: { type: 'number' }, description: 'Cap on entries per kind. Defaults to 500.' },
@@ -2334,7 +2388,7 @@ export const adminSwaggerSpec = {
         summary: 'List every stored asset of one kind',
         description: 'Reads the kind\'s folder and returns full metadata per file, sorted by id. A kind with no folder yet simply returns an empty list.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'home-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
         ],
         responses: {
           200: {
@@ -2359,7 +2413,7 @@ export const adminSwaggerSpec = {
         tags: ['Assets'],
         summary: 'Metadata for one asset',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'home-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Format varies by kind — see idFormat on GET /api/admin/assets' },
         ],
         responses: {
@@ -2381,7 +2435,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload or replace an image',
         description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG, or a real WebP for the kind `map-sheet` — the header is verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'home-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Letters, numbers, spaces, dots, dashes, and underscores only; no `..` runs' },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -2411,7 +2465,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete an asset',
         description: 'Idempotent — deleting art that is not there still succeeds, with `removed: false`.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'home-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -2439,7 +2493,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload artwork (deprecated)',
         description: 'Deprecated alias kept so an older client build does not break mid-deploy. Use POST /api/admin/assets/{kind}/{id}, which returns the stored asset metadata and reports oversized uploads as a JSON 400.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'home-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         requestBody: {
@@ -2462,7 +2516,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete artwork (deprecated)',
         description: 'Deprecated alias. Use DELETE /api/admin/assets/{kind}/{id}, which also reports whether a file was actually removed.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'guild-hall', 'home-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {

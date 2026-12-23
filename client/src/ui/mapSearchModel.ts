@@ -104,6 +104,7 @@ function contentNames(room: WorldTileDefinition, lookups: MapSearchLookups, stat
     room.shopId ? lookups.getShop(room.shopId)?.name : undefined,
     room.dungeonId ? lookups.getDungeon(room.dungeonId)?.name : undefined,
     ...(inn ? ['Inn', inn.name] : []),
+    room.homePlanIds?.length ? 'Homes' : undefined,
     room.waypoint ? 'Waypoint' : undefined,
     publicHarvestOf(room, type)?.name,
     stations.has(room.type) ? type?.name : undefined,

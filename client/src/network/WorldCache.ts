@@ -355,6 +355,11 @@ export class WorldCache {
     return [...this.foundRoomIds].some(id => innOf(this.tilesByGuid.get(id)));
   }
 
+  /** Whether the player has found a room with homes, on any map. */
+  hasFoundHomes(): boolean {
+    return [...this.foundRoomIds].some(id => this.tilesByGuid.get(id)?.homePlanIds?.length);
+  }
+
   hasGuildHall(): boolean {
     return [...this.tilesByGuid.values()].some(room => this.tileTypeDefs.get(room.type)?.guildHall);
   }

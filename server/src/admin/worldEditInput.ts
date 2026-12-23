@@ -1,4 +1,4 @@
-import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanDefendable, cleanInn, cleanRoomEffects, defendableProblems, harvestProblems, innProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
+import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanDefendable, cleanInn, cleanRoomEffects, defendableProblems, roomHomePlansProblems, harvestProblems, innProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
 import type {
   DefendableRoom, EncounterTableEntry, HarvestOverride, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomInn, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
@@ -53,6 +53,13 @@ export function parseInn(raw: unknown): { inn: RoomInn | undefined } | { error: 
   if (raw === undefined || raw === null) return { inn: undefined };
   const problems = innProblems(raw);
   return problems.length > 0 ? { error: problems.join(' ') } : { inn: cleanInn(raw as RoomInn) };
+}
+
+/** A room's homes from a request body: undefined for none. */
+export function parseHomePlanIds(raw: unknown): { homePlanIds: string[] | undefined } | { error: string } {
+  if (raw === undefined || raw === null || (Array.isArray(raw) && raw.length === 0)) return { homePlanIds: undefined };
+  const problems = roomHomePlansProblems(raw);
+  return problems.length > 0 ? { error: problems.join(' ') } : { homePlanIds: raw as string[] };
 }
 
 /** A room's effects from a request body: undefined for "as its tile type". */
@@ -127,6 +134,12 @@ function cleanRoomInn(raw: unknown): RoomInn | null {
   return parsed.inn ?? null;
 }
 
+function cleanHomePlanIds(raw: unknown): string[] | null {
+  const parsed = parseHomePlanIds(raw);
+  if ('error' in parsed) throw new BadWorldEdit(parsed.error);
+  return parsed.homePlanIds ?? null;
+}
+
 function cleanEffects(raw: unknown): RoomEffectsOverride | null {
   const parsed = parseRoomEffects(raw);
   if ('error' in parsed) throw new BadWorldEdit(parsed.error);
@@ -158,6 +171,7 @@ function cleanFields(raw: Raw): RoomFields {
       case 'harvest': out[field] = cleanHarvest(value); break;
       case 'waypoint': out[field] = cleanWaypoint(value); break;
       case 'inn': out[field] = cleanRoomInn(value); break;
+      case 'homePlanIds': out[field] = cleanHomePlanIds(value); break;
       case 'transitions': out[field] = normalizeTransitions(value) ?? null; break;
       default:
         if (value !== null && typeof value !== 'string') throw new BadWorldEdit(`${field} must be text.`);

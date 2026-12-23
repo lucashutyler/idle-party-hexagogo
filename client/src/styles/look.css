@@ -78,7 +78,8 @@
   overflow-wrap: anywhere;
 }
 
-.hero-look-btn {
+.hero-look-btn,
+.hero-home-btn {
   margin-bottom: 10px;
 }
 .hero-look-btn[hidden] {

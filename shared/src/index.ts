@@ -462,6 +462,18 @@ export type {
   FactionDefinition, FactionOf, FactionOpponent, FactionTier, FactionUnlock, ReputationChange, ReputationContext, ReputationRequirement, ReputationSource, StandingChange, Standings,
 } from './systems/FactionTypes.js';
 
+// Homes
+export {
+  DEFAULT_HOME_VISITORS, HOME_COLS, HOME_ROWS, HOME_VISITORS, HOME_VISITOR_LABELS, MAX_FURNISHING_SIZE, MAX_HOME_PIECES, MAX_HOME_PLANS, MAX_HOME_PLAN_DESCRIPTION,
+  MAX_HOME_PLAN_NAME, MAX_HOME_PRICE, MAX_ROOM_HOME_PLANS, countPieces, firstFreeSpot, fitsInHome, furnishingProblems, homePlanCountProblem, homePlanProblems,
+  roomHomePlansProblems, spotKey, squaresOf,
+} from './systems/HomeTypes.js';
+export type {
+  ClientClaimHomeMessage, ClientEditHomeMessage, ClientHomeMessage, ClientInviteToHomeMessage, ClientLeaveHomeMessage, ClientRequestHomesMessage,
+  ClientSetHomeVisitorsMessage, ClientVisitHomeMessage, Furnishing, HomeEdit, HomeHereRow, HomePlanDefinition, HomeSpot, HomeState, HomeView, HomeVisitors, OwnHome,
+  PlacedPiece, ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage, SizedPiece,
+} from './systems/HomeTypes.js';
+
 // Seasons
 export {
   MAX_SEASONS, MAX_SEASON_DAYS, MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS,

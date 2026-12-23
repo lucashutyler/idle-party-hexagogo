@@ -11,6 +11,7 @@ import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
 import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
 import type { ClientDungeonFinderMessage } from './DungeonFinderTypes.js';
 import type { ClientInnMessage } from './InnTypes.js';
+import type { ClientHomeMessage } from './HomeTypes.js';
 import type { ClientMentoring, ClientSetMentorMessage } from './Mentoring.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
@@ -677,6 +678,7 @@ export type ClientSocialMessage =
   | ClientStopPartyTripMessage
   | ClientDungeonFinderMessage
   | ClientInnMessage
+  | ClientHomeMessage
   | ClientRequestPartyJoinMessage
   | ClientWithdrawPartyJoinRequestMessage
   | ClientAcceptPartyJoinRequestMessage

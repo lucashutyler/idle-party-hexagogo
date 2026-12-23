@@ -95,6 +95,7 @@ function readUse(root: ParentNode, kind: string, number: (selector: string) => n
   delete item.portal;
   delete item.rune;
   delete item.combatScroll;
+  delete item.furnishing;
   if (kind === 'potion') {
     const effect = root.querySelector<HTMLSelectElement>('#if-potion-kind')?.value;
     const belowHpPercent = number('#if-potion-below') || undefined;
@@ -116,6 +117,8 @@ function readUse(root: ParentNode, kind: string, number: (selector: string) => n
     item.rune = true;
   } else if (kind === 'scroll') {
     item.combatScroll = { kind: root.querySelector<HTMLSelectElement>('#if-scroll-kind')?.value as CombatScrollKind };
+  } else if (kind === 'furniture') {
+    item.furnishing = { width: number('#if-furniture-width'), height: number('#if-furniture-height') };
   }
 }
 

@@ -619,6 +619,7 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
   }
   const inn = innOf(tile);
   if (inn) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.inn}</span>${escapeHtml(inn.name ? `${inn.name} (inn)` : 'Inn')}`);
+  if (tile.homePlanIds?.length) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.homes}</span>Homes`);
   const dungeon = tile.dungeonId ? world.getDungeon(tile.dungeonId) : undefined;
   if (dungeon) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.dungeon}</span>${escapeHtml(`${dungeon.name} (dungeon${dungeon.roguelike ? ', different every run' : ''})`)}`);
   if (waypointOf(tile)) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.waypoint}</span>Waypoint`);

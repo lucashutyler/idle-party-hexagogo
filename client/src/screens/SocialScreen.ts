@@ -38,6 +38,7 @@ import { deferWhilePressed, setHtml } from '../ui/render';
 import { showDungeonGroup } from '../ui/DungeonFinderCard';
 import { finderDungeons, openDungeonFinder } from '../ui/DungeonFinderWindow';
 import { finderLine, finderPromptKey, groupInvite } from '../ui/dungeonFinderText';
+import { openHomes } from '../ui/openHomes';
 import { ownNoticeText } from '../ui/innNoticeText';
 import { ROOM_ICONS } from '../ui/RoomActions';
 import { renderSegments, wireSegments } from '../ui/Segments';
@@ -131,6 +132,12 @@ function friendInviteWaitText({ username, waitingFor, quest }: FriendInviteWait)
 function goldFrom(text: string, available: number): number {
   const digits = text.replace(/\D/g, '');
   return digits === '' ? 0 : Math.min(Number(digits), available);
+}
+
+function profileHomeHtml({ home, username }: PlayerProfileMessage): string {
+  if (!home) return '';
+  const label = home.here ? `Visit ${username}'s home` : `Show ${username}'s home on the map`;
+  return `<div class="profile-goto"><button type="button" class="social-action-btn add-friend profile-goto-btn profile-home-btn">${escapeHtml(label)}</button></div>`;
 }
 
 export class SocialScreen implements Screen {
@@ -3120,6 +3127,7 @@ export class SocialScreen implements Screen {
         ${this.profileApplyHtml(profile)}
         ${this.profilePlaceHtml(profile)}
         ${this.profileGoToHtml(profile)}
+        ${profileHomeHtml(profile)}
         <div class="profile-section-label">Equipment</div>
         ${equipHtml}
         <div class="profile-section-label">Skills</div>
@@ -3131,9 +3139,15 @@ export class SocialScreen implements Screen {
 
     modal.querySelector('.profile-close-btn')!.addEventListener('click', dismiss);
     this.stopProfileApply = this.wireProfileApply(modal, profile);
-    modal.querySelector('.profile-goto-btn:not(.profile-apply-btn)')?.addEventListener('click', () => {
+    modal.querySelector('.profile-goto-btn:not(.profile-apply-btn, .profile-home-btn)')?.addEventListener('click', () => {
       const sent = profile.goTo?.heading ? this.gameClient.sendStopTravel() : this.gameClient.sendGoToPlayer(profile.username);
       if (sent) dismiss();
+    });
+
+    modal.querySelector('.profile-home-btn')?.addEventListener('click', () => {
+      dismiss();
+      if (profile.home?.here) void openHomes(this.gameClient, { visit: profile.username, showRoom: this.openRoom });
+      else if (profile.home?.roomId) this.openRoom?.(profile.home.roomId);
     });
 
     // Wire equipment square clicks to show read-only item popup

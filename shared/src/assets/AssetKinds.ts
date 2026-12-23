@@ -34,6 +34,7 @@ export const ASSET_KINDS = [
   'cosmetic',
   'class-pose',
   'guild-hall',
+  'home-bg',
   'class-icon',
   'slot-icon',
   'nav-icon',
@@ -63,6 +64,7 @@ export type AssetIdSource =
   | 'classPoses'
   /** Guild perks that are looks for the guild hall. */
   | 'hallStyles'
+  | 'homePlans'
   | 'maps'
   /** Sheets that map scenery names. */
   | 'mapSheets'
@@ -323,6 +325,17 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
     mount: '/guild-hall-artwork',
     idSource: 'hallStyles',
     idFormat: "Id of a guild perk with effect {kind: 'hall_style'} (gameRules.guildLevels.perks)",
+    shape: 'any',
+  },
+  'home-bg': {
+    label: 'Home floor',
+    description:
+      'The floor of a home, seen from above, under the furniture. It is stretched over the plan\'s squares, so give it the shape cols by rows (6 by 4 for a 6 x 4 plan). '
+      + 'Without a picture the floor is drawn plain.',
+    dir: 'data/home-artwork',
+    mount: '/home-artwork',
+    idSource: 'homePlans',
+    idFormat: 'HomePlanDefinition.id',
     shape: 'any',
   },
   'class-icon': {

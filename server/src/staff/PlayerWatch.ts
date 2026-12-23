@@ -32,7 +32,7 @@ const VISIBLE_STATE = [
   'itemDefinitions', 'setDefinitions', 'shopDefinition', 'cosmetics', 'victoryPose', 'factionUnlocks', 'diceStakedToday', 'soloHelp', 'sellPercent', 'bagSellPercent', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
   'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'bosses', 'worldEvents', 'xpGauge', 'guildWarRooms',
-  'dungeonFinder', 'dungeonFinderNote', 'innNotice', 'guildHall',
+  'dungeonFinder', 'dungeonFinderNote', 'innNotice', 'home', 'guildHall',
 ] as const satisfies readonly (keyof ServerStateMessage)[];
 
 const VISIBLE_SOCIAL = [

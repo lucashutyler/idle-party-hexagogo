@@ -3,7 +3,7 @@ import type { TileTypeDefinition } from './HexTile.js';
 import { innOf } from './Inn.js';
 import type { WorldData, WorldTileDefinition } from './MapSchema.js';
 
-type HallRoom = Pick<WorldTileDefinition, 'type' | 'mapId' | 'col' | 'row' | 'shopId' | 'npcId' | 'dungeonId' | 'waypoint' | 'inn' | 'harvest' | 'defendable'>;
+type HallRoom = Pick<WorldTileDefinition, 'type' | 'mapId' | 'col' | 'row' | 'shopId' | 'npcId' | 'dungeonId' | 'waypoint' | 'inn' | 'homePlanIds' | 'harvest' | 'defendable'>;
 
 /** Whether rooms of this type are guild halls, which each guild gets a copy of its own of. See docs/architecture/social.md → Guild halls. */
 export function isGuildHallType(tileType: Pick<TileTypeDefinition, 'guildHall'> | undefined): boolean {
@@ -19,6 +19,7 @@ export function guildHallRoomProblems(room: HallRoom, world: Pick<WorldData, 'de
   if (room.dungeonId) refuse('be a dungeon entrance');
   if (room.waypoint) refuse('be a waypoint');
   if (innOf(room)) refuse('be an inn');
+  if (room.homePlanIds) refuse('have homes for players');
   if (room.harvest && room.harvest !== 'none') refuse('have a harvest node');
   if (room.defendable) refuse('be a guild room guilds fight over');
   if (room.mapId === world.defaultMapId && room.col === world.startTile.col && room.row === world.startTile.row) refuse('be where new players start');

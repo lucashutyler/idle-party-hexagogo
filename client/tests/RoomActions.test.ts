@@ -210,6 +210,11 @@ describe('waypoints', () => {
   });
 });
 
+it('offers homes only in a room that has some', () => {
+  expect(getRoomActions({ homePlanIds: ['loft'] }, lookups)).toMatchObject([{ kind: 'homes', icon: '🏠', name: 'Homes' }]);
+  expect(getRoomActions({ homePlanIds: [] }, lookups)).toEqual([]);
+});
+
 describe('inns', () => {
   const lookups = { getNpc: () => undefined, getShop: () => undefined, getDungeon: () => undefined, getTileByGuid: () => undefined, getMaps: () => [] };
 

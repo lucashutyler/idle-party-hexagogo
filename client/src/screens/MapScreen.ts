@@ -53,6 +53,7 @@ import { openDungeonFinder } from '../ui/DungeonFinderWindow';
 import type { MapList } from '../ui/MapList';
 import type { MapSearch } from '../ui/MapSearch';
 import type { WorldView } from '../ui/WorldView';
+import { closeHomes, openHomes } from '../ui/openHomes';
 import type { InnWindow } from '../ui/InnWindow';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
 import { metMonsterNames } from '../ui/metMonsters';
@@ -509,6 +510,7 @@ export class MapScreen implements Screen {
     this.mapSearch?.close();
     this.waypointList?.close();
     this.innWindow?.close();
+    closeHomes();
     if (this.viewBanner) release(this.viewBanner);
     this.unsubscribeState?.();
     this.unsubscribeState = undefined;
@@ -1249,6 +1251,7 @@ export class MapScreen implements Screen {
       case 'travel': void this.travelThrough(action, false); break;
       case 'bind': this.bindHere(action.targetId); break;
       case 'inn': void this.openInn(); break;
+      case 'homes': void openHomes(this.gameClient, { showRoom: roomId => this.openRoom(roomId) }); break;
       case 'waypoint': void this.openWaypoints(); break;
       case 'harvest': this.harvest(action); break;
     }

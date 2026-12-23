@@ -320,6 +320,8 @@ export interface ServerStateMessage {
   guildHall?: import('./GuildHallTypes.js').ClientGuildHall;
   /** The player's notice on the inn board. Absent without one, and in a world that has no inn. */
   innNotice?: InnNotice;
+  /** The player's own home, for getting to it from anywhere. Absent without one. */
+  home?: { name?: string };
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */
@@ -545,7 +547,9 @@ export interface ClientSetActionOrderMessage {
  * Machine-readable tag on an `error` message, for the cases a screen needs to react
  * to rather than just log. Most errors carry no code.
  */
-export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
+import type { ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage } from './HomeTypes.js';
+
+export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'home_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
   | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'season_refused' | 'arena_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
 
 export interface ServerForecastMessage {
@@ -587,6 +591,9 @@ export type ServerMessage =
   | ServerGuildLogMessage
   | ServerGuildListMessage
   | ServerInnBoardMessage
+  | ServerHomesMessage
+  | ServerHomeViewMessage
+  | ServerHomeInvitedMessage
   | ServerMarketPageMessage
   | ServerMarketResultMessage
   | ServerDiceResultMessage
@@ -641,6 +648,8 @@ export interface PlayerProfileMessage {
   place?: PlayerPlace;
   /** They offer to help new players. */
   mentor?: true;
+  /** Their home lets the viewer in. `here`: both are where it is. `roomId`: where to go, when the viewer has found it. */
+  home?: { here?: true; roomId?: string };
   look?: PlayerLook;
   wornNames?: WornNames;
 }

@@ -141,6 +141,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'homes',
+    title: 'Homes',
+    body: [
+      'A house on the Map marks a room with homes. Stand there and choose Homes to move into one, or to visit a friend who lives there. You can have one home at a time.',
+      'Tap a piece of furniture and then the square to put it on. You can rearrange your home from any room: Hero, then Stats, then Home.',
+      'You choose who may come in. Your party fights on while you look around, and a home makes nobody stronger.',
+    ],
+  },
+  {
     id: 'guilds',
     title: 'Guilds',
     body: [
@@ -256,9 +265,9 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
-/** Topics for this world: dice are only mentioned where a shop has a table, and inns once the player has found one. */
-export function helpTopics(hasDice: boolean, hasInn: boolean): readonly HelpTopic[] {
-  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn));
+/** Topics for this world: dice are only mentioned where a shop has a table, and inns and homes once the player has found one. */
+export function helpTopics(hasDice: boolean, hasInn: boolean, hasHomes: boolean): readonly HelpTopic[] {
+  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn) && (id !== 'homes' || hasHomes));
 }
 
 /** One closed-by-default section per topic; the first starts open. */
