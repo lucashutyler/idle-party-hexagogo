@@ -21,7 +21,7 @@ Idle Party RPG — a multiplayer idle RPG on a hexagonal world map. Characters f
 - **Always in combat** — the party is never truly idle; combat triggers continuously on every tile (towns, forests, etc.). Combat is shared per-party — all members fight the same monsters together. Combat is real-time and timer-based: every combatant acts on its own action timer (each class at its own speed, monsters per their `attackInterval`, all stretched by the `COMBAT_PACE` constant), skills are cards with charge, recovery and cast times in seconds (older content: cooldowns), a class's Attack among them, and the server streams events + snapshots to clients (see `docs/architecture/combat.md`). Targeting is grid-based (same row first, front-line preference, scan up before down). Battles end when all monsters are dead (victory), all players reach 0 HP or the fight stalls (defeat), or — overworld only — auto-retreat pulls the party out of a fight its win forecast says it will lose. A wipe in an overworld room, or a Run that stays in it, costs 60 seconds before that party's next fight.
 - **Server authoritative** — combat resolved server-side, updates pushed to clients.
 - **Database-driven content** — tiles, monsters, quests stored in DB, managed via game manager.
-- **Instanced worlds** — soft-capped at 1000 players; invites allowed beyond cap, no random joins.
+- **Instanced worlds** — soft-capped at 1000 players (characters online or played in the last 30 days; both numbers are set in the World Manager). Once full, new players join only by invite; nobody who has a character is ever locked out. See `docs/architecture/auth.md` → When the world is full.
 - **Web-first** — mobile-friendly is the primary use case, desktop fully supported.
 
 ## Commands

@@ -78,6 +78,12 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `CONTENT_LINK_NAME`, `CONTENT_LINK_URL`, `CONTENT_LINK_TOKEN` | Another server to bring content versions from (see [Move content between servers](#move-content-between-servers)) | No |
 | `INVITE_ONLY` | `true` restricts sign-in to admins, the admin-managed invite list and new players with a player's invite link | No |
 
+### Limit on players
+
+A world takes in new players until 1000 characters are online or were played in the last 30 days. After that, new players need an invite link from a player, or their address on the invite list. Everyone who has a character can still sign in.
+
+This applies from the first start. To change either number, or have no limit, sign in as a super admin and open **New players** in the World Manager; no restart is needed. If your world may already be near 1000 active players, look there right after updating.
+
 ### Notification emails and push
 
 All of this is optional. Push and email are off for every player until they turn them on, and if you skip a step here, only what that step adds is missing. Restart the service after changing `.env`.

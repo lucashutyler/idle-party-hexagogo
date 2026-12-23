@@ -54,6 +54,7 @@ describe('POST /auth/username', () => {
       tokenStore: new TokenStore(),
       inviteListStore: {} as InviteListStore,
       friendInvites: { admits: () => false } as unknown as FriendInvites,
+      worldPlaces: { admits: () => true },
     }));
     server = await new Promise<Server>(resolve => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));

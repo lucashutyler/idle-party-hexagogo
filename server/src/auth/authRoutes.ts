@@ -4,6 +4,7 @@ import type { FriendInviteLookup } from '@idle-party-rpg/shared';
 import type { Account, AccountStore } from './AccountStore.js';
 import type { ProvedLogin, TokenStore } from './TokenStore.js';
 import type { InviteListStore } from './InviteListStore.js';
+import type { WorldPlaces } from './WorldPlaces.js';
 import type { FriendInvites } from '../game/social/FriendInvites.js';
 import { sendMagicLinkEmail } from './EmailService.js';
 import { grantedAdminRole } from './AdminRoles.js';
@@ -30,6 +31,7 @@ const LOGIN_CODE_LIMIT_PER_IP = { limit: 100, windowMs: 10 * MINUTE_MS };
 export const TOO_MANY_SIGN_IN_EMAILS = 'Too many sign-in emails. Use the last one we sent, or try again in a few minutes.';
 export const WRONG_LOGIN_CODE = 'That code doesn\'t match the newest sign-in email.';
 export const INVITE_LINK_GONE = 'That invite link has been used or has run out. Ask your friend for a new one.';
+export const WORLD_FULL = 'This world is full, so new players need an invite link from a friend who plays here. Your email address was right, and you can try again later.';
 const TOO_MANY_INVITE_LOOKUPS = 'Too many tries from here. Wait a few minutes, then open the link again.';
 const MALFORMED_LOGIN_CODE = 'Enter the 6-digit code from the email.';
 export const TOO_MANY_SIGN_INS = 'Too many sign-ins from here. Wait a few minutes, then try again.';
@@ -40,6 +42,7 @@ interface AuthRouteOptions {
   tokenStore: TokenStore;
   inviteListStore: InviteListStore;
   friendInvites: FriendInvites;
+  worldPlaces: Pick<WorldPlaces, 'admits'>;
 }
 
 function limiterFor({ limit, windowMs }: { limit: number; windowMs: number }): SlidingWindowLimiter {
@@ -50,7 +53,7 @@ function requestIp(req: Request): string {
   return req.ip ?? 'unknown';
 }
 
-export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, friendInvites }: AuthRouteOptions): Router {
+export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, friendInvites, worldPlaces }: AuthRouteOptions): Router {
   const router = catchRejections(Router());
 
   const emailIpLimiter = limiterFor(SIGN_IN_EMAIL_LIMITS.perEmailAndIp);
@@ -94,9 +97,16 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
 
   async function startSession(req: Request, res: Response, login: ProvedLogin, account: Account | null, flow: 'poll' | 'verify'): Promise<void> {
     const { email } = login;
+    const refuse = (refusal: { error: string; worldFull?: true }): void => {
+      if (flow === 'verify') res.status(403).json(refusal);
+      else res.json({ status: 'expired', ...refusal });
+    };
     if (!await redeemInvite(login, account?.username ?? null)) {
-      if (flow === 'verify') res.status(403).json({ error: INVITE_LINK_GONE });
-      else res.json({ status: 'expired', error: INVITE_LINK_GONE });
+      refuse({ error: INVITE_LINK_GONE });
+      return;
+    }
+    if (!worldPlaces.admits(email)) {
+      refuse({ error: WORLD_FULL, worldFull: true });
       return;
     }
 
@@ -160,6 +170,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
       return;
     }
 
+    // A full world turns people away in startSession, not here: anyone could learn who plays by trying addresses.
     const trimmed = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       res.status(400).json({ error: 'Invalid email address' });
@@ -415,23 +426,33 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
       return;
     }
 
-    // No await between this check and setUsername: two requests could both pass it.
-    const oldUsername = accountStore.getOldUsername(req.session.email);
+    const { email } = req.session;
+    const inviteCode = typeof req.body.inviteCode === 'string' ? req.body.inviteCode : undefined;
+    // Used up before the name is taken, or two people could both come in by one link.
+    if (inviteCode && !worldPlaces.admits(email)) await redeemInvite({ email, inviteCode }, null);
+
+    // No await between these checks and setUsername: two requests could both pass them.
+    const oldUsername = accountStore.getOldUsername(email);
     if (oldUsername && oldUsername !== trimmed) {
       res.status(409).json({ error: 'Your username can\'t be changed' });
       return;
     }
 
-    const result = await accountStore.setUsername(req.session.email, trimmed);
+    if (!worldPlaces.admits(email)) {
+      res.status(403).json({ error: WORLD_FULL, worldFull: true });
+      return;
+    }
+
+    const result = await accountStore.setUsername(email, trimmed);
 
     if (!result.success) {
       res.status(409).json({ error: result.error });
       return;
     }
 
-    if (typeof req.body.inviteCode === 'string' && oldUsername === null) {
+    if (inviteCode && oldUsername === null) {
       // The name is taken by now, so a link that can't be used mustn't fail the request.
-      await redeemInvite({ email: req.session.email, inviteCode: req.body.inviteCode }, oldUsername)
+      await redeemInvite({ email, inviteCode }, oldUsername)
         .catch(err => console.error('[Auth] Could not use an invite link:', err));
     }
 

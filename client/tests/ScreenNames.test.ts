@@ -20,7 +20,7 @@ const cache = { getSkillContent: () => ({ skills: {} }) } as unknown as WorldCac
 
 const SCREENS: Record<string, (id: string) => { onActivate(): void }> = {
   'sign-in': id => new LoginScreen(id, vi.fn(), vi.fn()),
-  username: id => new UsernameScreen(id, vi.fn()),
+  username: id => new UsernameScreen(id, vi.fn(), vi.fn()),
   'class select': id => new ClassSelectScreen(id, client, cache, vi.fn()),
   settings: id => new SettingsScreen(id, client),
   suspension: id => new SuspensionScreen(id),

@@ -3,7 +3,9 @@
 export const ANALYTICS_VIEWS = {
   login: 'Sign in',
   'login:code': 'Sign in: check your email',
+  'login:full': 'Sign in: turned away, the world is full',
   username: 'Choose a username',
+  'username:full': 'Choose a username: turned away, the world is full',
   'class-select': 'Choose a class',
   offline: 'Offline',
   suspended: 'Suspended',

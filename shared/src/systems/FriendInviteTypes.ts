@@ -26,6 +26,8 @@ export interface ServerFriendInvitesMessage {
   left: number;
   /** Why the player can't make links yet. */
   blocked?: string;
+  /** The world takes in invited players only. */
+  worldFull?: true;
 }
 
 export type FriendInviteWaitReason = 'tutorial' | 'inviter_online' | 'seat' | 'free' | 'answer';

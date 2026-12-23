@@ -164,7 +164,7 @@ describe('screens in the test language', () => {
 
   it.each<[string, (id: string) => { onActivate(): void }]>([
     ['sign-in', id => new LoginScreen(id, vi.fn(), vi.fn())],
-    ['username', id => new UsernameScreen(id, vi.fn())],
+    ['username', id => new UsernameScreen(id, vi.fn(), vi.fn())],
     ['class select', id => new ClassSelectScreen(id, client, cache, vi.fn())],
     ['settings', id => new SettingsScreen(id, client)],
   ])('%s has no text outside the table', async (_name, build) => {

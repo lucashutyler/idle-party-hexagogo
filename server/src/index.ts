@@ -27,6 +27,8 @@ import { AccountStore } from './auth/AccountStore.js';
 import { isStoreFileName } from './auth/reservedUsernames.js';
 import { TokenStore } from './auth/TokenStore.js';
 import { InviteListStore } from './auth/InviteListStore.js';
+import { WorldPlaces } from './auth/WorldPlaces.js';
+import { JsonWorldSettingsStore } from './auth/WorldSettingsStore.js';
 import { FriendInvites } from './game/social/FriendInvites.js';
 import { JsonFriendInviteStore } from './game/social/FriendInviteStore.js';
 import { ApiTokenStore } from './auth/ApiTokenStore.js';
@@ -180,6 +182,13 @@ const friendInvites = new FriendInvites({
   accounts: accountStore,
   appUrl: process.env.APP_URL ?? 'http://localhost:3000',
 });
+const worldPlaces = new WorldPlaces({
+  store: new JsonWorldSettingsStore(),
+  accounts: accountStore,
+  inviteList: inviteListStore,
+  friendInvites,
+  isOnline: username => playerManager?.isOnline(username) ?? false,
+});
 const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
@@ -204,7 +213,9 @@ const playerWatch = new PlayerWatch({ playerManager: staffDeps.playerManager, ac
 // Trust first proxy (nginx/Cloudflare) so secure cookies work behind reverse proxy
 app.set('trust proxy', 1);
 
-mountServerInfo(app);
+/** An invite-only server takes in nobody else anyway, so nothing is said there. */
+const isWorldFull = (): boolean => process.env.INVITE_ONLY !== 'true' && worldPlaces.isFullLately();
+mountServerInfo(app, { isFull: isWorldFull });
 
 // --- Session middleware ---
 const sessionMiddleware = session({
@@ -273,6 +284,7 @@ app.use('/auth', createAuthRoutes({
   tokenStore,
   inviteListStore,
   friendInvites,
+  worldPlaces,
 }));
 
 // Auth middleware for game API endpoints
@@ -388,6 +400,7 @@ app.use('/api/admin', createAdminRoutes({
   accountStore,
   inviteListStore,
   friendInvites,
+  worldPlaces,
   apiTokenStore,
   mcpOAuthStore,
   adminAuth,
@@ -1363,7 +1376,7 @@ wss.on('connection', (ws, req) => {
           if (ws.readyState !== ws.OPEN) return;
           if (refusal) ws.send(JSON.stringify(friendRefusal(refusal)));
           const reply = playerManager.buildFriendInvites(currentName());
-          if (reply) ws.send(JSON.stringify(reply));
+          if (reply) ws.send(JSON.stringify(isWorldFull() ? { ...reply, worldFull: true } : reply));
         }).catch(err => console.error(`[WS] Could not answer "${msg.type}" from "${username}":`, err));
         return;
       }
@@ -2276,6 +2289,7 @@ async function start() {
 
   await inviteListStore.load();
   await friendInvites.load();
+  await worldPlaces.load();
   await apiTokenStore.load();
   await mcpOAuthStore.load();
   await analytics.load();

@@ -23,6 +23,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'POST /theme-submissions/:id/decline': z.looseObject({ reason: longText.nullish() }),
   'POST /api-tokens': z.looseObject({ label: text.nullish(), scope: text.nullish(), expiresAt: text.nullish() }),
   'POST /invite-list': z.looseObject({ email: text.nullish() }),
+  'PUT /world-places': z.looseObject({ playerCap: number.nullish(), activeDays: number.optional() }),
   'POST /reports/:id/clear-guild-text': z.looseObject({ field: text.nullish(), text: longText.nullish() }),
   'POST /reports/:id/remove-guild-event': z.looseObject({ eventId: id.nullish() }),
   'POST /reports/:id/resolve': z.looseObject({ outcome: text.nullish(), note: longText.optional() }),

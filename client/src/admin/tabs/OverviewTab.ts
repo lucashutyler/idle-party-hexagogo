@@ -1,4 +1,4 @@
-import type { AnalyticsRange, AnalyticsReport, LiveCount, LiveOverview } from '@idle-party-rpg/shared';
+import type { AnalyticsRange, AnalyticsReport, LiveCount, LiveOverview, WorldPlacesCount } from '@idle-party-rpg/shared';
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import type { OverviewData } from '../types';
@@ -6,8 +6,10 @@ import { escapeHtml, fetchAdmin } from '../api';
 import { deferWhilePressed, setHtml } from '../../ui/render';
 import { empty, section, stat, table } from '../analytics/charts';
 import { newPlayerPathHtml } from '../analytics/newPlayerPath';
+import { placesText } from './NewPlayersTab';
 
 export const OVERVIEW_REFRESH_MS = 10_000;
+const NEARLY_FULL = 0.9;
 const NEW_PLAYER_RANGES: readonly AnalyticsRange[] = [7, 30];
 
 export class OverviewTab implements Tab {
@@ -136,6 +138,7 @@ function numbersHtml(data: OverviewData | null, live: LiveOverview | null): stri
     ${stat('Online', value(data?.onlinePlayers))}
     ${stat('Fights now', value(live?.battles))}
     ${stat('Accounts', value(data?.totalAccounts))}
+    ${stat('Players', data?.places ? placesHtml(data.places) : '—')}
     ${stat('Sessions', value(data?.totalSessions))}
     ${stat('Connections', value(data?.totalConnections))}
     ${stat('Open reports', value(data?.openReports))}
@@ -145,6 +148,13 @@ function numbersHtml(data: OverviewData | null, live: LiveOverview | null): stri
     ${stat('Memory used', live ? `${live.memoryMb.toLocaleString('en-US')} MB` : '—')}
     ${stat('Longest delay, last minute', live?.worstDelayMs == null ? '—' : `${live.worstDelayMs} ms`)}
   </div>`;
+}
+
+/** The last tenth is a warning: the limit is raised under New players. */
+function placesHtml({ taken, cap, full }: WorldPlacesCount): string {
+  const count = placesText({ taken, cap });
+  if (cap === null || taken < cap * NEARLY_FULL) return count;
+  return `<span class="admin-stat-warn">${count}${full ? ' Full' : ''}</span>`;
 }
 
 function uptime(seconds: number): string {
