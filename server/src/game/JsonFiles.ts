@@ -73,6 +73,26 @@ async function replaceFile(from: string, to: string): Promise<void> {
   }
 }
 
+/** Gets a file that was written without `fsync` onto the disk for certain, name included. */
+export async function syncFile(file: string): Promise<void> {
+  await sync(file, 'r+');
+  await syncDirectory(path.dirname(file));
+}
+
+/** A power cut can undo a rename whose folder was not synced. Windows has no such call. */
+export async function syncDirectory(dir: string): Promise<void> {
+  if (process.platform !== 'win32') await sync(dir, 'r');
+}
+
+async function sync(target: string, flags: string): Promise<void> {
+  const handle = await open(target, flags);
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function writeJsonFileAtomic(file: string, value: unknown, options: JsonWriteOptions = {}): Promise<void> {
   await writeFileAtomic(file, JSON.stringify(value, null, options.space), options);
 }

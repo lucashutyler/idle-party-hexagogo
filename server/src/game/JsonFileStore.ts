@@ -3,7 +3,7 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import type { GameStateStore, PlayerSaveData } from './GameStateStore.js';
 import { isStoreFileName } from '../auth/reservedUsernames.js';
-import { isDamagedDataFileError, moveAside, readJsonFile, writeJsonFileAtomic } from './JsonFiles.js';
+import { isDamagedDataFileError, moveAside, readJsonFile, syncFile, writeJsonFileAtomic } from './JsonFiles.js';
 
 const SAVE_DIR = 'data';
 /** Saves written before the save pass yields to the event loop, so fight timers aren't held up by the whole pass. */
@@ -45,6 +45,10 @@ export class JsonFileStore implements GameStateStore {
       }
     }
     if (firstFailure) throw firstFailure.error;
+  }
+
+  async flush(username: string): Promise<void> {
+    await syncFile(this.filePath(username));
   }
 
   /** A damaged save is moved aside, so the fresh player that replaces it can't write over it. A failed read throws. */

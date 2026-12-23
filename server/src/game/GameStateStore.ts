@@ -170,6 +170,8 @@ export interface PlayerSaveData {
   notificationPreferences?: NotificationPreferences;
   /** Registered browser push endpoints for this player. */
   pushSubscriptions?: WebPushSubscription[];
+  /** The visit to another world whose result this save already holds. Absent → never came home from one. */
+  lastVisitId?: string;
 }
 
 /**
@@ -182,6 +184,9 @@ export interface GameStateStore {
 
   /** Save multiple players at once (batch). */
   saveAll(data: PlayerSaveData[]): Promise<void>;
+
+  /** Settles once this player's last save would survive a power cut. Rejects when they have none. */
+  flush(username: string): Promise<void>;
 
   /** Load a single player's state, or null if not found. */
   load(username: string): Promise<PlayerSaveData | null>;
