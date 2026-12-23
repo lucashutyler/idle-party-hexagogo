@@ -2073,7 +2073,7 @@ export const adminSwaggerSpec = {
         tags: ['Versions'],
         summary: 'Deploy a published version to the live game',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Version deployed, returns relocated player count, and warnings when a live cutscene or lore page now names something that is gone' } },
+        responses: { 200: { description: 'Version deployed, returns relocated player count, warnings when a live cutscene or lore page now names something that is gone, and backup ({ id, name }): the version made to keep live edits that the replaced version did not hold' } },
       },
     },
 
