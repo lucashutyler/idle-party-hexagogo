@@ -101,7 +101,11 @@ describe('home while a player is away', () => {
     const { pm } = two.east;
     expect(pm.characterOf('Ada')?.getClassName()).toBe('Knight');
     expect(pm.getSessionByUsername('Ada')).toBeUndefined();
-    expect(two.east.visits.worldOf('Ada')).toBe('Westmarch');
+    expect(pm.playerPlace('Bo', 'Ada')).toBeFalsy();
+    pm.friends.sendRequest('Bo', 'Ada');
+    pm.friends.acceptRequest('Ada', 'Bo');
+    expect(pm.playerPlace('Bo', 'Ada')).toEqual({ visitingWorld: 'Westmarch' });
+    expect(pm.sendPlayerChat('Bo', 'dm', 'Ada', 'hello')).toBe('Ada is visiting Westmarch and can\'t get messages there.');
   });
 
   it('doesn\'t bring them back with a restart', async () => {
