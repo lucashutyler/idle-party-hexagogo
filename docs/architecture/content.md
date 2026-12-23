@@ -188,7 +188,7 @@ A dungeon either has `floors` or a `roguelike` block with `floors: []`. `rogueli
 - **`boons`** (2-60): `{ id, name, description?, icon, weight, maxPicks?, target, bonuses }`. `bonuses` are set bonuses without skills, for the whole party or one class. `boonBonusMax` caps each field (25 for any percent). Every class that may enter needs two it can use.
 - **`choices`**: 2 or 3 boons offered at a time.
 
-How a run plays is in `combat.md` → Roguelike dungeons. The simulator and `simulate_battle` fight a roguelike floor by drawing from its band, twist included, with the seed given. No roguelike dungeon ships with the game.
+How a run plays is in `combat.md` → Roguelike dungeons. The simulator and `simulate_battle` fight a roguelike floor by drawing from its band, twist included, with the seed given, and with the boons you name. An encounter that a floor or band uses can't be deleted. If a band has no encounter left all the same (a deploy can do that), nobody can go in and no entry item is taken. No roguelike dungeon ships with the game.
 
 ## Shop system
 

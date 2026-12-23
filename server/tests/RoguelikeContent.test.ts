@@ -127,6 +127,23 @@ describe('authoring a roguelike dungeon through MCP', () => {
     expect((await read()).roguelike.boons[1].name).toBe('Stone Skin');
   });
 
+  it('keeps an encounter that a band still uses', async () => {
+    const guards = encounter('example_vault_guards');
+    await upsert('encounters', guards);
+    await upsert('dungeons', example);
+    const remove = () => call('delete_content', { type: 'encounters', id: guards.id });
+    expect((await remove()).error).toContain(`used by the dungeon "${example.name}"`);
+
+    await content.addOrUpdateEncounter(guards);
+    await content.addOrUpdateDungeon(example);
+    expect(await content.deleteEncounter(guards.id)).toMatchObject({ success: false, error: expect.stringContaining(example.name) });
+
+    await content.deleteDungeon(example.id);
+    expect(await content.deleteEncounter(guards.id)).toEqual({ success: true });
+    await call('delete_content', { type: 'dungeons', id: example.id });
+    expect(await remove()).toMatchObject({ success: true });
+  });
+
   it('simulates a floor from its band, with boons', async () => {
     for (const id of ['example_vault_guards', 'example_vault_beasts', 'example_vault_keeper']) await upsert('encounters', encounter(id));
     await upsert('dungeons', changed(roguelike => { roguelike.bands[0].twistChance = 1; }));

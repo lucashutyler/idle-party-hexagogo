@@ -1,10 +1,10 @@
 import {
   ALL_CLASS_NAMES, CLASS_GLYPHS, DEFAULT_SIM_RUNS, DISPLAY_EQUIP_SLOTS, MAX_PARTY_SIZE, MAX_SIM_RUNS, PARTY_GRID, SIM_FIELDS, SIM_FIELD_LABELS,
   baseItemId, buildClientCombatSnapshot, combatRealElapsedMs, createSimBatch, defaultHorizonMs, encounterMonsterIds, getSlotSchedule, openSimFight, prepareSim,
-  simChangeValue, stepSimFight,
+  simChangeValue, stepSimFight, describeBoon,
 } from '@idle-party-rpg/shared';
 import type {
-  ClassName, ClientCombatUnit, GridShape, HiredHenchman, PartyCombatState, PartyGridPosition, PlayerCombatSource, PlayerInspection, SimBatch, SimChange,
+  ClassName, ClientCombatUnit, GridShape, HiredHenchman, PartyCombatState, PartyGridPosition, PlayerCombatSource, PlayerInspection, RoguelikeBoon, RoguelikeRules, SimBatch, SimChange,
   SimContent, SimFight, SimPlace, SimSetup, SimTargetKind,
 } from '@idle-party-rpg/shared';
 import { formatClock } from '../../combat/CombatFormat';
@@ -12,7 +12,7 @@ import type { AdminContext } from '../AdminContext';
 import { escapeHtml, escapeValue, fetchAdmin } from '../api';
 import {
   MAX_SIM_LEVEL, allowedSkills, changeClass, characterFromInspection, encountersAt, fightChoices, firstSkills, freeName, freeSeat, gearChoices, itemOf, missingFrom, newCharacter,
-  placeFor, seatName, simContentOf, skillChoices, wearItem,
+  placeFor, roguelikeOf, seatName, simContentOf, skillChoices, wearItem, withBoons,
 } from '../simulator/simParty';
 import type { FightChoice, FightKind } from '../simulator/simParty';
 import { simReportHtml } from '../simulator/simReport';
@@ -54,6 +54,7 @@ export class SimulatorTab implements Tab {
   private partyNote = '';
   private fightKind: FightKind = 'encounter';
   private fightId = '';
+  private readonly boonCounts = new Map<string, number>();
   private changes: SimChange[] = [];
   private seed = 1;
   private runNumber = 1;
@@ -101,6 +102,15 @@ export class SimulatorTab implements Tab {
 
   private get place(): SimPlace | undefined {
     return placeFor(this.fightKind, this.fightId, this.ctx!.getDisplayContent()!);
+  }
+
+  private get roguelike(): RoguelikeRules | undefined {
+    return roguelikeOf(this.fightKind, this.fightId, this.ctx!.getDisplayContent()!);
+  }
+
+  /** The boons ticked for this dungeon, one entry for each time taken. */
+  private get boonIds(): string[] {
+    return (this.roguelike?.boons ?? []).flatMap(({ id, maxPicks = 1 }) => Array<string>(Math.min(maxPicks, this.boonCounts.get(id) ?? 0)).fill(id));
   }
 
   private versionName(): string {
@@ -209,7 +219,18 @@ export class SimulatorTab implements Tab {
         <label>Which one<select data-field="fight-id" data-focus="fight-id">${choices.map(c => `<option value="${escapeValue(c.id)}" ${c.id === this.fightId ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('') || '<option value="">None in this version</option>'}</select></label>
       </div>
       ${this.fightKind === 'floor' ? '<p class="admin-muted">One floor on its own. Henchmen can\'t go into a dungeon, so they sit this out.</p>' : ''}
+      ${this.boonsHtml()}
       ${this.fightKind === 'room' ? '<p class="admin-muted">Uses the room\'s effects that work at this hour. World events are left out.</p>' : ''}`;
+  }
+
+  private boonsHtml(): string {
+    const { roguelike } = this;
+    if (!roguelike) return '';
+    const field = ({ id, name, maxPicks = 1, ...boon }: RoguelikeBoon): string =>
+      `<label title="${escapeValue(describeBoon(boon))}">${escapeHtml(name)} (0 to ${maxPicks})<input type="number" min="0" max="${maxPicks}" value="${Math.min(maxPicks, this.boonCounts.get(id) ?? 0)}" data-field="boon" data-key="${escapeValue(id)}" data-focus="boon:${escapeValue(id)}"></label>`;
+    return `
+      <p class="admin-muted">Each fight draws this floor again from its band. A party has one boon for each floor it has cleared; without any set here, it fights with none.</p>
+      <details class="sim-boons"${this.boonIds.length > 0 ? ' open' : ''}><summary>Boons taken by this floor</summary><div class="sim-row">${roguelike.boons.map(field).join('')}</div></details>`;
   }
 
   private choices(): FightChoice[] {
@@ -360,7 +381,13 @@ export class SimulatorTab implements Tab {
       case 'potion': this.replace(member, { ...character, potionBelt: [value || null], inventory: value ? { ...character.inventory, [value]: character.inventory?.[value] ?? 99 } : character.inventory }); break;
       case 'elixir': this.replace(member, { ...character, elixirItemId: value || undefined }); break;
       case 'fight-kind': this.fightKind = value as FightKind; this.fightId = ''; this.paint('fight', 'changes'); break;
-      case 'fight-id': this.fightId = value; this.paint('changes'); break;
+      case 'fight-id': this.fightId = value; this.paint('fight', 'changes'); break;
+      case 'boon': {
+        const count = clamp(number ?? 0, 0, this.roguelike?.boons.find(boon => boon.id === key)?.maxPicks ?? 1);
+        this.boonCounts.set(key, count);
+        input.value = String(count);
+        break;
+      }
       case 'change-target': this.setChange(changeIndex, this.newChange(value as SimTargetKind)); break;
       case 'change-id': this.setChange(changeIndex, this.withCurrentValue({ ...this.changes[changeIndex], id: value })); break;
       case 'change-field': this.setChange(changeIndex, this.withCurrentValue({ ...this.changes[changeIndex], field: value })); break;
@@ -483,7 +510,7 @@ export class SimulatorTab implements Tab {
   }
 
   private setup(changes: readonly SimChange[] = []): SimSetup {
-    return { characters: this.characters, hires: this.hires, place: this.place ?? {}, changes };
+    return { characters: withBoons(this.characters, this.boonIds, this.roguelike), hires: this.hires, place: this.place ?? {}, changes };
   }
 
   private prepare(changes: readonly SimChange[]): SimFight | { problem: string } {
@@ -491,7 +518,8 @@ export class SimulatorTab implements Tab {
   }
 
   private fightTitle(): string {
-    return `${this.choices().find(c => c.id === this.fightId)?.label ?? ''}, from ${this.versionName()}, seed ${this.seed}`;
+    const boons = this.boonIds.length;
+    return `${this.choices().find(c => c.id === this.fightId)?.label ?? ''}${boons > 0 ? ` with ${boons} boon${boons === 1 ? '' : 's'}` : ''}, from ${this.versionName()}, seed ${this.seed}`;
   }
 
   // ---- One fight ----

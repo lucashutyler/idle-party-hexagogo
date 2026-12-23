@@ -476,6 +476,8 @@ export class DungeonsTab implements Tab {
     if (isRoguelike) {
       const found = [...problems, ...roguelikeProblems({ floors: [], roguelike: rules, entryRequirements: reqs })];
       if (found.length > 0) { alert(found.join('\n')); return; }
+      const lost = original?.floors.length ?? 0;
+      if (lost > 0 && !confirm(`Its ${lost === 1 ? 'fixed floor' : `${lost} fixed floors`} will be removed. Save it as a roguelike?`)) return;
     } else if (original?.roguelike && !confirm('Its bands and boons will be removed. Save it with fixed floors?')) return;
 
     const dungeon: DungeonDefinition = {

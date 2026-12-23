@@ -237,6 +237,9 @@ describe('DungeonsTab', () => {
     modal.querySelector<HTMLButtonElement>('.rl-remove-boon')!.click();
     modal.querySelector<HTMLButtonElement>('.rl-add-boon')!.click();
     const added = modal.querySelectorAll<HTMLElement>('.rl-boon')[1];
+    expect([...modal.querySelectorAll('.rl-boon')].map(el => el.hasAttribute('open'))).toEqual([false, true]);
+    expect(modal.querySelector('.rl-boon-title')!.textContent).toBe('Wall. Your party: +5% HP');
+    expect(added.querySelector('.rl-boon-title')!.textContent).toBe('New boon');
     setInput(added, '.rl-boon-id', 'fast');
     setInput(added, '.rl-boon-name', 'Fast');
     setInput(added, '.rl-bonus[data-field="damagePercent"]', '7');
@@ -258,6 +261,19 @@ describe('DungeonsTab', () => {
     await save(modal);
     expect(confirm).toHaveBeenCalledOnce();
     expect(put.bodies).toEqual([]);
+  });
+
+  it('asks before a fixed dungeon loses its floors to a roguelike', async () => {
+    const put = stubPut();
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    new DungeonsTab().render(container, makeCtx({ ...DUNGEON, roguelike: VAULT.roguelike }));
+    const modal = openEdit(container);
+    await save(modal);
+    expect(confirm).toHaveBeenCalledWith('Its 2 fixed floors will be removed. Save it as a roguelike?');
+    expect(put.bodies).toEqual([]);
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    await save(modal);
+    expect(put.bodies[0].floors).toEqual([]);
   });
 
   it('gives a floor added after a removal its own encounter list', async () => {

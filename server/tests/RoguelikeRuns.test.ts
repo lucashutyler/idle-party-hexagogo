@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type WebSocket from 'ws';
 import {
-  BOON_CHOICE_MS, DEFAULT_MAP_ID, HexGrid, HexTile, KILL_BEAT_MS, MAX_STACK, offsetToCube,
+  BOON_CHOICE_MS, MAX_GOLD, DEFAULT_MAP_ID, HexGrid, HexTile, KILL_BEAT_MS, MAX_STACK, offsetToCube,
 } from '@idle-party-rpg/shared';
 import type {
   ClassName, DungeonDefinition, DungeonRunInfo, DungeonRunState, EncounterDefinition, ItemDefinition, MonsterDefinition, RoguelikeBoon, RoguelikeRules, WorldTileDefinition,
@@ -292,6 +292,47 @@ describe('a roguelike run', () => {
     expect(w.pm.partyBattles.getDungeonRunInfo(w.partyId, 'alice')).toMatchObject({ floor: 1, totalFloors: 3 });
   });
 
+  it('pays a floor by its drawn factors when its encounter goes in the kill beat', async () => {
+    const dungeon = makeVault();
+    Object.assign(dungeon.roguelike!.bands[0], { xpFactor: 0, coinFactor: 0 });
+    const w = await setup({ dungeon });
+    const xp = w.session.toSaveData().character!.xp;
+    const gold = w.session.getGold();
+    w.enter();
+    for (const monster of w.entry().battleTimer.currentCombat!.monsters) monster.currentHp = 1;
+    for (let i = 0; i < 600 && !w.entry().battleTimer.currentCombat!.finished; i++) vi.advanceTimersByTime(100);
+    delete w.world.encounters.rats;
+    vi.advanceTimersByTime(KILL_BEAT_MS);
+    expect(w.session.toSaveData().character!.xp - xp, 'a monster is always worth 1 XP before the shares').toBe(2);
+    expect(w.session.getGold() - gold + (w.info()?.pot.gold ?? 0)).toBe(0);
+  });
+
+  it('is no clear when a fixed dungeon turns into a roguelike in the kill beat', async () => {
+    const floor = (floorNumber: number) => ({ floorNumber, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: 'gnats', weight: 1 }] });
+    const w = await setup({ dungeon: { id: VAULT, name: 'The Vault', firstClearGold: 1000, floors: [1, 2, 3].map(floor) } });
+    const gold = w.session.getGold();
+    w.enter();
+    for (const monster of w.entry().battleTimer.currentCombat!.monsters) monster.currentHp = 1;
+    for (let i = 0; i < 600 && !w.entry().battleTimer.currentCombat!.finished; i++) vi.advanceTimersByTime(100);
+    w.world.dungeon = makeVault({}, { firstClearGold: 1000 });
+    w.pm.partyBattles.endOrphanedRuns();
+    expect(w.entry().dungeonRun).toBeUndefined();
+    expect(w.session.hasDungeonCleared(VAULT)).toBe(false);
+    expect(w.session.getGold()).toBe(gold);
+    expect(logOf(w.session)).toContain('Your run in The Vault has ended because the world changed.');
+  });
+
+  it('sends gold past the most a purse holds to the mailbox', async () => {
+    const w = await setup();
+    w.session.grantGold(MAX_GOLD - 10 - w.session.getGold(), 'gold_dungeons');
+    w.enter();
+    w.run()!.pot.alice = { gold: 25, items: {} };
+    w.world.dungeon = undefined;
+    w.pm.partyBattles.endOrphanedRuns();
+    expect(w.session.getGold()).toBe(MAX_GOLD);
+    expect(w.pm.mailboxes.getMailbox('alice').map(({ gold }) => gold)).toEqual([15]);
+  });
+
   it('sends what no longer fits a stack to the mailbox', async () => {
     const w = await setup();
     w.session.addToInventory('gem', MAX_STACK - 1);
@@ -302,6 +343,35 @@ describe('a roguelike run', () => {
     expect(w.session.getInventoryCount('gem')).toBe(MAX_STACK);
     const mail = w.pm.mailboxes.getMailbox('alice');
     expect(mail.map(({ itemId, quantity }) => [itemId, quantity])).toEqual([['gem', 99], ['gem', 50]]);
+  });
+});
+
+describe('a band whose encounters have gone', () => {
+  const twoBands = (last: string[]) => {
+    const dungeon = makeVault({}, { entryRequirements: { requiredItemId: 'relic', consumeRequiredItem: true } });
+    dungeon.roguelike!.bands[1].encounterTable = last.map(encounterId => ({ encounterId, weight: 1 }));
+    return dungeon;
+  };
+
+  it('keeps everyone out, and their entry items with them', async () => {
+    const w = await setup({ dungeon: twoBands(['gone']) });
+    w.session.addToInventory('relic', 1);
+    const refusal = 'The Vault isn\'t ready yet. Try again later.';
+    expect(w.pm.partyBattles.enterDungeon(w.partyId, VAULT)).toEqual({ success: false, error: refusal });
+    expect(w.pm.partyBattles.dungeonRulesProblem(w.world.dungeon!, ['alice'])).toBe(refusal);
+    expect(w.entry().dungeonRun).toBeUndefined();
+    expect(w.session.getInventoryCount('relic')).toBe(1);
+  });
+
+  it('draws only the ones that are left', async () => {
+    const w = await setup({ dungeon: twoBands(['gone', 'rats', 'lost']) });
+    w.session.addToInventory('relic', 5);
+    for (const roll of [0, 0.5, 0.999]) {
+      vi.spyOn(Math, 'random').mockReturnValue(roll);
+      w.enter();
+      expect(w.run()!.floors[2].encounterId).toBe('rats');
+      w.pm.partyBattles.leaveDungeon(w.partyId);
+    }
   });
 });
 

@@ -54,6 +54,7 @@ import { checkSceneryAhead } from './SceneryChecks.js';
 import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
 import type { FeatureChange } from './SceneryEdits.js';
 import { bossInRoom, bossRewarding, bossWithEncounter } from './BossContent.js';
+import { dungeonNeedsEncounter } from './DungeonContent.js';
 import { findHarvestOf } from './HarvestContent.js';
 import { sceneryNeedsType, sceneryOfMaps } from './SceneryLinks.js';
 import { lookNeedsType } from './TileLookLinks.js';
@@ -708,6 +709,8 @@ export class DraftEditor {
     }
     const boss = bossWithEncounter(this.bossesFor(snapshot), id);
     if (boss) return `Cannot delete: encounter is fought by the timed boss "${boss.name}".`;
+    const needed = dungeonNeedsEncounter(snapshot.dungeons ?? [], id);
+    if (needed) return needed;
     snapshot.encounters = snapshot.encounters.filter(e => e.id !== id);
     return null;
   }

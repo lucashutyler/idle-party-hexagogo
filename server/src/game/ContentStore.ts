@@ -14,6 +14,7 @@ import { changeGameRules, everyGameRule } from '@idle-party-rpg/shared';
 import type { GameRules } from '@idle-party-rpg/shared';
 import { bossInRoom, bossRewarding, bossWithEncounter } from './BossContent.js';
 import { deletedCosmeticProblem, soldCosmeticProblem } from './CosmeticShops.js';
+import { dungeonNeedsEncounter } from './DungeonContent.js';
 import { deletedPrizeProblem, givenCosmeticProblem } from './SeasonContent.js';
 import type { PrizesInPlay } from './SeasonContent.js';
 import { emoteRefusal } from './EmoteContent.js';
@@ -710,6 +711,8 @@ export class ContentStore {
     }
     const boss = bossWithEncounter(this.bossSchedules.values(), id);
     if (boss) return { success: false, error: `Cannot delete: encounter is fought by the timed boss "${boss.name}".` };
+    const needed = dungeonNeedsEncounter(this.dungeons.values(), id);
+    if (needed) return { success: false, error: needed };
     this.encounters.delete(id);
     await this.save();
     return { success: true };

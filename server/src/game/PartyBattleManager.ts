@@ -428,11 +428,11 @@ export class PartyBattleManager {
     this.onDungeonCleared = listener;
   }
 
-  /** Called for a clear that counts for the dungeon's records: every floor, without a server restart in between. */
   setRoguelikeWorld(world: RoguelikeWorld): void {
     this.roguelikes.setWorld(world);
   }
 
+  /** Called for a clear that counts for the dungeon's records: every floor, without a server restart in between. */
   setFullClearListener(listener: (dungeon: DungeonDefinition, clear: FullClear) => void): void {
     this.onFullClear = listener;
   }
@@ -1663,16 +1663,17 @@ export class PartyBattleManager {
     for (const username of entry.members) this.getSession(username)?.recordRouteStopped(where);
   }
 
-  /** The party's fighters as the next battle would build them (members, then henchmen). No side effects. */
-  buildPartyCombatants(partyId: string): PartyCombatantInit[] {
+  /** The party's fighters as the next battle would build them (members, then henchmen), or without the run's boons. No side effects. */
+  buildPartyCombatants(partyId: string, withBoons = true): PartyCombatantInit[] {
     const entry = this.entries.get(partyId);
     if (!entry) return [];
 
     const players: PartyCombatantInit[] = [];
+    const run = withBoons ? entry.dungeonRun : undefined;
     for (const username of entry.members) {
       const session = this.getSession(username);
       if (!session?.hasCharacter()) continue;
-      players.push(session.getCombatInfo(this.getGridPosition(partyId, username), this.roguelikes.bonusesFor(entry.dungeonRun, session.getClassName())));
+      players.push(session.getCombatInfo(this.getGridPosition(partyId, username), this.roguelikes.bonusesFor(run, session.getClassName())));
     }
 
     return withHires(players, this.getPartyHenchmen(partyId), id => this.content.getHenchman(id), this.content.getAllSkills());
@@ -1944,7 +1945,7 @@ export class PartyBattleManager {
       : humans;
     const hires = combat.players.filter(p => p.isHenchman);
     const bodies = Math.max(1, humans.length + hires.length);
-    const floor = entry.dungeonRun ? this.floorOfRun(entry.dungeonRun) : undefined;
+    const floor = entry.dungeonRun ? this.roguelikes.floorFought(entry.dungeonRun) : undefined;
     const potRun = entry.dungeonRun?.roguelike;
     const events = entry.fightConditions?.events;
     const starterZone = !entry.dungeonRun && this.content.getAllZones()[entry.serverParty.tile.zone]?.starterZone === true;
@@ -2279,11 +2280,22 @@ export class PartyBattleManager {
     const tileDef = this.content.getTileById(tileId);
     if (!tileDef || tileDef.mapId !== mapId || !this.grids.get(mapId)?.getTileById(tileId)) return 'denied';
     if (!session.isTileIdUnlocked(tileId)) return 'denied';
-    const players = this.buildPartyCombatants(entry.partyId);
+    const { roster: players, conditions, pk, cacheKey } = this.forecastRoster(entry);
     if (players.length === 0) return 'unavailable';
+    return { key: roomForecastKey(this.content.contentEpoch, cacheKey, tileId), build: () => this.roomWork(players, conditions, pk, tileId) };
+  }
+
+  /**
+   * The party for a forecast of `run`, or of a place where the party's current run and its boons don't count.
+   * `pk` always includes the boons, because clients compare it against forecastKey().
+   */
+  private forecastRoster(entry: PartyBattleEntry, run?: DungeonRunState) {
+    const boosted = this.buildPartyCombatants(entry.partyId);
     const conditions = this.conditions();
-    const pk = fightKey(players, conditions);
-    return { key: roomForecastKey(this.content.contentEpoch, pk, tileId), build: () => this.roomWork(players, conditions, pk, tileId) };
+    const pk = fightKey(boosted, conditions);
+    if (run || !entry.dungeonRun?.roguelike?.boonIds.length) return { roster: boosted, conditions, pk, cacheKey: pk };
+    const roster = this.buildPartyCombatants(entry.partyId, false);
+    return { roster, conditions, pk, cacheKey: `${pk}~${fightKey(roster, conditions)}` };
   }
 
   /** The dungeons with an entrance in a room this player has found. */
@@ -2296,18 +2308,15 @@ export class PartyBattleManager {
     const dungeon = this.content.getDungeon(dungeonId);
     const entrance = this.content.getWorld().tiles.find(t => t.dungeonId === dungeonId && session.isTileIdUnlocked(t.id));
     if (!dungeon || !entrance) return 'denied';
-    const roster = this.buildPartyCombatants(entry.partyId);
+    const run = entry.dungeonRun?.dungeonId === dungeonId ? entry.dungeonRun : undefined;
+    const { roster, conditions, pk, cacheKey } = this.forecastRoster(entry, run);
     const players = roster.filter(p => !p.isHenchman);
     if (players.length === 0) return 'unavailable';
-    // Keyed on the whole roster, hires included: clients compare it against forecastKey().
-    const conditions = this.conditions();
-    const pk = fightKey(roster, conditions);
     const startFloorIndex = this.dungeonForecastStart(entry, dungeon);
-    const run = entry.dungeonRun?.dungeonId === dungeonId ? entry.dungeonRun : undefined;
     const drawn = run?.roguelike && runFloors(dungeon, run);
     const fallbackTable = this.content.getAllZones()[entrance.zone]?.encounterTable ?? [];
     return {
-      key: dungeonForecastKey(this.content.contentEpoch, pk, dungeonId, startFloorIndex, run?.roguelike?.id),
+      key: dungeonForecastKey(this.content.contentEpoch, cacheKey, dungeonId, startFloorIndex, run?.roguelike?.id),
       build: () => ({
         input: {
           kind: 'dungeon',
@@ -2766,6 +2775,7 @@ export class PartyBattleManager {
 
   /** What the dungeon's rules have against these players, wherever they are. */
   dungeonRulesProblem(dungeon: DungeonDefinition, usernames: Iterable<string>): string | null {
+    if (!this.roguelikes.isReady(dungeon)) return `${dungeon.name} isn't ready yet. Try again later.`;
     const requiredItemId = dungeon.entryRequirements?.requiredItemId;
     const consumes = !!dungeon.entryRequirements?.consumeRequiredItem;
     const memberInfos: DungeonEntryMemberInfo[] = [];
@@ -2992,7 +3002,7 @@ export class PartyBattleManager {
     const run = entry.dungeonRun;
     if (!run) return;
     const dungeon = this.content.getDungeon(run.dungeonId);
-    if (!dungeon) {
+    if (!dungeon || !dungeon.roguelike !== !run.roguelike) {
       this.announceRunEnded(entry, run, 'world');
       this.exitDungeon(entry, this.resolveEntranceTile(entry));
       return;

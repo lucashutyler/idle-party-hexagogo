@@ -1,6 +1,6 @@
 import {
   ALL_CLASS_NAMES, DEFAULT_BOON_CHOICES, ELIXIR_BONUS_FIELDS, MAX_BOON_DESCRIPTION, MAX_BOON_NAME, MAX_GRID_SIDE, ROGUELIKE_LIMITS, boonBonusMax,
-  describeRoomEffect, roguelikeProblems, rollFloors,
+  describeBoon, describeRoomEffect, roguelikeProblems, rollFloors,
 } from '@idle-party-rpg/shared';
 import type {
   BoonBonuses, BoonTarget, ClassName, DungeonReward, EncounterDefinition, EncounterTableEntry, ItemDefinition, MonsterDefinition,
@@ -69,8 +69,10 @@ export function mountRoguelikeEditor(host: HTMLElement, { rules, encounters, ite
     for (const twist of band.twists ?? []) addTwist(row, twist, twist);
     wireRowRemovers(host);
   };
-  const addBoon = (boon: RoguelikeBoon, original?: RoguelikeBoon): void => {
-    showTitle(append(boonsEl, boonHtml(boon, button), original));
+  const addBoon = (boon: RoguelikeBoon, original?: RoguelikeBoon): HTMLElement => {
+    const row = append(boonsEl, boonHtml(boon, button), original);
+    showTitle(row);
+    return row;
   };
 
   for (const band of rules?.bands ?? []) addBand(band, band);
@@ -101,13 +103,6 @@ export function mountRoguelikeEditor(host: HTMLElement, { rules, encounters, ite
       };
     });
     const boons = rowsIn(boonsEl, '.rl-boon').map((el): RoguelikeBoon => {
-      const className = text(el, '.rl-boon-target');
-      const target: BoonTarget = className === '' ? { kind: 'party' } : { kind: 'class', className: className as ClassName };
-      const bonuses: BoonBonuses = {};
-      for (const input of el.querySelectorAll<HTMLInputElement>('.rl-bonus')) {
-        const value = Number(input.value);
-        if (value) bonuses[input.dataset.field as (typeof ELIXIR_BONUS_FIELDS)[number]] = value;
-      }
       return {
         ...originals.get(el),
         id: text(el, '.rl-boon-id'),
@@ -116,8 +111,7 @@ export function mountRoguelikeEditor(host: HTMLElement, { rules, encounters, ite
         icon: text(el, '.rl-boon-icon'),
         weight: number(el, '.rl-boon-weight') ?? 0,
         maxPicks: number(el, '.rl-boon-picks'),
-        target,
-        bonuses,
+        ...boonEffect(el),
       };
     });
     return { rules: { ...rules, floorCount: number(host, '.rl-floor-count') ?? 0, bands, boons, choices: number(host, '.rl-choices') }, problems };
@@ -151,7 +145,9 @@ export function mountRoguelikeEditor(host: HTMLElement, { rules, encounters, ite
       const next = (last ? number(last, '.rl-to') ?? 0 : 0) + 1;
       addBand({ ...BLANK_BAND, fromFloor: next, toFloor: Math.max(next, number(host, '.rl-floor-count') ?? next) });
     } else if (target.closest('.rl-add-boon')) {
-      addBoon({ id: '', name: '', icon: '\u{2728}', weight: 1, target: { kind: 'party' }, bonuses: {} });
+      const added = addBoon({ id: '', name: '', icon: '\u{2728}', weight: 1, target: { kind: 'party' }, bonuses: {} });
+      added.setAttribute('open', '');
+      added.querySelector<HTMLInputElement>('.rl-boon-id')!.focus();
     } else if (target.closest('.rl-sample')) showSample();
     else if (target.closest('.rl-remove-boon')) target.closest('.rl-boon')?.remove();
     else if (target.closest('.rl-remove-twist')) target.closest('.rl-twist')?.remove();
@@ -188,9 +184,21 @@ function checked(el: HTMLElement, selector: string): boolean {
   return el.querySelector<HTMLInputElement>(selector)!.checked;
 }
 
+function boonEffect(el: HTMLElement): Pick<RoguelikeBoon, 'target' | 'bonuses'> {
+  const className = text(el, '.rl-boon-target');
+  const target: BoonTarget = className === '' ? { kind: 'party' } : { kind: 'class', className: className as ClassName };
+  const bonuses: BoonBonuses = {};
+  for (const input of el.querySelectorAll<HTMLInputElement>('.rl-bonus')) {
+    const value = Number(input.value);
+    if (value) bonuses[input.dataset.field as (typeof ELIXIR_BONUS_FIELDS)[number]] = value;
+  }
+  return { target, bonuses };
+}
+
 function showTitle(boon: HTMLElement): void {
-  const title = boon.querySelector<HTMLElement>('.rl-boon-title')!;
-  title.textContent = text(boon, '.rl-boon-name') || 'New boon';
+  const effect = boonEffect(boon);
+  const name = text(boon, '.rl-boon-name') || 'New boon';
+  boon.querySelector<HTMLElement>('.rl-boon-title')!.textContent = Object.keys(effect.bonuses).length > 0 ? `${name}. ${describeBoon(effect)}` : name;
 }
 
 function bandHtml(band: RoguelikeBand, encounters: EncounterDefinition[], items: ItemDefinition[], button: Button): string {
@@ -234,8 +242,8 @@ function boonHtml(boon: RoguelikeBoon, button: Button): string {
   const chosen = boon.target.kind === 'class' ? boon.target.className : '';
   const targets = [['', 'The whole party'], ...ALL_CLASS_NAMES.map(name => [name, `${name}s only`])];
   return `
-    <fieldset class="admin-form-fieldset rl-boon">
-      <legend><span class="rl-boon-title"></span> ${button('admin-btn-danger rl-remove-boon', 'Remove')}</legend>
+    <details class="admin-form-fieldset rl-boon">
+      <summary class="rl-boon-title"></summary>
       <div class="admin-form-grid">
         <label>Id<input type="text" class="rl-boon-id" maxlength="64" value="${escapeValue(boon.id)}" placeholder="sharp_edges"></label>
         <label>Name<input type="text" class="rl-boon-name" maxlength="${MAX_BOON_NAME}" value="${escapeValue(boon.name)}"></label>
@@ -248,5 +256,6 @@ function boonHtml(boon: RoguelikeBoon, button: Button): string {
       <div class="admin-form-grid">
         ${ELIXIR_BONUS_FIELDS.map(field => `<label>${BONUS_LABELS[field]}<input type="number" class="rl-bonus" data-field="${field}" value="${escapeValue(boon.bonuses[field])}" min="0" max="${boonBonusMax(field)}" step="1"></label>`).join('')}
       </div>
-    </fieldset>`;
+      ${button('admin-btn-danger rl-remove-boon', 'Remove boon')}
+    </details>`;
 }

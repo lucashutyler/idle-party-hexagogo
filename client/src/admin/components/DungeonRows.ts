@@ -8,9 +8,9 @@ export function encounterRowHtml(prefix: string, index: number, entry: Encounter
   ).join('');
   return `
     <div class="admin-form-row df-enc-row" data-prefix="${prefix}" data-row-index="${index}">
-      <select class="df-enc-id">${options}</select>
+      <select class="df-enc-id" aria-label="Encounter">${options}</select>
       <label>Weight<input type="number" class="df-enc-weight" value="${escapeValue(entry.weight)}" min="1"></label>
-      <button class="admin-btn admin-btn-sm admin-btn-danger df-enc-remove" type="button">×</button>
+      <button class="admin-btn admin-btn-sm admin-btn-danger df-enc-remove" type="button" aria-label="Remove encounter">×</button>
     </div>
   `;
 }
@@ -27,11 +27,11 @@ export function rewardRowHtml(prefix: string, index: number, reward: DungeonRewa
   `).join('');
   return `
     <div class="admin-form-row df-reward-row" data-prefix="${prefix}" data-row-index="${index}">
-      <select class="df-reward-item">${options}</select>
+      <select class="df-reward-item" aria-label="Reward item">${options}</select>
       <label>Chance<input type="number" class="df-reward-chance" value="${escapeValue(reward.chance)}" min="0" max="1" step="0.01"></label>
       <label>Min<input type="number" class="df-reward-min" value="${escapeValue(reward.minQty ?? 1)}" min="1"></label>
       <label>Max<input type="number" class="df-reward-max" value="${escapeValue(reward.maxQty ?? 1)}" min="1"></label>
-      <button class="admin-btn admin-btn-sm admin-btn-danger df-reward-remove" type="button">×</button>
+      <button class="admin-btn admin-btn-sm admin-btn-danger df-reward-remove" type="button" aria-label="Remove reward">×</button>
       <div class="df-reward-classes"><span class="admin-form-hint">Classes (none = any):</span>${classChecks}</div>
     </div>
   `;

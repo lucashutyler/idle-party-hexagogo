@@ -117,6 +117,55 @@ test('a lone player reads the rules, picks boons and loses the pot', async ({ pa
   await fits(page, 'lost run', '.dungeon-result-actions button');
 });
 
+test('the World Manager edits a roguelike dungeon, and asks before floors are lost', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signInByApi(page, ADMIN_EMAIL);
+  await page.goto('/admin.html');
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.message());
+    void (dialog.type() === 'confirm' ? dialog.dismiss() : dialog.accept(`roguelike ${test.info().project.name} ${test.info().retry}`));
+  });
+  const version = page.getByRole('combobox', { name: 'Version' });
+  await version.selectOption({ label: '⚡ Live (deployed)' });
+  await page.locator('#status-new-draft-btn').click();
+  await expect(version.locator('option:checked')).toContainText('roguelike');
+  if (isPhone()) await page.locator('#admin-sidebar-toggle').click();
+  await page.locator('.admin-sidebar-btn[data-tab="dungeons"]').click();
+  const open = (name: string) => page.getByRole('row').filter({ hasText: name }).getByRole('button', { name: 'Edit' }).click();
+
+  await open(ROGUELIKES.long.name);
+  const form = page.locator('#df-roguelike');
+  const boon = form.locator('.rl-boon').first();
+  await expect(boon.locator('.rl-boon-name')).toBeHidden();
+  await expect(boon.locator('summary')).toContainText('+10% damage');
+  await boon.locator('summary').click();
+  await expect(boon.locator('.rl-boon-name')).toBeVisible();
+  await expectNoAxeProblems(page, 'roguelike editor', ['#df-roguelike']);
+  await expectNoSidewaysScroll(page);
+  await shot(page, 'boon editor');
+  await form.getByRole('button', { name: 'Roll a sample' }).click();
+  await expect(form.locator('.rl-sample-result li')).toHaveCount(12);
+  await page.locator('#df-cancel').click();
+
+  await open('Test Vault');
+  await page.locator('#df-kind').selectOption('roguelike');
+  await form.locator('.rl-floor-count').fill('1');
+  await form.locator('.rl-add-band').click();
+  await form.locator('.rl-add-enc').click();
+  for (const [index, id] of ['one', 'two'].entries()) {
+    await form.locator('.rl-add-boon').click();
+    const added = form.locator('.rl-boon').nth(index);
+    await expect(added.locator('.rl-boon-id')).toBeFocused();
+    await added.locator('.rl-boon-id').fill(id);
+    await added.locator('.rl-boon-name').fill(id);
+    await added.locator('[data-field="damagePercent"]').fill('5');
+  }
+  await page.locator('#df-save').click();
+  await expect.poll(() => asked.at(-1)).toBe('Its fixed floor will be removed. Save it as a roguelike?');
+  await expect(form).toBeVisible();
+});
+
 test('a party votes, staff only look, and the pot is paid at the end', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const { project, retry } = test.info();

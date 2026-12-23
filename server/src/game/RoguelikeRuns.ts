@@ -1,9 +1,9 @@
 import { randomUUID } from 'crypto';
 import {
-  BOON_CHOICE_MS, MAX_STACK, addToPot, boonBonusesFor, describeBoon, isPotEmpty, potItemCount, potOf, rewardAppliesToClass, rollDungeonRewards,
+  BOON_CHOICE_MS, MAX_GOLD, MAX_STACK, addToPot, boonBonusesFor, describeBoon, isPotEmpty, potItemCount, potOf, rewardAppliesToClass, rollDungeonRewards,
   rollFloors, rollOffer, runFloors, tallyVotes,
 } from '@idle-party-rpg/shared';
-import type { DungeonDefinition, DungeonReward, DungeonRunState, RoguelikeRunInfo, RoguelikeRunState, RunFloor, RunPot, SetBonuses } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, DungeonReward, DungeonRunState, RoguelikeRules, RoguelikeRunInfo, RoguelikeRunState, RunFloor, RunPot, SetBonuses } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
 import type { PlayerSession } from './PlayerSession.js';
 
@@ -35,7 +35,12 @@ export class RoguelikeRuns {
   /** What a new run starts with, or undefined for a dungeon with fixed floors. */
   start(dungeon: DungeonDefinition): RoguelikeRunState | undefined {
     if (!dungeon.roguelike) return undefined;
-    return { id: randomUUID(), floors: rollFloors(dungeon.roguelike, Math.random), boonIds: [], pot: {} };
+    return { id: randomUUID(), floors: rollFloors(this.drawable(dungeon.roguelike), Math.random), boonIds: [], pot: {} };
+  }
+
+  /** False while a band has no encounter left to draw. */
+  isReady({ roguelike }: DungeonDefinition): boolean {
+    return !roguelike || this.drawable(roguelike).bands.every(band => band.encounterTable.length > 0);
   }
 
   /** The floor a run is on, or undefined once content no longer has what it needs. */
@@ -45,6 +50,11 @@ export class RoguelikeRuns {
     const floor = runFloors(dungeon, run)[run.currentFloorIndex];
     const drawn = run.roguelike?.floors[run.currentFloorIndex]?.encounterId;
     return drawn !== undefined && !this.content.getEncounter(drawn) ? undefined : floor;
+  }
+
+  /** The floor whose fight was just won: known even when content has lost its encounter since. */
+  floorFought(run: DungeonRunState): RunFloor | undefined {
+    return runFloors(this.content.getDungeon(run.dungeonId) ?? { floors: [] }, run)[run.currentFloorIndex];
   }
 
   bonusesFor(run: DungeonRunState | undefined, className: string | null): SetBonuses | undefined {
@@ -130,21 +140,22 @@ export class RoguelikeRuns {
         this.world.mail(username, from, { gold: pot.gold, items: Object.fromEntries(items) });
         continue;
       }
-      session.grantRewardGold(pot.gold);
-      const overflow: Record<string, number> = {};
+      const goldFits = Math.min(pot.gold, Math.max(0, MAX_GOLD - session.getGold()));
+      session.grantRewardGold(goldFits);
+      const overflow: RunPot = { gold: pot.gold - goldFits, items: {} };
       for (const [itemId, quantity] of items) {
         const fits = Math.min(quantity, Math.max(0, MAX_STACK - session.getInventoryCount(itemId)));
         for (let i = 0; i < fits; i++) session.grantRewardItem(itemId);
         if (fits > 0) {
           for (const [monsterId, counts] of Object.entries(pot.drops ?? {})) session.noteDrops(monsterId, itemId, counts[itemId] ?? 0);
         }
-        if (quantity > fits) overflow[itemId] = quantity - fits;
+        if (quantity > fits) overflow.items[itemId] = quantity - fits;
       }
       const won = [...(pot.gold > 0 ? [`+${pot.gold} Gold`] : []), ...items.map(([itemId, quantity]) => this.label(itemId, quantity))];
       if (won.length > 0) session.addLogEntry(`The pot from ${from} is yours: ${won.join(', ')}`, 'loot');
-      if (Object.keys(overflow).length > 0) {
-        this.world.mail(username, from, { gold: 0, items: overflow });
-        session.addLogEntry('Your bags are too full for all of it. The rest is in your mailbox.', 'notice');
+      if (!isPotEmpty(overflow)) {
+        this.world.mail(username, from, overflow);
+        session.addLogEntry('You can\'t carry all of it. The rest is in your mailbox.', 'notice');
       }
       credit(username, { gold: pot.gold, items: Object.fromEntries(items) });
     }
@@ -193,6 +204,11 @@ export class RoguelikeRuns {
       } : {}),
       pot: { gold: pot.gold, itemCount: potItemCount(pot) },
     };
+  }
+
+  private drawable(rules: RoguelikeRules): RoguelikeRules {
+    const bands = rules.bands.map(band => ({ ...band, encounterTable: band.encounterTable.filter(({ encounterId }) => this.content.getEncounter(encounterId)) }));
+    return { ...rules, bands };
   }
 
   private label(itemId: string, quantity: number): string {
