@@ -254,6 +254,7 @@ export type NotificationNavigationTarget =
   | { kind: 'trade'; tradeId: string }
   | { kind: 'options' }
   | { kind: 'crafting' }
+  | { kind: 'market' }
   | { kind: 'none' };
 
 /**
@@ -296,6 +297,9 @@ export function resolveNotificationNavigation(
     case 'commission_answered':
     case 'commission_finished':
       return { kind: 'crafting' };
+    case 'market_sold':
+    case 'market_unsold':
+      return { kind: 'market' };
     default:
       return { kind: 'none' };
   }

@@ -46,6 +46,8 @@ export const ANALYTICS_VIEWS = {
   loadouts: 'Loadouts',
   lock: 'Locked room',
   map_list: 'Map list',
+  market: 'Market',
+  market_sell: 'Market: list something',
   map_search: 'Map search',
   monster: 'Monster details',
   notification_settings: 'Notification settings',

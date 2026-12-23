@@ -64,12 +64,12 @@ export function bagRows(state: ServerStateMessage | null): BankRow[] {
   });
 }
 
-function sorted(rows: BankRow[]): BankRow[] {
+export function sortedBankRows(rows: BankRow[]): BankRow[] {
   const rarity = (row: BankRow): number => RARITY_ORDER[row.def?.rarity ?? 'janky'] ?? 6;
   return rows.sort((a, b) => rarity(a) - rarity(b) || (a.def?.name ?? a.itemId).localeCompare(b.def?.name ?? b.itemId));
 }
 
-function rowHtml({ itemId, quantity, def, warning }: BankRow, label: string, disabled: boolean): string {
+export function bankRowHtml({ itemId, quantity, def, warning }: BankRow, label: string, disabled: boolean): string {
   const name = def?.name ?? 'Item that is gone';
   return `
     <div class="guild-bank-row">
@@ -175,16 +175,16 @@ export function openGuildBank(gameClient: GameClient): void {
     }
     if (tab === 'log') return `<div class="guild-bank-note">Everyone in the guild can see this. One day's moves of the same thing are added together, and entries are kept up to 90 days.</div>${bankLogHtml(log!)}`;
     if (tab === 'bags') {
-      const rows = sorted(bagRows(gameClient.lastState));
+      const rows = sortedBankRows(bagRows(gameClient.lastState));
       return `<div class="guild-bank-note">Things you wear and things a quest needs can't go in.</div>
         ${goldHtml('Put in', gameClient.lastState?.character?.gold ?? 0)}
-        ${rows.length > 0 ? rows.map(row => rowHtml(row, 'Put in', moving)).join('') : '<div class="ui-empty">Nothing in your bags can go in.</div>'}`;
+        ${rows.length > 0 ? rows.map(row => bankRowHtml(row, 'Put in', moving)).join('') : '<div class="ui-empty">Nothing in your bags can go in.</div>'}`;
     }
     const { items, itemDefinitions, left, gold, slots } = bank;
     return `<div class="guild-bank-note">${escapeHtml(bankLeftText(left))} ${items.length} of ${slots} places used.</div>
       ${goldHtml('Take', gold)}
       ${items.length > 0
-        ? sorted(items.map(({ itemId, quantity }) => ({ itemId, quantity, def: itemDefinitions[itemId] }))).map(row => rowHtml(row, 'Take', moving || left.items === 0)).join('')
+        ? sortedBankRows(items.map(({ itemId, quantity }) => ({ itemId, quantity, def: itemDefinitions[itemId] }))).map(row => bankRowHtml(row, 'Take', moving || left.items === 0)).join('')
         : '<div class="ui-empty">No items in the bank yet.</div>'}`;
   };
   const paint = (): void => {

@@ -404,6 +404,9 @@
   line-height: 1;
   color: var(--green);
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85);
+  background: rgba(var(--shade-rgb), 0.75);
+  padding: 1px 3px;
+  border-radius: var(--radius-pill);
   pointer-events: none;
   z-index: 2;
 }

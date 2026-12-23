@@ -39,6 +39,21 @@ export interface MarketSale {
   buyer: string;
 }
 
+export const MARKET_STAFF_SORTS = { newest: 'Newest', price: 'Highest price' } as const;
+export type MarketStaffSort = keyof typeof MARKET_STAFF_SORTS;
+/** Rows of each table in one staff answer. */
+export const MARKET_STAFF_ROWS = 200;
+
+/** The Market as staff see it, with names. Each list holds at most `MARKET_STAFF_ROWS` of those that fit the search. */
+export interface MarketStaffView {
+  listings: MarketListing[];
+  listingsFound: number;
+  sales: MarketSale[];
+  salesFound: number;
+  /** Items of the rows; one that is gone from the game has no entry. `value` is what one sells for at full value. */
+  items: Record<string, { name: string; value: number }>;
+}
+
 /** Who a mailbox entry from the Market is from. No player can take the name. */
 export const MARKET_SENDER = 'Market';
 export const MARKET_PAGE_SIZE = 20;
@@ -131,6 +146,8 @@ export interface ServerMarketPageMessage {
   /** Items of the lots shown, with their parts. An own lot whose item is gone from the game has none. */
   itemDefinitions: Record<string, ItemDefinition>;
   rules: MarketRules;
+  /** The server's clock, which the end times go by. */
+  now: number;
 }
 
 export interface ServerMarketResultMessage {

@@ -480,11 +480,19 @@ Players sell items to each other for gold, from anywhere, connected or not. A lo
 
 Each answers `market_result { action, ok, message?, listingId? }`. Market mail is from "Market", a name nobody can register, with `market: 'sold' | 'unsold'` and `returned: true`: it never expires and can only be taken.
 
-**Browsing.** `request_market { view, query? }` is answered with `market_page`: 20 lots a page, the total, the items shown, the rules, and the query as understood, so a late answer to an older question can be told apart. The page never says who sells a lot, only which are the player's own (`mine`). Nothing is pushed when lots change, and nothing about the Market is in the state. An own lot whose item is gone from the game has no item definition, and is still the player's to take down. A rune's destination comes with its item definition as anywhere else, so the client names a room only when the player has found it. A staff member viewing a player's game can browse but not act.
+**Browsing.** `request_market { view, query? }` is answered with `market_page`: 20 lots a page, the total, the items shown, the rules, and the query as understood, so a late answer to an older question can be told apart. `now` is the server's clock, which the window counts time left from. The page never says who sells a lot, only which are the player's own (`mine`). Nothing is pushed when lots change, and nothing about the Market is in the state. An own lot whose item is gone from the game has no item definition, and is still the player's to take down. A rune's destination comes with its item definition as anywhere else, so the client names a room only when the player has found it. A staff member viewing a player's game can browse but not act.
 
 **News.** `market_sold` waits a minute (`SALES_NOTICE_WAIT_MS`) and tells of every sale in it at once; `market_unsold` tells of what ran out. The journal line is written at once. News still waiting is told at a shutdown and lost in a crash; the sale isn't.
 
 **Suspensions.** `banPlayer` takes all of a player's lots down before their last save. The sweep takes down any that a crash left behind. Gold and items for a seller without a session go to their mailbox.
+
+**The window** (`client/src/ui/MarketWindow.ts`, words in `marketText.ts`) opens from the Market button beside Inventory on Hero, from "Sell on Market" in an item's popup, and on My listings from a Market notification. Players read "lots".
+- **Browse**: search, kind, rarity, order and "I can wear", which scroll with the lots so that a phone on its side still shows some. A row opens the item's popup; its price asks before buying, and says what is in the way (gold, room in the bags) or that the class can't wear it.
+- **Sell**: the bags as the guild bank lists them, without what a quest needs. `MarketSellForm.ts` asks for an amount and a price for all of it, and shows the lowest price each for that exact item, what the seller gets and the lowest price allowed. The price starts empty.
+- **My listings**: what each lot brings after its own fee, and Take down.
+- There is no polling: the window asks again when a tab opens, the question changes or an action was answered. Only the newest question's answer is shown.
+
+**Staff** see all of it with names under World Manager › Market (`Market.staffView`), and can give a lot back (`takeDownByStaff`), which tells the seller that the game staff did it.
 
 **Sales log.** `MarketSale` entries with both names, for staff only, are kept 30 days and at most 5,000 of them. A master reset empties the lots and the log.
 

@@ -1,5 +1,5 @@
-import { MAX_STACK, activeEconomy, marketFee, marketPriceProblem, marketRulesOf, parseMarketQuery } from '@idle-party-rpg/shared';
-import type { ClientMarketListing, ItemDefinition, MarketAction, MarketListing, MarketRules, MarketView, ServerMarketPageMessage, ServerMarketResultMessage } from '@idle-party-rpg/shared';
+import { MARKET_STAFF_ROWS, MAX_STACK, activeEconomy, itemSellValue, marketFee, marketPriceProblem, marketRulesOf, parseMarketQuery } from '@idle-party-rpg/shared';
+import type { ClientMarketListing, ItemDefinition, MarketAction, MarketListing, MarketRules, MarketSale, MarketStaffSort, MarketStaffView, MarketView, ServerMarketPageMessage, ServerMarketResultMessage } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../ContentStore.js';
 import type { GameOutcomeSink } from '../GameOutcomes.js';
 import { addItemWithParts } from '../ItemDefinitions.js';
@@ -131,6 +131,36 @@ export class Market {
     for (const listing of this.system.listedBy(username)) this.giveBack(listing);
   }
 
+  /** For staff: takes a lot down and gives it back. The seller is told. */
+  takeDownByStaff(listingId: string): MarketListing | undefined {
+    const listing = this.system.get(listingId);
+    if (listing) this.sendBack(listing.seller, [listing], (what, where) => `The game staff took ${what} off the Market. It is ${where}.`);
+    return listing;
+  }
+
+  /** For staff: the lots and sales whose item, seller or buyer has `search` in its name. */
+  staffView(search: string, sort: MarketStaffSort): MarketStaffView {
+    const text = search.trim().toLowerCase();
+    const names = new Map<string, string>();
+    const nameOf = (itemId: string): string => {
+      if (!names.has(itemId)) names.set(itemId, this.world.content.getItem(itemId)?.name ?? itemId);
+      return names.get(itemId)!;
+    };
+    const fits = (...words: string[]): boolean => words.some(word => word.toLowerCase().includes(text));
+    const byPrice = sort === 'price';
+    const listings = this.system.all().filter(({ itemId, seller }) => fits(nameOf(itemId), seller))
+      .sort((a, b) => (byPrice ? b.price - a.price : b.listedAt - a.listedAt));
+    const sales: MarketSale[] = this.system.recentSales().filter(({ itemId, seller, buyer }) => fits(nameOf(itemId), seller, buyer))
+      .sort((a, b) => (byPrice ? b.price - a.price : b.at - a.at));
+    const view = { listings: listings.slice(0, MARKET_STAFF_ROWS), sales: sales.slice(0, MARKET_STAFF_ROWS) };
+    const items: MarketStaffView['items'] = {};
+    for (const { itemId } of [...view.listings, ...view.sales]) {
+      const def = this.world.content.getItem(itemId);
+      if (def) items[itemId] = { name: def.name, value: itemSellValue(def) };
+    }
+    return { ...view, listingsFound: listings.length, salesFound: sales.length, items };
+  }
+
   /** Sends back what has run out and tells sellers what sold. Call often. */
   tick(now: number): void {
     this.tellSellers(now);
@@ -166,7 +196,7 @@ export class Market {
     const { listings, total } = own ? { listings: own, total: own.length } : this.system.search(query, content, session.getClassName(), now);
     const itemDefinitions: Record<string, ItemDefinition> = {};
     for (const { itemId } of listings) addItemWithParts(itemDefinitions, itemId, id => content.getItem(id));
-    return { type: 'market_page', view, query, listings: listings.map(listing => clientListing(listing, username)), total, itemDefinitions, rules: this.rules };
+    return { type: 'market_page', view, query, listings: listings.map(listing => clientListing(listing, username)), total, itemDefinitions, rules: this.rules, now };
   }
 
   /** Lots and sales are part of what a master reset empties. */
@@ -181,10 +211,14 @@ export class Market {
   }
 
   private expire(seller: string, listings: readonly MarketListing[]): void {
+    this.sendBack(seller, listings, (what, where) => `${what} didn't sell and ${listings.length === 1 ? 'is' : 'are'} ${where}.`);
+  }
+
+  private sendBack(seller: string, listings: readonly MarketListing[], say: (what: string, where: string) => string): void {
     const inBags = listings.filter(listing => this.giveBack(listing)).length;
     const what = listings.length === 1 ? this.label(listings[0].itemId, listings[0].quantity) : `${listings.length} of your lots`;
     const where = inBags === listings.length ? 'back in your bags' : inBags === 0 ? 'in your mailbox' : 'back in your bags and mailbox';
-    const body = `${what} didn't sell and ${listings.length === 1 ? 'is' : 'are'} ${where}.`;
+    const body = say(what, where);
     this.world.session(seller)?.addLogEntry(body, 'notice');
     this.world.notify(seller, 'market_unsold', { title: 'Not sold on the Market', body });
     this.world.refresh(seller);

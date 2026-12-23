@@ -9,7 +9,7 @@ import {
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
-  ECONOMY_RULE_INFO, MENTORING_RULE_INFO, MONSTER_TIERS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
+  ECONOMY_RULE_INFO, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MENTORING_RULE_INFO, MONSTER_TIERS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 import type { WholeRuleInfo } from '@idle-party-rpg/shared';
@@ -2380,6 +2380,25 @@ export const adminSwaggerSpec = {
         summary: 'Log and open a read-only view of a player\'s game (super admin). It lasts an hour',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['username'], properties: { username: { type: 'string' } } } } } },
         responses: { 200: { description: 'The view. Its page is /?view={id}, for the same signed-in admin only' }, 404: { description: 'No such player' }, 409: { description: 'The player is suspended or has no character' } },
+      },
+    },
+    '/api/admin/market': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Lots on the players\' Market and its sales of the last 30 days, with names',
+        parameters: [
+          { name: 'search', in: 'query', schema: { type: 'string' }, description: 'Part of an item\'s, seller\'s or buyer\'s name' },
+          { name: 'sort', in: 'query', schema: { type: 'string', enum: Object.keys(MARKET_STAFF_SORTS), default: 'newest' } },
+        ],
+        responses: { 200: { description: `At most ${MARKET_STAFF_ROWS} lots and ${MARKET_STAFF_ROWS} sales, how many fit in all, and each item's name and full value` } },
+      },
+    },
+    '/api/admin/market/{id}/return': {
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Take a lot off the Market and give it back to its seller, who is told',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'The lot' }, 404: { description: 'It was sold or taken down already' } },
       },
     },
     '/api/admin/players/{username}/state': {

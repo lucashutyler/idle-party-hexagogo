@@ -101,6 +101,7 @@ Clicking a notification (dropdown row or live toast) can navigate the player to 
 | `dm_received` | Chat, on the thread with `payload.fromUsername` | Reuses `SocialScreen.startDm()` (not `ChatPopout.openDm` directly) so the DM choice persists cross-device and the rail's Chat tab lights up, same as the existing "Chat" user-popup action. |
 | `chat_mention`, `server_announcement`, `server_notice`, `world_announcement` | Opens chat | The line is there. |
 | `trade_proposed`, `trade_countered` | Social → Party, plus the trade window if the trade is still open | That is where the offer is answered. |
+| `market_sold`, `market_unsold` | Hero, with the Market open on My listings | What is still for sale is there. |
 | Any `category: 'quest'` event | Quest log | The quest is listed there. |
 | `auto_retreat` | Settings → Player Options (`{ kind: 'options' }`) | The notification's only action is changing the auto-retreat threshold there. |
 | Everything else (e.g. `friend_request_accepted`) | No-op | Informational only — nothing left to act on. |

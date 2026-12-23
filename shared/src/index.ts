@@ -866,10 +866,10 @@ export type {
 } from './systems/CraftingTypes.js';
 
 export {
-  DEFAULT_MARKET_QUERY, MARKET_KINDS, MARKET_PAGE_SIZE, MARKET_SENDER, MARKET_SORTS, MAX_MARKET_PAGE, marketFee, marketKindOf, marketLowestPrice, marketPriceProblem, marketRulesOf, parseMarketQuery,
+  DEFAULT_MARKET_QUERY, MARKET_KINDS, MARKET_PAGE_SIZE, MARKET_SENDER, MARKET_SORTS, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MAX_MARKET_PAGE, marketFee, marketKindOf, marketLowestPrice, marketPriceProblem, marketRulesOf, parseMarketQuery,
 } from './systems/MarketTypes.js';
 export type {
-  ClientMarketListing, ClientMarketMessage, MarketAction, MarketKind, MarketListing, MarketQuery, MarketRules, MarketSale, MarketSort, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
+  ClientMarketListing, ClientMarketMessage, MarketAction, MarketKind, MarketListing, MarketQuery, MarketRules, MarketSale, MarketSort, MarketStaffSort, MarketStaffView, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
 } from './systems/MarketTypes.js';
 
 export {
