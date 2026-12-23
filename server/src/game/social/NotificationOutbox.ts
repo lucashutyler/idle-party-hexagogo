@@ -104,11 +104,17 @@ export class NotificationOutbox {
       this.logDailyLimit(now);
       return false;
     }
-    const own = this.emails.filter(sent => sent.username === username);
-    if (own.length >= EMAILS_PER_PLAYER.day || own.filter(sent => sent.at > now - HOUR_MS).length >= EMAILS_PER_PLAYER.hour) return false;
+    if (!this.hasOwnRoom(username, now)) return false;
     this.emails.push({ username, at: now });
     this.changed = true;
     return true;
+  }
+
+  /** Whether an email to `username` would go out with `planned` others before it, using only `share` of the day's limit. Counts nothing. */
+  hasRoomForEmail(username: string, share: number, planned: number): boolean {
+    const now = this.now();
+    const sentToday = this.emails.filter(sent => sent.at > now - DAY_MS).length;
+    return sentToday + planned < this.emailsPerDay() * share && this.hasOwnRoom(username, now);
   }
 
   returnEmail(username: string): void {
@@ -135,6 +141,11 @@ export class NotificationOutbox {
 
   async saveIfDue(): Promise<void> {
     if (this.changed && this.now() - this.savedAt >= SAVE_EVERY_MS) await this.save();
+  }
+
+  private hasOwnRoom(username: string, now: number): boolean {
+    const own = this.emails.filter(sent => sent.username === username && sent.at > now - DAY_MS);
+    return own.length < EMAILS_PER_PLAYER.day && own.filter(sent => sent.at > now - HOUR_MS).length < EMAILS_PER_PLAYER.hour;
   }
 
   private snapshot(): OutboxState {

@@ -76,6 +76,7 @@ import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGui
 import { BossSchedules } from './BossSchedules.js';
 import type { BossNotice } from './BossSchedules.js';
 import { BossNotices } from './BossNotices.js';
+import { WeeklyStatsSender } from './WeeklyStatsSender.js';
 import { WorldEvents } from './WorldEvents.js';
 import { GuildAchievements } from './social/GuildAchievements.js';
 import { ANOTHER_GUILD, GuildLevels, NO_GUILD_LEVELS } from './social/GuildLevels.js';
@@ -377,6 +378,7 @@ export class PlayerManager {
   readonly worldEvents: WorldEvents;
   readonly bosses: BossSchedules;
   readonly bossNotices: BossNotices;
+  private readonly weeklyStats: WeeklyStatsSender;
   readonly guildAchievements: GuildAchievements;
   readonly guildLevels: GuildLevels;
   readonly chat: ChatSystem;
@@ -514,6 +516,13 @@ export class PlayerManager {
       { outbox: this.outbox, isRead: (username, entry) => this.hasSeen(username, entry) },
     );
     this.bossNotices = new BossNotices({ sessions: this.sessions, notify: this.notify, save: () => this.saveAll(this.store) });
+    this.weeklyStats = new WeeklyStatsSender({
+      sessions: this.sessions,
+      notify: this.notify,
+      save: () => this.saveAll(this.store),
+      lastSeenAt: username => this.lastSeenAt(username),
+      isBeingSuspended: username => this.suspending.has(username),
+    });
     this.getAllUsernames = () => accountStore.getAllUsernames();
     this.partyBattles = new PartyBattleManager(
       grids,
@@ -2276,6 +2285,21 @@ export class PlayerManager {
     for (const username of this.playerConnections.keys()) this.sendStateToPlayer(username);
   }
 
+  tickWeeklyStats(): Promise<void> {
+    return this.weeklyStats.tick();
+  }
+
+  stopWeeklyStats(): Promise<void> {
+    return this.weeklyStats.stop();
+  }
+
+  /** An account that never came back counts from when it was made. */
+  private lastSeenAt(username: string): number {
+    if (this.playerConnections.has(username)) return Date.now();
+    const account = this.accountStore.findByUsername(username);
+    return Date.parse(account?.lastActiveAt ?? account?.createdAt ?? '') || 0;
+  }
+
   private announceBoss(notice: BossNotice): void {
     this.bossNotices.add(notice);
     const { schedule, roomName, minutes } = notice;
@@ -2663,6 +2687,10 @@ export class PlayerManager {
         }
       }
     }
+  }
+
+  isOnline(username: string): boolean {
+    return this.playerConnections.has(username);
   }
 
   /** Get list of online (connected) usernames. */

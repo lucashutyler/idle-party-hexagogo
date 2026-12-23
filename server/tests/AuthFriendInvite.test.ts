@@ -48,6 +48,7 @@ describe('signing in with an invite link', () => {
       tokenStore: new TokenStore(),
       inviteListStore: { has: (email: string) => listed.has(email), add: async (email: string) => { listed.add(email); } } as unknown as InviteListStore,
       friendInvites: invites,
+      worldPlaces: { admits: () => true },
     }));
     server = await new Promise<Server>(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

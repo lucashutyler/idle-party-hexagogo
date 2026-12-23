@@ -1,4 +1,5 @@
 import type { Screen } from './ScreenManager';
+import { noteSubView } from '../network/ActivityTracker';
 import { t, tHtml } from '../i18n';
 
 const MAX_LENGTH = 20;
@@ -9,12 +10,14 @@ export class UsernameScreen implements Screen {
   private button!: HTMLButtonElement;
   private errorEl!: HTMLElement;
   private onSubmitCallback: (username: string) => void;
+  private onOtherEmailCallback: () => void;
 
-  constructor(containerId: string, onSubmit: (username: string) => void) {
+  constructor(containerId: string, onSubmit: (username: string) => void, onOtherEmail: () => void) {
     const el = document.getElementById(containerId);
     if (!el) throw new Error(`Screen container #${containerId} not found`);
     this.container = el;
     this.onSubmitCallback = onSubmit;
+    this.onOtherEmailCallback = onOtherEmail;
 
     this.buildDOM();
     this.wireEvents();
@@ -37,6 +40,12 @@ export class UsernameScreen implements Screen {
     this.errorEl.style.display = 'block';
   }
 
+  /** The server takes in nobody new. */
+  showTurnedAway(message: string): void {
+    this.showError(message);
+    noteSubView('username', 'full');
+  }
+
   setLoading(loading: boolean): void {
     this.input.disabled = loading;
     this.button.disabled = loading;
@@ -52,6 +61,7 @@ export class UsernameScreen implements Screen {
           <input type="text" class="login-input" placeholder="${tHtml('username.label')}" aria-label="${tHtml('username.label')}" maxlength="${MAX_LENGTH}" autocomplete="off" spellcheck="false" />
           <button class="login-button">${tHtml('username.continue')}</button>
           <div class="login-error" role="alert"></div>
+          <a href="#" class="login-cancel-link">${tHtml('login.otherEmail')}</a>
         </div>
       </div>
     `;
@@ -63,6 +73,10 @@ export class UsernameScreen implements Screen {
 
   private wireEvents(): void {
     this.button.addEventListener('click', () => this.submit());
+    this.container.querySelector('.login-cancel-link')!.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.onOtherEmailCallback();
+    });
     this.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.submit();
     });

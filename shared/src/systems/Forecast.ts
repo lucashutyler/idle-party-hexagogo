@@ -17,6 +17,7 @@ import type { SkillDefinition } from './SkillTypes.js';
 import { getSkillTrigger } from './SkillTypes.js';
 import { packRawXp } from './XpRules.js';
 import type { FightConditions, FightModifiers } from './FightModifiers.js';
+import type { SoloHelpRules } from './SoloHelp.js';
 import type {
   ForecastFloor,
   ForecastReason,
@@ -68,6 +69,7 @@ export interface RoomForecastInput {
   encounters: Record<string, EncounterDefinition>;
   pace?: CombatPace;
   modifiers?: FightModifiers;
+  soloHelp?: SoloHelpRules | null;
 }
 
 export interface DungeonForecastInput {
@@ -734,7 +736,7 @@ class RoomSampler implements Sampler {
     const index = this.nextStratum();
     const stratum = this.strata[index];
     const { monsters, monsterGrid } = createPack(undefined, this.input.monsters, {}, this.input.encounters, stratum.table, this.rng);
-    const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, monsterGrid, modifiers: this.input.modifiers });
+    const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, monsterGrid, modifiers: this.input.modifiers, soloHelp: this.input.soloHelp });
     const outcome = yield* fightSteps(state, this.rng, this.horizonMs ?? defaultHorizonMs(state), budget);
     const tally = this.tallies[index];
     const packXp = packRawXp(monsters);

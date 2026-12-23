@@ -57,6 +57,11 @@ describe('simulator party', () => {
     expect(mage.equippedSkills).toEqual(firstSkills(mage, SIM));
   });
 
+  it('fights under the game rules of the version on screen', () => {
+    const gameRules = { soloHelp: { archerPercent: 10 } };
+    expect(simContentOf({ ...CONTENT, gameRules }).gameRules).toBe(gameRules);
+  });
+
   it('offers a skill that gear grants while it is worn', () => {
     const knight = newCharacter('Knight', 60, 5, 'A', SIM);
     const slot = SEED_SKILL_SLOT_SCHEDULES.Knight.findIndex(s => s.type === 'active');

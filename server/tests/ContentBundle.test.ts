@@ -173,11 +173,11 @@ describe('game rules', () => {
   const KEEPS = expect.stringContaining('keeps the ones that are live');
 
   it('travel with the sections that are off, so an import can turn one off', async () => {
-    const on = await importing({ mentoring, economy: { bagSalePercent: 25 }, guildLevels: GUILD_LEVELS });
-    expect(on.content.gameRules).toEqual({ mentoring, economy: { bagSalePercent: 25 }, guildLevels: GUILD_LEVELS });
+    const on = await importing({ mentoring, economy: { bagSalePercent: 25 }, guildLevels: GUILD_LEVELS, soloHelp: { archerPercent: 10 } });
+    expect(on.content.gameRules).toEqual({ mentoring, economy: { bagSalePercent: 25 }, guildLevels: GUILD_LEVELS, soloHelp: { archerPercent: 10 } });
     expect(on.warnings).not.toContainEqual(KEEPS);
-    const off = await importing({ mentoring: null, economy: null, guildLevels: null });
-    expect(off.content.gameRules).toEqual({ mentoring: null, economy: null, guildLevels: null });
+    const off = await importing({ mentoring: null, economy: null, guildLevels: null, soloHelp: null });
+    expect(off.content.gameRules).toEqual({ mentoring: null, economy: null, guildLevels: null, soloHelp: null });
     expect(off.warnings).not.toContainEqual(KEEPS);
   });
 

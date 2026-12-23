@@ -325,11 +325,13 @@ export { useCombatScroll } from './systems/CombatEngine.js';
 export type { CombatScrollOutcome, CombatScrollUse } from './systems/CombatEngine.js';
 
 // Game rules (world-wide numbers)
-export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeEconomy, activeGuildLevels, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
+export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeEconomy, activeGuildLevels, activeMentoring, activeSoloHelp, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
 export type { GameRules, GameRulesIssue, GameRulesSection } from './systems/GameRules.js';
 export { ECONOMY_RULE_INFO, ECONOMY_RULE_KEYS, economyProblems, salePercent } from './systems/Economy.js';
 export type { EconomyRules } from './systems/Economy.js';
 export type { WholeRuleInfo } from './systems/FieldChecks.js';
+export { MAX_SOLO_HELP_PERCENT, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, SOLO_HELP_RULE_KEYS, helpedGap, soloHelpPercent, soloHelpProblems } from './systems/SoloHelp.js';
+export type { SoloHelpRules } from './systems/SoloHelp.js';
 export { MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MENTOR_FIGHT_REACH, mentorXpPercent, mentoringProblems } from './systems/Mentoring.js';
 export type { ClientMentoring, ClientSetMentorMessage, MentoringRuleInfo, MentoringRules } from './systems/Mentoring.js';
 
@@ -1118,6 +1120,8 @@ export {
 } from './systems/GuildFinderTypes.js';
 export type { GuildActivityFilter, GuildFocus, GuildListQuery, GuildListing, GuildSizeFilter, ServerGuildListMessage } from './systems/GuildFinderTypes.js';
 export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/GuildScoreTypes.js';
+export { WEEKLY_AWAY_DAYS, isEmptyWeek, weekSummaryText } from './systems/WeekStats.js';
+export type { SavedWeekStats, WeekTotals } from './systems/WeekStats.js';
 export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
 export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
 export { GIFT_EXPIRY_MS, MAX_GOLD_GIFTS_WAITING } from './systems/SocialTypes.js';
@@ -1700,4 +1704,6 @@ export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } f
 export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildEvent, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';
 export type { ServerInfo, ServerRole } from './systems/ServerInfoTypes.js';
+export { DEFAULT_WORLD_SETTINGS, WORLD_SETTING_LIMITS, worldSettingsProblem } from './systems/WorldPlacesTypes.js';
+export type { WorldPlacesCount, WorldPlacesReport, WorldSettings } from './systems/WorldPlacesTypes.js';
 export type { ArtworkList, ArtworkRef, ContentNeeds, FileImportResult, ImportedDraft, LinkedImport, LinkedServerStatus, LinkedVersion } from './systems/ContentTransferTypes.js';

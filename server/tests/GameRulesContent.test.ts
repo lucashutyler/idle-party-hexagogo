@@ -31,7 +31,7 @@ let server: Server;
 let base: string;
 
 const RULES = { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
-const OFF = { mentoring: null, economy: null, guildLevels: null };
+const OFF = { mentoring: null, economy: null, guildLevels: null, soloHelp: null };
 
 beforeAll(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -126,6 +126,7 @@ describe('over MCP', () => {
   it.each([
     { taxes: {} }, { taxes: null }, { mentoring: { ...RULES, bonus: 1 } }, { mentoring: { ...RULES, xpPercent: 26 } }, { mentoring: { xpPercent: 5 } }, { mentoring: { ...RULES, mentorMinLevel: 12 } },
     { economy: { bagSalePercent: 0 } }, { economy: { bagSalePercent: 101 } }, { economy: {} }, { economy: { bagSalePercent: 25, tax: 1 } },
+    { soloHelp: {} }, { soloHelp: { archerPercent: 0 } }, { soloHelp: { archerPercent: 76 } }, { soloHelp: { archerPercent: 2.5 } }, { soloHelp: { wizardPercent: 10 } },
   ])('refuses %j and changes nothing', async patch => {
     expect(await call('set_game_rules', { versionId, patch })).toHaveProperty('error');
     expect((await draft()).gameRules).toEqual(OFF);
@@ -137,9 +138,12 @@ describe('over MCP', () => {
     expect(Object.keys(schema.sections)).toEqual(Object.keys(live().getGameRules()));
     expect(Object.keys(schema.sections.mentoring.fields)).toEqual(Object.keys(RULES));
     expect(Object.keys(schema.sections.guildLevels.fields)).toEqual(Object.keys(GUILD_LEVELS));
+    expect(Object.keys(schema.sections.soloHelp.fields)).toEqual(['knightPercent', 'archerPercent', 'priestPercent', 'magePercent', 'bardPercent']);
     expect(Object.keys(schema.sections.economy.fields)).toEqual(['bagSalePercent', 'marketFeePercent', 'marketHours', 'marketMaxListings']);
-    for (const example of ['set_game_rules', 'changeOneNumber', 'turnOff', 'guildLevels', 'changeGuildDailyCap', 'salePrices', 'market', 'marketFeeBackToUsual']) {
-      expect(await call('set_game_rules', { ...schema.examples[example], versionId }), example).toMatchObject({ success: true });
+    expect(schema.sections.soloHelp.description).toMatch(/guild battles.*winPct.*medianMs.*91%/);
+    expect(Object.keys(schema.examples)).toContain('soloHelp');
+    for (const [name, example] of Object.entries<Record<string, unknown>>(schema.examples)) {
+      expect(await call('set_game_rules', { ...example, versionId }), name).toMatchObject({ success: true });
     }
   });
 
@@ -318,6 +322,23 @@ describe('saving and deploying', () => {
 
     expect(await rest('PUT', '/game-rules', { taxes: null })).toMatchObject({ status: 200 });
     expect(await onDisk()).toEqual({ ...OFF, taxes: null });
+  });
+
+  it('help lone fighters class by class, and say when no monster has a level to help against', async () => {
+    expect(await call('set_game_rules', { versionId, patch: { soloHelp: { archerPercent: 10, magePercent: 25 } } })).toEqual({ success: true, gameRules: { ...OFF, soloHelp: { archerPercent: 10, magePercent: 25 } } });
+    expect(await call('set_game_rules', { versionId, patch: { soloHelp: { magePercent: null, bardPercent: 50 } } })).toMatchObject({ gameRules: { soloHelp: { archerPercent: 10, bardPercent: 50 } } });
+    const advice = async (level?: number, tier?: 'boss') => {
+      const snapshot = await draft();
+      const monsters = snapshot.monsters.map(({ level: _level, ...m }) => ({ ...m, level, tier }));
+      return (await modules.findContentAdvice({ ...snapshot, monsters } as typeof snapshot)).filter(a => a.rule === 'solo-help-no-levels').map(a => a.ids);
+    };
+    expect([await advice(), await advice(5, 'boss'), await advice(5)]).toEqual([[['soloHelp']], [['soloHelp']], []]);
+    await live().replaceAll(await draft());
+    expect(live().getGameRules().soloHelp).toEqual({ archerPercent: 10, bardPercent: 50 });
+    await call('set_game_rules', { versionId, patch: { soloHelp: null } });
+    expect(await advice()).toEqual([]);
+    await live().replaceAll(await draft());
+    expect(live().getGameRules()).toEqual(OFF);
   });
 
   it('are checked wherever they came from', async () => {

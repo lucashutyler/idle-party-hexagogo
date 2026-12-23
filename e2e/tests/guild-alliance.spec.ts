@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, allianceGuild, heroName } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, openTab, secondPlayer, signInByApi, splashGone, test } from './fixtures';
+import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, openTab, scrollTo, secondPlayer, signInByApi, splashGone, test } from './fixtures';
 
 async function check(page: Page, name: string): Promise<void> {
   await page.locator('.chat-popout-input').blur();
@@ -91,7 +91,7 @@ test('two guilds ally, talk in alliance chat, and part', async ({ page: envoy, b
   await expect(card).toContainText(heralds.name);
   await expect(card).toContainText('an alliance has no effect on guild rooms');
   await expect(card.getByRole('button')).toHaveCount(0);
-  await card.scrollIntoViewIfNeeded();
+  await scrollTo(card);
   await check(clerk, 'an ally on the guild page');
 
   for (const page of [envoy, herald, clerk]) {

@@ -626,7 +626,7 @@ button.login-button {
 .login-error {
   font-size: var(--fs-sm);
   font-weight: 700;
-  color: var(--red);
+  color: color-mix(in srgb, var(--red) 65%, var(--text-1));
 }
 
 .verify-message {

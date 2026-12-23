@@ -53,6 +53,7 @@ export function friendInvitesHtml(view: ServerFriendInvitesMessage, opts: { canS
       <div class="friend-invite-left">${left}</div>`;
   return `
     <p class="friend-invite-intro">Know someone who doesn't play yet? Send them a link. They become your friend and join your party after the tutorial. Each link brings in one person and lasts 14 days.</p>
+    ${view.worldFull && (!view.blocked || links.length > 0) ? '<p class="friend-invite-intro">The world is full. Your links still work.</p>' : ''}
     ${make}
     ${links.length > 0 ? `<div class="social-group-header">Links to send</div>${links.map((link, i) => linkHtml(link, i + 1, opts.canShare, opts.now)).join('')}` : ''}
     ${used.length > 0 ? `<div class="social-group-header">Joined from your links</div>${used.map(useHtml).join('')}` : ''}`;

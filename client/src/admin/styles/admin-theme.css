@@ -562,6 +562,15 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
   font-size: 1.6em;
   font-weight: 600;
 }
+.admin-stat-warn { color: var(--admin-warning); }
+.admin-places-bar {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: 14px;
+  margin: var(--admin-gap) 0;
+  accent-color: var(--admin-accent);
+}
 
 .admin-analytics-grid {
   display: grid;
@@ -1304,7 +1313,7 @@ body.admin-modal-open { overflow: hidden; }
   flex-wrap: wrap;
   gap: var(--admin-gap-tight);
 }
-[data-skills-class] {
+[data-skills-class], .gr-section {
   scroll-margin-top: calc(var(--admin-topbar-shown, var(--admin-topbar-height)) + var(--admin-gap));
 }
 .skills-class-desc {

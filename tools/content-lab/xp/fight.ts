@@ -54,7 +54,7 @@ function oneFight(kit: FightKit, players: Combatant[], table: XpTable, encounter
   const { monsters, zones, encounters } = content;
   const entries = encounterId ? [{ encounterId, weight: 1 }] : [];
   const instances = mod.createEncounter(table.zoneId, monsters, zones, encounters, entries, rng);
-  const state = mod.createPartyCombatState(players, instances, { pace: mod.COMBAT_PACE });
+  const state = mod.createPartyCombatState(players, instances, { pace: mod.COMBAT_PACE, soloHelp: table.kind === 'room' ? mod.activeSoloHelp?.(content.gameRules) : null });
   const horizon = mod.defaultHorizonMs(state);
   const cap = Math.max(horizon, mod.paceEngineMs(mod.COMBAT_PACE, LONG_FIGHT_CAP_REAL_MS / 1000));
   const step = mod.COMBAT_STEP_MS;

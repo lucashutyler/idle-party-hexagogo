@@ -9,6 +9,7 @@ import { emailsByDevice } from '../auth/sharedDevices.js';
 import { DelayMonitor, summarizeParties } from './liveOverview.js';
 import type { FriendInvites } from '../game/social/FriendInvites.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
+import type { WorldPlaces } from '../auth/WorldPlaces.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
@@ -18,7 +19,7 @@ import {
 } from '@idle-party-rpg/shared';
 import type {
   TileTypeDefinition, TileTypeLook, CutsceneDefinition, BossSchedule, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
-  SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, ArenaDefinition, FactionDefinition, EmoteDefinition,
+  SkillSlotType, GuildWarAdminStatus, WorldPlacesReport, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, ArenaDefinition, FactionDefinition, EmoteDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -59,6 +60,7 @@ interface AdminRouteOptions {
   accountStore: AccountStore;
   inviteListStore: InviteListStore;
   friendInvites?: FriendInvites;
+  worldPlaces?: WorldPlaces;
   apiTokenStore: ApiTokenStore;
   mcpOAuthStore: McpOAuthStore;
   adminAuth: AdminAuth;
@@ -116,7 +118,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, themeSubmissions, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, worldPlaces, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, themeSubmissions, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
   const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
   router.use(createBodyChecks(ADMIN_BODIES));
@@ -252,6 +254,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       openReports: reports?.openCount ?? 0,
       sharedDevicesToReview: deviceReviews?.unreviewedCount ?? 0,
       themesWaiting: themeSubmissions?.waitingCount ?? 0,
+      ...(worldPlaces ? { places: worldPlaces.count() } : {}),
     });
   });
 
@@ -373,6 +376,25 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     res.json({ groups: deviceReviews.groups() });
+  });
+
+  const placesReport = (places: WorldPlaces): WorldPlacesReport => ({ ...places.count(), settings: { ...places.settings }, inviteOnly: process.env.INVITE_ONLY === 'true' });
+
+  /** How full the world is, and its limit. */
+  router.get('/world-places', (_req, res) => {
+    if (!worldPlaces) { res.status(503).json({ error: 'Places are not being counted.' }); return; }
+    res.json(placesReport(worldPlaces));
+  });
+
+  /** A field left out keeps its value; a null playerCap is no limit. */
+  router.put('/world-places', adminAuth.requireSuperAdmin, async (req, res) => {
+    if (!worldPlaces) { res.status(503).json({ error: 'Places are not being counted.' }); return; }
+    const { playerCap, activeDays } = req.body as Partial<WorldPlacesReport['settings']>;
+    const problem = await worldPlaces.change({ ...(playerCap !== undefined ? { playerCap } : {}), ...(activeDays !== undefined ? { activeDays } : {}) });
+    if (problem) { res.status(400).json({ error: problem }); return; }
+    const { settings } = worldPlaces;
+    console.log(`[Admin] ${req.adminPrincipal!.label} set the player cap to ${settings.playerCap ?? 'no limit'}, counting players of the last ${settings.activeDays} days`);
+    res.json(placesReport(worldPlaces));
   });
 
   /** Invite-only beta gate: INVITE_ONLY env var + admin-managed allow list (admins are always allowed). */

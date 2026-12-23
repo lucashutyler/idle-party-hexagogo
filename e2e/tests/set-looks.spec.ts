@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { SET_EFFECTS } from '../../shared/src/systems/SetLooks';
 import type { ClientCombatSnapshot, ClientCombatUnit } from '../../shared/src/systems/CombatEvents';
 import { ADMIN_EMAIL, LOOK_SET, heroName } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, test } from './fixtures';
 
 const LOOK_NAME = LOOK_SET.breakpoints[0].look!.name;
 
@@ -139,7 +139,7 @@ test('the World Manager shows a look while it is picked', async ({ page }) => {
   for (const effect of await tier.locator('.sf-look-effect option').evaluateAll(els => els.map(el => (el as HTMLOptionElement).value).filter(Boolean))) {
     await tier.locator('.sf-look-effect').selectOption(effect);
     await expect(tier.locator('.set-look')).toHaveAttribute('data-effect', effect);
-    await tier.locator('.set-look-preview').scrollIntoViewIfNeeded();
+    await scrollTo(tier.locator('.set-look-preview'));
     await tier.locator('.sf-bp-look').screenshot({ path: test.info().outputPath(`set-look-form-${effect}.png`) });
   }
   await expect(tier.locator('.sf-look-still')).toBeVisible();

@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from '@playwright/test';
-import { enterGame, expect, expectNoSidewaysScroll, isPhone, openTab, splashGone, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoSidewaysScroll, isPhone, openTab, splashGone, test } from './fixtures';
 
 const pageScale = (page: Page): Promise<number> => page.evaluate(() => window.visualViewport!.scale);
 const mapZoom = (page: Page): Promise<string> => page.evaluate(() => {
@@ -89,6 +89,6 @@ test('fields grow with the Text size setting and still fit', async ({ page }) =>
     const widest = Math.max(...[...el.options].map(option => brush.measureText(option.text).width));
     return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - widest;
   }), 'the channel name fits').toBeGreaterThanOrEqual(0);
-  expect((await message.boundingBox())!.width).toBeGreaterThan(90);
+  expect((await boxOf(message)).width).toBeGreaterThan(90);
   await expectNoSidewaysScroll(page);
 });

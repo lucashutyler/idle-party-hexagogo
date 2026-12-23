@@ -57,7 +57,7 @@ describe('EmailSignIn', () => {
       pollLoginStatus.mockResolvedValue({ status: 'expired', error: 'That invite link is gone.' });
       signIn.start('L1');
       await tick();
-      expect(outcomes.expired).toHaveBeenCalledWith('That invite link is gone.');
+      expect(outcomes.expired).toHaveBeenCalledWith(expect.objectContaining({ error: 'That invite link is gone.' }));
     });
 
     it('reports an expired sign-in', async () => {

@@ -71,6 +71,16 @@ describe('invite a friend window', () => {
     expect(unnamedControls()).toEqual([]);
   });
 
+  it('says that links still work while the world is full, but not to somebody who can\'t make one', () => {
+    const t = open();
+    t.answer();
+    expect(text()).not.toContain('full');
+    t.answer({ worldFull: true });
+    expect(text()).toContain('The world is full. Your links still work.');
+    t.answer({ worldFull: true, blocked: 'Finish the tutorial first.' });
+    expect(text()).not.toContain('full');
+  });
+
   it('keeps the keyboard in the window and says what happened', async () => {
     browser({});
     const t = open();

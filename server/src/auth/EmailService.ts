@@ -160,6 +160,7 @@ const CATEGORY_COPY: Readonly<Partial<Record<NotificationCategory, { news: strin
   trade: { news: 'trades and crafting requests', button: 'Answer in the game' },
   world_event: { news: 'the world', button: 'Go and see' },
   quest: { news: 'your quests', button: 'See your quests' },
+  weekly: { news: 'your week', button: 'Open Idle Party RPG' },
   system: { news: 'the game', button: 'Open Idle Party RPG' },
 };
 const SUMMARY_COPY = { news: 'the game', button: 'Open Idle Party RPG' };

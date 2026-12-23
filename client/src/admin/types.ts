@@ -29,6 +29,7 @@ import type {
   FactionDefinition,
   EmoteDefinition,
   GameRules,
+  WorldPlacesCount,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -41,6 +42,7 @@ export interface OverviewData {
   /** Groups of accounts sharing a device that nobody has looked at. */
   sharedDevicesToReview: number;
   themesWaiting: number;
+  places?: WorldPlacesCount;
 }
 
 export interface SessionRecord {
@@ -216,7 +218,7 @@ export const TABS: TabDef[] = [
   { id: 'gifts',      label: 'Gifts',      icon: '♥' },
   { id: 'broadcast',  label: 'Broadcast',  icon: '◉' },
   { id: 'market',     label: 'Market',     icon: '⇄' },
-  { id: 'invite-list', label: 'Invite List', icon: '✉' },
+  { id: 'invite-list', label: 'New players', icon: '✉' },
   { id: 'monsters',   label: 'Monsters',   icon: '☠' },
   { id: 'items',      label: 'Items',      icon: '❖' },
   { id: 'sets',       label: 'Sets',       icon: '✦' },

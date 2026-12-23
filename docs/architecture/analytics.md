@@ -24,6 +24,7 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 - Time counts only while the page is visible, in stretches of at most 90 seconds. A desktop left open on Battle does count.
 - Events go to `POST /api/activity` three seconds after the first, every minute while visible, and by `sendBeacon` when the page is hidden. The path avoids the word "analytics" because ad blockers drop it.
 - 30 minutes hidden, or without events, ends a visit.
+- `login:full` and `username:full` count people a full world turned away, not those who only saw the notice.
 
 **Adding a screen or window**: add its id to `ANALYTICS_VIEWS`, then report it as above. The server drops ids it doesn't know.
 

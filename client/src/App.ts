@@ -1,7 +1,7 @@
 import type { CodexCutscene } from '@idle-party-rpg/shared';
 import { GameClient } from './network/GameClient';
 import { WorldCache } from './network/WorldCache';
-import { getSession, loginWithEmail, lookUpInvite, verifyToken, setUsername } from './network/AuthClient';
+import { getSession, loginWithEmail, logout, lookUpInvite, verifyToken, setUsername } from './network/AuthClient';
 import type { LoginStatusResult } from './network/AuthClient';
 import { startActivityTracking } from './network/ActivityTracker';
 import { EmailSignIn } from './network/EmailSignIn';
@@ -102,9 +102,10 @@ export class App {
   private chatPopout?: ChatPopout;
   private emailSignIn = new EmailSignIn({
     approved: (result) => this.enterAfterSignIn(result),
-    expired: (reason) => {
-      this.loginScreen.showExpired(reason);
-      if (reason) void this.showOpenedInvite();
+    expired: ({ error, worldFull }) => {
+      if (error && worldFull) this.loginScreen.showTurnedAway(error);
+      else this.loginScreen.showExpired(error);
+      if (error) void this.showOpenedInvite();
     },
     suspended: (email) => this.showSuspensionScreen(email),
   });
@@ -185,11 +186,14 @@ export class App {
     // Username choice screen
     this.usernameScreen = new UsernameScreen('screen-username', (username) => {
       this.handleUsernameChoice(username);
+    }, () => {
+      this.signInAsSomeoneElse();
     });
     this.screenManager.register('username', document.getElementById('screen-username')!, this.usernameScreen);
 
     void loadServerInfo().then(info => {
       if (!info) return;
+      if (info.worldFull) this.loginScreen.showWorldFull();
       if (info.role !== 'staging') return;
       showTestServer();
       this.loginScreen.useInstantSignIn();
@@ -290,7 +294,8 @@ export class App {
             this.screenManager.switchTo('username');
           }
         } else {
-          this.loginScreen.showError(verify.error ?? 'Verification failed');
+          if (verify.error && verify.worldFull) this.loginScreen.showTurnedAway(verify.error);
+          else this.loginScreen.showError(verify.error ?? 'Verification failed');
           this.loginScreen.setLoading(false);
           await this.showOpenedInvite();
         }
@@ -376,7 +381,12 @@ export class App {
       const result = await setUsername(username, pendingInviteCode());
 
       if (result.error) {
-        this.usernameScreen.showError(result.error);
+        if (result.worldFull) {
+          this.usernameScreen.showTurnedAway(result.error);
+          this.loginScreen.showWorldFull();
+        } else {
+          this.usernameScreen.showError(result.error);
+        }
         this.usernameScreen.setLoading(false);
         return;
       }
@@ -387,6 +397,19 @@ export class App {
       this.usernameScreen.showError('Could not connect to server');
       this.usernameScreen.setLoading(false);
     }
+  }
+
+  private async signInAsSomeoneElse(): Promise<void> {
+    this.usernameScreen.setLoading(true);
+    try {
+      await logout();
+    } catch {
+      this.usernameScreen.showError('Could not connect to server');
+      this.usernameScreen.setLoading(false);
+      return;
+    }
+    this.screenManager.switchTo('login');
+    await this.showOpenedInvite();
   }
 
   private async connectAndEnterGame(): Promise<void> {

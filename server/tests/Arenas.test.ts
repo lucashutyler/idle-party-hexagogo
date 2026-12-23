@@ -781,8 +781,10 @@ describe('JsonArenaStore', () => {
       await writeFile(join(dir, 'arena.json'), text);
       expect(await store.load()).toBeUndefined();
       expect(await store.load()).toBeUndefined();
+      const aside = (await readdir(dir)).filter(name => name.includes('unreadable'));
+      expect(aside).toHaveLength(1);
+      await rm(join(dir, aside[0]));
     }
-    expect((await readdir(dir)).filter(name => name.includes('unreadable'))).toHaveLength(2);
   });
 
   it('keeps the logs it is told to, and reads no other file', async () => {
