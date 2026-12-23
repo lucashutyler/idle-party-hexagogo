@@ -37,6 +37,7 @@ function makeSnapshot(): ContentSnapshot {
     }],
     mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
     themes: [testTheme()],
+    gameRules: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
     cutscenes: [{
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
       triggers: [{ kind: 'enter_room', roomId: 'b' }, { kind: 'npc_talk', npcId: 'bob' }],
@@ -73,7 +74,7 @@ describe('diffSnapshots', () => {
     const seen = new Set<string>();
     for (const type of CONTENT_SECTIONS) {
       const listOf = (s: ContentSnapshot): Record<string, unknown>[] =>
-        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' || type === 'guildWar' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
+        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' || type === 'guildWar' ? [s.world] : type === 'gameRules' ? [s.gameRules!.mentoring] : s[type]) as unknown as Record<string, unknown>[];
 
       if (type === 'mapScenery') before.world.maps.push({ ...before.world.maps[0], id: 'extra' });
       const changed = structuredClone(before);
@@ -83,6 +84,14 @@ describe('diffSnapshots', () => {
       expect(diffSnapshots(before, changed), type).toMatchObject([{ type, added: 0, removed: 0, changed: 1 }]);
       seen.add(type);
       if (type === 'world' || type === 'guildWar') continue;
+      if (type === 'gameRules') {
+        const off = { ...before, gameRules: { mentoring: null } };
+        const economy = { ...before, gameRules: { ...before.gameRules, economy: { bagSalePercent: 25 } } };
+        expect(diffSnapshots(before, economy)).toMatchObject([{ type, added: 1, removed: 0, changed: 0, entries: [{ id: 'economy', name: 'Economy' }] }]);
+        expect(diffSnapshots(off, before)).toMatchObject([{ type, added: 1, removed: 0, changed: 0, entries: [{ id: 'mentoring', name: 'Mentoring' }] }]);
+        expect(diffSnapshots(before, off)).toMatchObject([{ type, added: 0, removed: 1, changed: 0 }]);
+        continue;
+      }
 
       const added = structuredClone(before);
       listOf(added).push({ ...listOf(before)[0], id: 'extra', className: 'Extra', col: 90, itemIds: [], transitions: undefined });
@@ -125,7 +134,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -219,6 +228,18 @@ describe('content advice', () => {
     const [encounter] = snapshot.encounters!;
     Object.assign(encounter, { type: 'random', monsterPool: [{ monsterId: snapshot.monsters[0].id, min: 1, max: 1e17 }] });
     expect(await rules(snapshot)).toEqual({ 'encounter-count-unusable': [encounter.id] });
+  });
+
+  it('points out a shop whose price is below what the item sells back for', async () => {
+    const snapshot = makeSnapshot();
+    const [stall] = snapshot.shops!;
+    snapshot.items[0].value = 100;
+    stall.inventory = [{ itemId: snapshot.items[0].id, price: 50 }];
+    expect((await rules(snapshot))['shop-price-below-value']).toEqual(['stall']);
+    snapshot.gameRules = { economy: { bagSalePercent: 25 } };
+    expect(await rules(snapshot)).not.toHaveProperty('shop-price-below-value');
+    snapshot.shops!.push({ id: 'other', name: 'Other', inventory: [], buybackPercent: 60 });
+    expect((await rules(snapshot))['shop-price-below-value']).toEqual(['stall']);
   });
 
   it('names what nothing uses, what has no price and what drops nothing', async () => {

@@ -51,6 +51,8 @@ export interface GuildListing {
   /** Members who are on now or came online in the last 7 days. */
   activeThisWeek: number;
   averageLevel: number;
+  /** The guild's own level; absent in a world without guild levels. */
+  guildLevel?: number;
   focus?: GuildFocus;
 }
 

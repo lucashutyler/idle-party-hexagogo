@@ -1,5 +1,5 @@
 import {
-  DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_LOG_CAP, GUILD_BANK_LOG_KEEP_MS, GUILD_BANK_MAX_STACK, GUILD_BANK_SLOTS, MAX_GOLD, NO_GUILD_BANK_LIMIT, guildBankDay, parseGuildBankLimits,
+  DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_LOG_CAP, GUILD_BANK_LOG_KEEP_MS, GUILD_BANK_MAX_STACK, MAX_GOLD, NO_GUILD_BANK_LIMIT, guildBankDay, parseGuildBankLimits,
 } from '@idle-party-rpg/shared';
 import type { GuildBankLimit, GuildBankLogEntry, ItemStack } from '@idle-party-rpg/shared';
 import type { GuildBankData, GuildData, HeldWarReward } from './GuildStore.js';
@@ -40,7 +40,8 @@ export class GuildBanks {
   depositRefusal(guild: GuildData, { itemId, amount }: GuildBankMove): string | null {
     const held = this.held(guild, itemId);
     if (itemId === null) return held + amount > MAX_GOLD ? 'The guild bank can\'t hold that much gold.' : null;
-    if (held === 0 && (guild.bank?.items.length ?? 0) >= GUILD_BANK_SLOTS) return `The guild bank is full (${GUILD_BANK_SLOTS} kinds of item).`;
+    const { bankSlots } = this.guilds.limitsOf(guild);
+    if (held === 0 && (guild.bank?.items.length ?? 0) >= bankSlots) return `The guild bank is full (${bankSlots} kinds of item).`;
     if (held + amount > GUILD_BANK_MAX_STACK) return `The guild bank can only hold ${GUILD_BANK_MAX_STACK.toLocaleString('en-US')} of one item.`;
     return null;
   }
@@ -99,7 +100,7 @@ export class GuildBanks {
   private roomFor(guild: GuildData, itemId: string | null): number {
     const held = this.held(guild, itemId);
     if (itemId === null) return Math.max(0, MAX_GOLD - held);
-    if (held === 0 && (guild.bank?.items.length ?? 0) >= GUILD_BANK_SLOTS) return 0;
+    if (held === 0 && (guild.bank?.items.length ?? 0) >= this.guilds.limitsOf(guild).bankSlots) return 0;
     return Math.max(0, GUILD_BANK_MAX_STACK - held);
   }
 

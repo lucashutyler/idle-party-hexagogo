@@ -29,15 +29,16 @@ export interface PlayerViewRecord extends Omit<PlayerView, 'open'> {
 /** A new state field stays out of views until someone adds it here. */
 const VISIBLE_STATE = [
   'party', 'battle', 'unlocked', 'mapSize', 'currentMapId', 'otherPlayers', 'combatLog', 'battleCount', 'character', 'zone', 'zoneName',
-  'itemDefinitions', 'setDefinitions', 'shopDefinition', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
+  'itemDefinitions', 'setDefinitions', 'shopDefinition', 'sellPercent', 'bagSellPercent', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
   'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'xpGauge', 'guildWarRooms',
+  'dungeonFinder', 'dungeonFinderNote',
 ] as const satisfies readonly (keyof ServerStateMessage)[];
 
 const VISIBLE_SOCIAL = [
   'friends', 'incomingFriendRequests', 'outgoingFriendRequests', 'guild', 'guildMembers', 'guildInvites', 'guildWarRev', 'outgoingGuildInvites',
-  'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildEvents', 'party', 'pendingInvites', 'outgoingPartyInvites',
-  'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'recentPartyMembers',
+  'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildLevel', 'guildEvents', 'party', 'pendingInvites', 'outgoingPartyInvites',
+  'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'mentoring', 'recentPartyMembers',
   'onlinePlayers', 'allPlayers', 'proposedTrades', 'mailbox', 'commissions', 'commissionCrafters',
 ] as const satisfies readonly (keyof ClientSocialState)[];
 

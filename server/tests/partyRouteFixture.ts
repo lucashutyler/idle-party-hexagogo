@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { offsetToCube, xpForNextLevel } from '@idle-party-rpg/shared';
-import type { QuestDefinition, RoomEntryRequirements, TileTypeDefinition, WorldData, WorldTileDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, QuestDefinition, RoomEntryRequirements, TileTypeDefinition, WorldData, WorldTileDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
 import WebSocket from 'ws';
 import { PlayerManager } from '../src/game/PlayerManager.js';
 import { WorldGrids } from '../src/game/WorldGrids.js';
@@ -61,6 +61,7 @@ export interface RouteWorldOptions {
   walls?: RoomKey[];
   /** One-way doors, from a room to another, on any map. */
   doors?: { from: RoomKey; to: RoomKey }[];
+  dungeon?: { definition: DungeonDefinition; entrance: RoomKey };
 }
 
 function makeWorld(opts: RouteWorldOptions): WorldData {
@@ -74,6 +75,7 @@ function makeWorld(opts: RouteWorldOptions): WorldData {
       type: opts.walls?.includes(key) ? 'cliff' : 'plains',
       zone: ZONE_ID,
       name,
+      ...(opts.dungeon?.entrance === key ? { dungeonId: opts.dungeon.definition.id } : {}),
       ...(opts.gates?.[key] ? { entryRequirements: opts.gates[key] } : {}),
       ...(transitions.length > 0 ? { transitions } : {}),
     };
@@ -97,7 +99,7 @@ function makeWorld(opts: RouteWorldOptions): WorldData {
   };
 }
 
-function fakeContent(world: WorldData): ContentStore {
+function fakeContent(world: WorldData, dungeon?: DungeonDefinition): ContentStore {
   const quests = { [SEAL_QUEST.id]: SEAL_QUEST };
   return {
     getStartTile: () => world.startTile,
@@ -126,8 +128,8 @@ function fakeContent(world: WorldData): ContentStore {
     getAllQuests: () => quests,
     getTutorialQuestId: () => null,
     getQuest: (id: string) => quests[id as keyof typeof quests],
-    getDungeon: () => undefined,
-    getAllDungeons: () => ({}),
+    getDungeon: (id: string) => (id === dungeon?.id ? dungeon : undefined),
+    getAllDungeons: () => (dungeon ? { [dungeon.id]: dungeon } : {}),
     getHenchman: () => undefined,
     ...fakeSkillContent(),
   } as unknown as ContentStore;
@@ -178,7 +180,7 @@ export interface RouteWorld {
 /** Every named player is a Knight with a solo party at home. */
 export async function setupRouteWorld(usernames: string[], opts: RouteWorldOptions = {}): Promise<RouteWorld> {
   const world = makeWorld(opts);
-  const content = fakeContent(world);
+  const content = fakeContent(world, opts.dungeon?.definition);
   const grids = new WorldGrids(content);
   const pm = new PlayerManager(grids, content, new GuildStore(), fakeAccounts(usernames), fakeStore());
   const sessions: Record<string, PlayerSession> = {};

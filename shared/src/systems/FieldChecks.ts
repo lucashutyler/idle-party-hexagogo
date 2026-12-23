@@ -21,6 +21,15 @@ export function isWhole(value: unknown, min: number, max: number): value is numb
   return Number.isInteger(value) && isBetween(value, min, max);
 }
 
+export interface WholeRuleInfo { label: string; description: string; min: number; max: number }
+
+/** Problems of an object whose fields are all whole numbers, every one of them needed. */
+export function wholeRuleProblems(raw: unknown, info: Readonly<Record<string, WholeRuleInfo>>): string[] {
+  if (!isFields(raw)) return ['must be an object.'];
+  const wrong = Object.entries(info).filter(([key, { min, max }]) => !isWhole(raw[key], min, max));
+  return [...unknownFields(raw, Object.keys(info), 'It'), ...wrong.map(([key, { min, max }]) => `${key} must be a whole number from ${min} to ${max}.`)];
+}
+
 export function unknownFields(value: Fields, known: readonly string[], label: string): string[] {
   const extra = Object.keys(value).filter(key => !known.includes(key));
   return extra.length > 0 ? [`${label} has unknown field(s): ${extra.join(', ')}.`] : [];

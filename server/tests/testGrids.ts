@@ -39,6 +39,7 @@ export function fakeSkillContent() {
     getAllWorldEvents: () => ({}),
     getAllCutscenes: () => ({}),
     getAllLore: () => ({}),
+    getGameRules: () => ({}),
     hasTimedRoomEffects: () => false,
   };
 }

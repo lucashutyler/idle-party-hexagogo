@@ -32,7 +32,7 @@ import { textScale } from './textSize';
 import { reducedMotion } from './motion';
 import { escapeHtml } from './ItemIcon';
 import { setHtml } from './render';
-import { LOCKED_DETAIL, ROOM_ICONS, getRoomActions, lockTravel, questMarks, questPipClass } from './RoomActions';
+import { LOCKED_DETAIL, ROOM_ICONS, compactActions, getRoomActions, lockTravel, questMarks, questPipClass } from './RoomActions';
 import type { QuestMarks, RoomAction } from './RoomActions';
 import { mainBeaconRooms, pendingVisitTargets, questMarkerKey } from './QuestTargets';
 import type { VisitTarget } from './QuestTargets';
@@ -44,7 +44,7 @@ import { edgeArrowPlacement } from './mapEdgeArrow';
 import type { ScreenRect } from './mapEdgeArrow';
 import { spokenRoom } from './mapCursor';
 import { isPageZoomed } from './pageZoom';
-import { guildTagOf, wantsPartyOf } from './guildTag';
+import { guildTagOf, mentorOf, wantsPartyOf } from './guildTag';
 import { lookBookOf } from './tileLooks';
 
 export interface TileClickInfo {
@@ -61,7 +61,7 @@ export interface TileClickInfo {
   isUnlocked: boolean;
   isSameZone: boolean;
   isCurrentTile: boolean;
-  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean }[];
+  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean; mentor?: boolean }[];
   partyMemberUsernames: string[];
   dungeonId?: string;
   /** Titles of the main-story quests the room is marked in gold for. */
@@ -80,7 +80,6 @@ const MIN_ZOOM = 0.4;
 /** Kept clear around the party and a searched room when both are shown. */
 const FIT_MARGIN_PX = 40;
 const TOOLTIP_MONSTERS = 3;
-const UNKNOWN_DOOR_TEXT = "A door to a room you haven't found";
 const MAX_ZOOM = 2.5;
 /** A pinch from about this far out, squeezed to this share of where it began, asks for more than the map has. */
 const PAST_END_FROM = MIN_ZOOM * 1.1;
@@ -118,7 +117,6 @@ const ART_VIEW_MARGIN = HEX_SIZE * 2;
 
 const LABEL_CLEAR_X_PX = 72;
 const LABEL_CLEAR_Y_PX = 30;
-const MAX_MARKER_ICONS = 3;
 const MARKER_ICON_HALF_W = 9;
 const MARKER_PAD_HALF_W = 6;
 const MARKER_HALF_H = 11;
@@ -621,10 +619,7 @@ export class ThreeWorldMap {
     const info = this.getTileInfo(room.col, room.row);
     if (!info) return '';
     const key = `${room.col},${room.row}`;
-    const offers = (this.roomActions.get(key) ?? []).map(action => {
-      const unknownDoor = action.kind === 'travel' && !this.worldCache.isRoomFound(action.targetId);
-      return `${unknownDoor ? UNKNOWN_DOOR_TEXT : action.name}${action.locked ? ', locked' : ''}`;
-    });
+    const offers = (this.roomActions.get(key) ?? []).map(action => `${action.name}${action.locked ? ', locked' : ''}`);
     return spokenRoom({
       room,
       found: info.isUnlocked ? {
@@ -816,7 +811,7 @@ export class ThreeWorldMap {
     const playersHere = isSameZone
       ? this.lastOtherPlayers
         .filter(p => p.col === col && p.row === row)
-        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName, wantsParty: wantsPartyOf(this.lastSocial, p.username) }))
+        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName, wantsParty: wantsPartyOf(this.lastSocial, p.username), mentor: mentorOf(this.lastSocial, p.username) }))
       : [];
     const mainStory = this.beaconsByRoom.get(`${col},${row}`);
     const partyFog = this.partyFogRooms.has(`${col},${row}`);
@@ -1475,8 +1470,7 @@ export class ThreeWorldMap {
     if (guildLine) lines.push(guildLine);
     for (const action of this.roomActions.get(key) ?? []) {
       const detail = action.locked ? LOCKED_DETAIL : action.detail;
-      const unknownDoor = action.kind === 'travel' && !this.worldCache.isRoomFound(action.targetId);
-      lines.push(`${action.icon} ${unknownDoor ? UNKNOWN_DOOR_TEXT : action.name}${detail ? ` · ${detail}` : ''}`);
+      lines.push(`${action.icon} ${action.name}${detail ? ` · ${detail}` : ''}`);
     }
     const met = def ? this.monsterLookup?.(def) : null;
     if (met) lines.push(`${MONSTERS_ICON} ${metMonstersText(met, TOOLTIP_MONSTERS)}`);
@@ -2176,20 +2170,18 @@ export class ThreeWorldMap {
     marker.style.left = `${p.x}px`;
     marker.style.top = `${p.y + HEX_SIZE * 0.55}px`;
 
-    const exits = actions.filter(a => a.kind === 'travel');
-    const firstExit = exits.find(a => !a.locked) ?? exits[0];
-    const icons = [...actions.filter(a => a.kind !== 'travel'), ...(firstExit ? [firstExit] : [])];
-    this.markerSpots.push({ x: p.x, y: p.y + HEX_SIZE * 0.55, icons: Math.min(icons.length, MAX_MARKER_ICONS + 1) });
-    for (const action of icons.slice(0, MAX_MARKER_ICONS)) {
+    const { shown, more: left } = compactActions(actions);
+    this.markerSpots.push({ x: p.x, y: p.y + HEX_SIZE * 0.55, icons: shown.length + (left > 0 ? 1 : 0) });
+    for (const action of shown) {
       const icon = document.createElement('span');
       icon.className = ['three-map-marker-icon', questPipClass(action), action.locked ? 'travel-lock-pip' : ''].filter(Boolean).join(' ');
       icon.textContent = action.icon;
       marker.appendChild(icon);
     }
-    if (icons.length > MAX_MARKER_ICONS) {
+    if (left > 0) {
       const more = document.createElement('span');
       more.className = 'three-map-marker-more';
-      more.textContent = `+${icons.length - MAX_MARKER_ICONS}`;
+      more.textContent = `+${left}`;
       marker.appendChild(more);
     }
     return marker;

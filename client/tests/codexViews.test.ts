@@ -141,6 +141,13 @@ describe('item entry', () => {
     expect(links(el)).toEqual(['item:pelt', 'item:thread', 'room:g_wood']);
   });
 
+  it('counts enhanced copies as the item they were made from', () => {
+    const state = codexState();
+    Object.assign(state.character!, { inventory: { blade: 1, 'blade~u1': 2 }, equipment: { mainhand: 'blade~sruby' } });
+    const blade = render(codexEntryHtml({ kind: 'item', id: 'blade' }, { ...ctx(), state }, false));
+    expect(text(blade.querySelector('.codex-owned'))).toBe('You have 3 · Equipped');
+  });
+
   it('marks an equipped item and says when nothing is known of where it comes from', () => {
     const blade = render(codexEntryHtml({ kind: 'item', id: 'blade' }, ctx(), false));
     expect(text(blade.querySelector('.codex-owned'))).toBe('Equipped');

@@ -1,14 +1,14 @@
 import {
   ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
-  mapSceneryProblems,
+  mapSceneryProblems, GAME_RULES_SECTIONS,
   tileLookProblems,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
   GuildWarSettings, HarvestNode, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
-  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition,
-  TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition,
+  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, ShopItem, SkillDefinition,
+  TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition, GameRulesSection,
 } from '@idle-party-rpg/shared';
 import { z } from 'zod';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -136,8 +136,9 @@ const set = object<SetDefinition>({
 });
 
 const shop = object<ShopDefinition>({
-  id: safeId, name, inventory: list(z.strictObject({ itemId: safeId, price: number }), 5000),
+  id: safeId, name, inventory: list(object<ShopItem>({ itemId: safeId, price: number.optional() }), 5000),
   henchmanIds: ids(1000).optional(), services: list(z.strictObject({ recipeId: safeId, price: number })).optional(),
+  markupPercent: number.optional(), buybackPercent: number.optional(),
 });
 
 const henchman = object<HenchmanDefinition>({
@@ -308,6 +309,7 @@ const selfChecked = (problemsOf: (entry: unknown) => string[], idField: RegExp) 
 const cutscene = selfChecked(cutsceneProblems, /id$/i);
 const lore = selfChecked(loreProblems, /id$/i);
 const theme = selfChecked(themeProblems, /^id$/);
+export const gameRulesShape = (section: GameRulesSection): z.ZodType => selfChecked(GAME_RULES_SECTIONS[section].problemsOf, /id$/i);
 /** Every map has at most one entry, under its own id. */
 const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes|usualGround)$/);
 
@@ -332,8 +334,8 @@ export interface SectionShape {
   keptWhenAbsent?: true;
 }
 
-/** Typed so a new snapshot key fails to compile until it is listed. */
-export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'world'>, SectionShape>> = {
+/** Every list in a snapshot. Typed so a new snapshot key fails to compile until it is listed. */
+export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'world' | 'gameRules'>, SectionShape>> = {
   monsters: { entry: monster, max: 10_000 },
   items: { entry: item, max: 10_000 },
   zones: { entry: zone, max: 10_000 },

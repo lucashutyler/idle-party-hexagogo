@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_FINDER_DUNGEONS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
 import { MAX_ACTION_ORDER_LENGTH, MAX_SELL_LINES, MAX_WAR_FIGHTERS } from '@idle-party-rpg/shared';
 import type { ClientMessage } from '@idle-party-rpg/shared';
 
@@ -84,9 +85,9 @@ const SCHEMAS = {
   delete_loadout: withId,
   apply_loadout: withId,
 
-  shop_buy: withItem,
-  shop_sell: message({ itemId: id, quantity: whole }),
-  shop_sell_many: message({ lines: z.array(z.looseObject({ itemId: id, quantity: whole })).max(MAX_SELL_LINES * 2) }),
+  shop_buy: message({ itemId: id, seenPrice: z.number().optional() }),
+  shop_sell: message({ itemId: id, quantity: whole, seenPercent: whole.optional() }),
+  shop_sell_many: message({ lines: z.array(z.looseObject({ itemId: id, quantity: whole })).max(MAX_SELL_LINES * 2), seenPercent: whole.optional() }),
   salvage_items: message({ itemId: id, quantity: whole }),
   learn_recipe: withItem,
   craft_queue: message({ recipeId: id, choice: enhanceChoice.nullish(), destinationTileId: id.optional() }),
@@ -153,6 +154,8 @@ const SCHEMAS = {
   cancel_guild_event: withId,
   answer_guild_event: message({ id, answer: shortText }),
   request_guild_achievements: empty,
+  request_guild_progress: withGuild,
+  buy_guild_perk: message({ guildId: id, perkId: id, cost: whole }),
   request_guild_war: empty,
   set_guild_war_ready: message({ ready: z.boolean() }),
   set_guild_war_team: message({ roomId: id, fighters: z.array(z.looseObject({ username: playerName, position: whole.min(0).max(8) })).max(MAX_WAR_FIGHTERS) }),
@@ -175,10 +178,15 @@ const SCHEMAS = {
   revoke_party_invite: withPlayer,
   stop_party_trip: empty,
   request_party_join: withPlayer,
+  join_dungeon_finder: message({ dungeonIds: z.array(id).min(1).max(MAX_FINDER_DUNGEONS), minSize: whole.min(MIN_FINDER_PARTY_SIZE).max(MAX_PARTY_SIZE).optional() }),
+  leave_dungeon_finder: empty,
+  answer_dungeon_offer: message({ groupId: id, accept: z.boolean() }),
+  ready_dungeon_group: message({ groupId: id, ready: z.boolean() }),
   withdraw_party_join_request: empty,
   accept_party_join_request: message({ username: playerName, pickUp: z.boolean().optional() }),
   decline_party_join_request: withPlayer,
   set_party_auto_accept: message({ autoAccept: z.looseObject({}) }),
+  set_mentor: message({ enabled: z.boolean() }),
   leave_party: empty,
   kick_party_member: withPlayer,
   set_party_grid_position: message({ position: whole, henchmanInstanceId: id.nullish() }),

@@ -128,7 +128,7 @@ export function itemPreviewHtml(item: ItemDefinition, skills: Record<string, Ski
     }).join('');
     return `<tr><th scope="row">${label}</th>${cells}</tr>`;
   });
-  rows.push(`<tr><th scope="row">Sells for</th>${copies.map(copy => `<td>${copy.value ?? 1}g</td>`).join('')}</tr>`);
+  rows.push(`<tr><th scope="row">Value</th>${copies.map(copy => `<td>${copy.value ?? 1}g</td>`).join('')}</tr>`);
 
   const backwards = STATS.filter(s => (item[s.min] ?? 0) > (item[s.max] ?? 0)).map(s => s.label);
   const resists = [...STATUS_RESIST_FIELDS, ...ELEMENT_RESIST_FIELDS].some(field => (item[field] ?? 0) > 0);

@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, test } from './fixtures';
-import { heroName } from '../world';
+import { ENHANCED_VEST, heroName } from '../world';
 
 const project = (): string => test.info().project.name;
 
@@ -113,6 +113,11 @@ test('party and people', async ({ page, browser }) => {
   await expectModalKeyboard(page, row, menu);
   await row.click();
   await checkWindow(page, 'player menu');
+  await menu.getByRole('button', { name: 'View Player' }).click();
+  await page.locator(`.profile-slot-square[data-item-id="${ENHANCED_VEST}"]`).click();
+  const vest = page.getByRole('dialog', { name: 'Leather Vest +1' });
+  await expect(vest).toContainText('Sockets: Test Ruby');
+  await checkWindow(page, 'item on a profile');
   await mate.context().close();
 });
 

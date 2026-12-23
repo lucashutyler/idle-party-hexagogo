@@ -318,11 +318,21 @@ export {
 } from './systems/ConsumableTypes.js';
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
 
+// Game rules (world-wide numbers)
+export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeEconomy, activeGuildLevels, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
+export type { GameRules, GameRulesIssue, GameRulesSection } from './systems/GameRules.js';
+export { ECONOMY_RULE_INFO, ECONOMY_RULE_KEYS, economyProblems, salePercent } from './systems/Economy.js';
+export type { EconomyRules } from './systems/Economy.js';
+export type { WholeRuleInfo } from './systems/FieldChecks.js';
+export { MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MENTOR_FIGHT_REACH, mentorXpPercent, mentoringProblems } from './systems/Mentoring.js';
+export type { ClientMentoring, ClientSetMentorMessage, MentoringRuleInfo, MentoringRules } from './systems/Mentoring.js';
+
 // Fight modifiers (world events, room effects, boosters)
 export {
   REWARD_FIELDS,
   MAX_EVENT_REWARD_PERCENT,
   MAX_BOOSTER_REWARD_PERCENT,
+  MAX_MENTOR_XP_PERCENT,
   MAX_EVENT_MONSTER_PERCENT,
   ROOM_EFFECT_STATS,
   MAX_ROOM_EFFECT_PERCENT,
@@ -470,6 +480,8 @@ export {
   hasUnequipped,
   ownsItem,
   getEquippedItemIds,
+  getEquippedBaseIds,
+  holdsAnyCopy,
   getOwnedItemIds,
   listUnequippedEntries,
 } from './systems/InventoryView.js';
@@ -755,6 +767,7 @@ export {
   mergeSetBonusesIntoEquip,
   getSetInfoForItem,
   getSetsForItem,
+  getSetsWithPieces,
   getSetBonusText,
   getSetDisplayName,
   setAppliesToClass,
@@ -775,8 +788,10 @@ export type {
   ShopService,
   ShopDefinition,
   ShopSummary,
+  PricedShop,
+  PricedShopItem,
 } from './systems/ShopTypes.js';
-export { toShopSummary } from './systems/ShopTypes.js';
+export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopPriceProblems, toShopSummary } from './systems/ShopTypes.js';
 
 export type {
   HenchmanDefinition,
@@ -960,6 +975,7 @@ export {
   distinctClassProblems,
   distinctClassRuleText,
   validateDungeonEntry,
+  takesPlainCopy,
   rollDungeonRewards,
   rewardAppliesToClass,
 } from './systems/DungeonTypes.js';
@@ -974,6 +990,7 @@ export type {
   DungeonRunResult,
   DungeonLoot,
   DungeonLootItem,
+  DungeonEntryItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
 
@@ -1038,6 +1055,16 @@ export type { GuildEventAnswer, GuildEventInfo, GuildEventReply } from './system
 export { GUILD_ACHIEVEMENTS } from './systems/GuildAchievementTypes.js';
 export type { GuildAchievementDefinition, GuildAchievementMeasure, GuildAchievementView, ServerGuildAchievementsMessage } from './systems/GuildAchievementTypes.js';
 
+// Guild levels and perks
+export {
+  BASE_GUILD_LIMITS, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON,
+  MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES, guildLevelAt, guildLevelsProblems, guildLimits, guildPerkNeeds, guildPointsAt, guildPointsLeft,
+} from './systems/GuildLevels.js';
+export type {
+  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkDefinition, GuildPerkEffect,
+  GuildPerkEffectKind, GuildPerkStanding, GuildPerkView, ServerGuildProgressMessage,
+} from './systems/GuildLevels.js';
+
 // Guild types
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';
 export {
@@ -1054,6 +1081,11 @@ export type {
 
 // Social types
 export { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, isBlockedUser, partyInviteExpiresAt } from './systems/SocialTypes.js';
+export { DEFAULT_FINDER_PARTY_SIZE, MAX_FINDER_DUNGEONS, MIN_FINDER_PARTY_SIZE } from './systems/DungeonFinderTypes.js';
+export type {
+  ClientAnswerDungeonOfferMessage, ClientDungeonFinderMessage, ClientJoinDungeonFinderMessage, ClientLeaveDungeonFinderMessage, ClientReadyDungeonGroupMessage,
+  DungeonFinderGroup, DungeonFinderMember, DungeonFinderOffer, DungeonFinderQueued, DungeonFinderSeat, DungeonFinderState,
+} from './systems/DungeonFinderTypes.js';
 export { PARTY_INVITES_PER_MEMBER, cappedInvites, PARTY_JOIN_REQUEST_TTL_MS, MAX_AUTO_ACCEPT_USERS, sanitizePartyAutoAccept, autoAcceptMatches, isAutoAcceptOn } from './systems/SocialTypes.js';
 export { CHAT_BUCKETS, SERVER_CHAT_CAPS, CLIENT_CHAT_CAPS, chatBucket, countChatBuckets, trimChatHistory } from './systems/SocialTypes.js';
 export type {

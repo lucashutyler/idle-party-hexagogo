@@ -11,7 +11,7 @@ export interface GuildMemberFacts {
   lastActiveAt: number;
 }
 
-export function guildListing({ info, members }: GuildData, factsOf: (username: string) => GuildMemberFacts, now: number): GuildListing {
+export function guildListing({ info, members }: GuildData, factsOf: (username: string) => GuildMemberFacts, now: number, level?: number): GuildListing {
   const facts = members.map(m => factsOf(m.username));
   const levels = facts.flatMap(f => (f.level === undefined ? [] : [f.level]));
   return {
@@ -23,6 +23,7 @@ export function guildListing({ info, members }: GuildData, factsOf: (username: s
     online: facts.filter(f => f.online).length,
     activeThisWeek: facts.filter(f => f.online || f.lastActiveAt > now - WEEK_MS).length,
     averageLevel: levels.length > 0 ? Math.round(levels.reduce((sum, level) => sum + level, 0) / levels.length) : 0,
+    ...(level === undefined ? {} : { guildLevel: level }),
     ...(info.focus ? { focus: info.focus } : {}),
   };
 }
@@ -44,11 +45,12 @@ export function findGuilds(
   factsOf: (username: string) => GuildMemberFacts,
   query: GuildListQuery,
   now: number,
+  levelOf: (guild: GuildData) => number | undefined = () => undefined,
 ): { guilds: GuildListing[]; total: number } {
   const isFull = (listing: GuildListing): boolean => listing.members >= MAX_GUILD_MEMBERS;
   const found = guilds
     .filter(guild => guild.info.listed !== false)
-    .map(guild => guildListing(guild, factsOf, now))
+    .map(guild => guildListing(guild, factsOf, now, levelOf(guild)))
     .filter(listing => fits(listing, query))
     .sort((a, b) => Number(isFull(a)) - Number(isFull(b))
       || b.activeThisWeek - a.activeThisWeek

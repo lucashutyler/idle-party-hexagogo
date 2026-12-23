@@ -1,4 +1,4 @@
-import { migrateLegacySet, sameRoomValue } from '@idle-party-rpg/shared';
+import { GAME_RULES_KEYS, GAME_RULES_SECTIONS, migrateLegacySet, sameRoomValue } from '@idle-party-rpg/shared';
 import type { WorldTileDefinition } from '@idle-party-rpg/shared';
 import { CONTENT_SECTIONS, CONTENT_SECTION_LABELS } from './ContentSections.js';
 import type { ContentSection } from './ContentSections.js';
@@ -48,6 +48,7 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
     cutscenes: cutscenesOf(snapshot, live),
     lore: loreOf(snapshot, live),
     themes: snapshot.themes ?? themes,
+    gameRules: { ...live.gameRules, ...snapshot.gameRules },
     mapScenery: sceneryOfMaps(mapSceneryOf(snapshot, live), snapshot.world),
     tileTypes: snapshot.tileTypes?.length ? snapshot.tileTypes : tileTypes,
   };
@@ -77,6 +78,11 @@ function sectionEntries(snapshot: ContentSnapshot, type: ContentSection): Entry[
     }
     case 'guildWar':
       return [{ id: 'guildWar', name: CONTENT_SECTION_LABELS.guildWar, value: { ...snapshot.world.guildWar } }];
+    case 'gameRules':
+      return GAME_RULES_KEYS.flatMap(key => {
+        const rules = snapshot.gameRules?.[key];
+        return rules ? [{ id: key, name: GAME_RULES_SECTIONS[key].label, value: { ...rules } }] : [];
+      });
     case 'maps':
       return snapshot.world.maps.map(map => toEntry(map.id, map));
     case 'rooms':

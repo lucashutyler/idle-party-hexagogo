@@ -4,8 +4,10 @@ import {
   ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES,
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
+  GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME,
+  MAX_GUILD_PERK_REQUIRES, ECONOMY_RULE_INFO, MENTORING_RULE_INFO, MONSTER_TIERS,
 } from '@idle-party-rpg/shared';
-import type { DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
+import type { WholeRuleInfo, DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
@@ -90,6 +92,41 @@ function guildWarSettingSchema(key: keyof GuildWarSettings): z.ZodType {
   const value = number ? (info.kind === 'number' && info.whole ? number.int() : number) : info.kind === 'flag' ? z.boolean() : z.string();
   return value.nullish().describe(`${info.description} Default ${GUILD_WAR_DEFAULTS[key]}.`);
 }
+
+function guildLevelNumber(key: keyof typeof GUILD_LEVEL_NUMBERS) {
+  const { min, max, description } = GUILD_LEVEL_NUMBERS[key];
+  return z.number().int().min(min).max(max).describe(description);
+}
+
+const GUILD_PERK_SCHEMA = z.strictObject({
+  id: z.string().regex(GUILD_PERK_ID_PATTERN).describe('Guilds save it when they buy the perk, so keep it when the perk is edited.'),
+  name: z.string().min(1).max(MAX_GUILD_PERK_NAME),
+  description: z.string().min(1).max(MAX_GUILD_PERK_DESCRIPTION),
+  icon: z.string().min(1).max(MAX_GUILD_PERK_ICON).optional().describe('One emoji.'),
+  level: z.number().int().min(1).max(MAX_GUILD_LEVEL_STEPS + 1).describe('The guild level it can be bought from.'),
+  cost: guildLevelNumber('perkCost'),
+  requires: z.array(z.string()).max(MAX_GUILD_PERK_REQUIRES).optional().describe('Ids of perks the guild needs first.'),
+  effect: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('bank_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.bank_slots.max) }),
+    z.strictObject({ kind: z.literal('event_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.event_slots.max) }),
+  ]),
+});
+
+const rulesPatchSchema = (info: Readonly<Record<string, WholeRuleInfo>>) => z.strictObject(Object.fromEntries(
+  Object.entries(info).map(([key, { min, max, description }]) => [key, z.number().int().min(min).max(max).optional().describe(description)]))).nullish();
+
+const GAME_RULES_PATCH_SCHEMA = z.object({
+  mentoring: rulesPatchSchema(MENTORING_RULE_INFO).describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
+  economy: rulesPatchSchema(ECONOMY_RULE_INFO).describe('What selling pays. null turns it off, so everything sells for its full value.'),
+  guildLevels: z.strictObject({
+    killXp: z.strictObject(Object.fromEntries(MONSTER_TIERS.map(tier => [tier, guildLevelNumber('killXp').optional()]))).optional().describe('By monster tier; a tier left out gives nothing. Replaced whole.'),
+    clearXp: guildLevelNumber('clearXp').optional(),
+    memberDailyCap: guildLevelNumber('memberDailyCap').optional(),
+    levels: z.array(z.strictObject({ xp: guildLevelNumber('levelXp'), points: guildLevelNumber('levelPoints').optional() })).min(1).max(MAX_GUILD_LEVEL_STEPS).optional()
+      .describe('The first entry is level 2. Replaced whole.'),
+    perks: z.array(GUILD_PERK_SCHEMA).max(MAX_GUILD_PERKS).optional().describe('Replaced whole.'),
+  }).nullish().describe('Guilds earn XP from their members\' kills and dungeon clears, and levels give points for perks. null turns it off.'),
+}).catchall(z.null());
 
 const GUILD_WAR_SETTINGS_SCHEMA = z.strictObject(Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => [key, guildWarSettingSchema(key)])));
 
@@ -281,6 +318,15 @@ export async function setGuildWarSettings(deps: McpToolDeps, versionId: string, 
     const result = await deps.draftEditor.setGuildWarSettings(versionId, change);
     if (!result.success) return { error: result.error };
     return { success: true, authored: result.world.guildWar ?? {}, inForce: resolveGuildWarSettings(result.world.guildWar) };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+export async function setGameRules(deps: McpToolDeps, versionId: string, patch: Record<string, unknown>) {
+  try {
+    const result = await deps.draftEditor.setGameRules(versionId, patch);
+    return result.success ? { success: true, gameRules: result.gameRules } : { error: result.error };
   } catch (err) {
     return { error: errorMessage(err) };
   }
@@ -517,6 +563,18 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
     },
     async (args) => {
       const result = await setGuildWarSettings(deps, args.versionId, args.settings);
+      return toolResult(result);
+    },
+  );
+
+  server.registerTool(
+    'set_game_rules',
+    {
+      description: 'Change the game rules (world-wide numbers) in a draft version. Only the sections and fields given change; null turns a section off, and turning one on needs all its fields. A section saved by a newer version of the game, which this one does not know, can only be cleared with null. Returns every section as it would be after a deploy. See get_content_schema type gameRules.',
+      inputSchema: { versionId: z.string(), patch: GAME_RULES_PATCH_SCHEMA },
+    },
+    async (args) => {
+      const result = await setGameRules(deps, args.versionId, args.patch);
       return toolResult(result);
     },
   );

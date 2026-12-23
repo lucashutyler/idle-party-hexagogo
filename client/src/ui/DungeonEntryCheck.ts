@@ -2,12 +2,13 @@ import type {
   ClassName,
   ClientCharacterState,
   DungeonDefinition,
+  DungeonEntryItem,
   DungeonEntryMemberInfo,
   DungeonEntryRequirements,
   GamePartyMember,
   ServerStateMessage,
 } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES, hasUnequipped, ownsItem, validateDungeonEntry } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, distinctClassRuleText, hasUnequipped, holdsAnyCopy, takesPlainCopy, validateDungeonEntry } from '@idle-party-rpg/shared';
 
 const UNKNOWN_ITEM_NAME = 'a key item';
 
@@ -24,14 +25,53 @@ export function previewDungeonEntry(dungeon: DungeonDefinition, state: ServerSta
     if (!info) return null;
     members.push(info);
   }
-  return validateDungeonEntry(dungeon, members, dungeonItemName(dungeon, state));
+  return validateDungeonEntry(dungeon, members, dungeonItem(dungeon, state));
 }
 
-/** Display name of the dungeon's required item, or undefined when it has none. */
-export function dungeonItemName(dungeon: DungeonDefinition, state: ServerStateMessage | null): string | undefined {
+/** What the dungeon asks each member to hold or give up, or undefined when it asks for no item. */
+export function dungeonItemRule(dungeon: DungeonDefinition, state: ServerStateMessage | null): string | undefined {
+  const req = dungeon.entryRequirements;
+  const item = dungeonItem(dungeon, state);
+  if (!req || !item) return undefined;
+  if (takesPlainCopy(req, item)) return `Consumes a plain ${item.name} from the bags, not a worn or enhanced one (per member)`;
+  return `${req.consumeRequiredItem ? 'Consumes' : 'Requires'} ${item.name} (per member)`;
+}
+
+function dungeonItem(dungeon: DungeonDefinition, state: ServerStateMessage | null): DungeonEntryItem | undefined {
   const itemId = dungeon.entryRequirements?.requiredItemId;
   if (!itemId) return undefined;
-  return state?.itemDefinitions?.[itemId]?.name ?? UNKNOWN_ITEM_NAME;
+  return state?.itemDefinitions?.[itemId] ?? { name: UNKNOWN_ITEM_NAME };
+}
+
+/** What the dungeon asks of a party, as short plain texts. */
+export function dungeonRequirementLines(dungeon: DungeonDefinition, state: ServerStateMessage | null): string[] {
+  const req = dungeon.entryRequirements;
+  if (!req) return [];
+  const lines: string[] = [];
+
+  if (req.minLevel !== undefined && req.maxLevel !== undefined) {
+    lines.push(`Level ${req.minLevel}–${req.maxLevel}`);
+  } else if (req.minLevel !== undefined) {
+    lines.push(`Level ${req.minLevel}+`);
+  } else if (req.maxLevel !== undefined) {
+    lines.push(`Level ${req.maxLevel} or below`);
+  }
+
+  if (req.minPartySize !== undefined && req.maxPartySize !== undefined) {
+    lines.push(`Party of ${req.minPartySize}–${req.maxPartySize}`);
+  } else if (req.minPartySize !== undefined) {
+    lines.push(`At least ${req.minPartySize} party member${req.minPartySize === 1 ? '' : 's'}`);
+  } else if (req.maxPartySize !== undefined) {
+    lines.push(`At most ${req.maxPartySize} party member${req.maxPartySize === 1 ? '' : 's'}`);
+  }
+
+  if (req.requiredClasses && req.requiredClasses.length > 0) lines.push(`Classes: ${req.requiredClasses.join(', ')}`);
+  const classMix = distinctClassRuleText(req);
+  if (classMix) lines.push(classMix);
+
+  const itemRule = dungeonItemRule(dungeon, state);
+  if (itemRule) lines.push(itemRule);
+  return lines;
 }
 
 function partyRoster(state: ServerStateMessage): RosterEntry[] {
@@ -66,7 +106,7 @@ function holdsRequiredItem(req: DungeonEntryRequirements | undefined, character:
   if (!itemId) return true;
   return req.consumeRequiredItem
     ? hasUnequipped(itemId, character.inventory)
-    : ownsItem(itemId, character.inventory, character.equipment);
+    : holdsAnyCopy(itemId, character.inventory, character.equipment);
 }
 
 function isClassName(value: string | undefined): value is ClassName {

@@ -3,7 +3,7 @@ import { deleteAdmin, fetchAdmin, postAdmin } from '../api';
 /** Mirrors `ContentSection` in server/src/game/ContentSections.ts. */
 export type ContentSection =
   | 'rooms' | 'maps' | 'world' | 'guildWar' | 'zones' | 'tileTypes' | 'encounters' | 'monsters' | 'items' | 'sets' | 'recipes'
-  | 'shops' | 'henchmen' | 'npcs' | 'quests' | 'dungeons' | 'skills' | 'skillSlotSchedules' | 'worldEvents' | 'mapScenery' | 'cutscenes' | 'lore' | 'themes' | 'designNotes';
+  | 'shops' | 'henchmen' | 'npcs' | 'quests' | 'dungeons' | 'skills' | 'skillSlotSchedules' | 'worldEvents' | 'mapScenery' | 'cutscenes' | 'lore' | 'themes' | 'gameRules' | 'designNotes';
 
 export interface FieldChange { field: string; before?: string; after?: string }
 
@@ -63,11 +63,13 @@ export interface DeployOutcome {
   relocated: number;
   /** What the deploy left broken in the live game. */
   warnings: string[];
+  /** The version made to keep live edits that no version held. */
+  backup?: { id: string; name: string };
 }
 
 export const deployVersion = async (id: string): Promise<DeployOutcome> => {
-  const { relocated = 0, warnings = [] } = await postAdmin<Partial<DeployOutcome>>(`${versionUrl(id)}/deploy`, {});
-  return { relocated, warnings };
+  const { relocated = 0, warnings = [], backup } = await postAdmin<Partial<DeployOutcome>>(`${versionUrl(id)}/deploy`, {});
+  return { relocated, warnings, ...(backup ? { backup } : {}) };
 };
 
 export const fetchSchedule = async (): Promise<ScheduledDeploy[]> =>

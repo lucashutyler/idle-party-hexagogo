@@ -994,7 +994,7 @@ button.social-modal-close,
   gap: 8px;
   margin-top: 10px;
 }
-.party-hero-actions .friend-invites-open {
+.party-hero-actions :is(.friend-invites-open, .party-finder-look) {
   flex: 1 1 auto;
   min-height: 44px;
 }
@@ -1151,6 +1151,22 @@ button.party-rule-user-remove {
   font-size: var(--fs-xs);
   line-height: 1.35;
   color: var(--text-3);
+}
+
+/* The badge drops to a line of its own rather than being cut off. */
+.social-user-sub:has(> .mentor-tag) {
+  white-space: normal;
+}
+.party-hero-bonus {
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--gold);
+}
+button.party-rule-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 /* ── People ─────────────────────────────────────────────── */
@@ -1359,6 +1375,53 @@ button.party-rule-user-remove {
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
+.guild-level {
+  padding: 10px 0 4px;
+}
+.guild-level-now {
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+}
+.guild-perk-points {
+  padding-top: 8px;
+  font-weight: 800;
+  color: var(--gold);
+}
+.guild-perks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guild-perk {
+  overflow-wrap: anywhere;
+}
+.guild-perk-effect {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.guild-perk-state {
+  margin-top: 6px;
+}
+.guild-perk-needs {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.guild-perk-buy {
+  min-height: 44px;
+}
+.guild-perk-news {
+  flex: none;
+  padding: 6px 12px;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  color: var(--green);
+}
+.guild-manage-body {
+  padding: 4px 0 var(--safe-bottom);
+}
+.guild-manage-body .ui-row-sub {
+  white-space: normal;
+}
 
 /* ── Guild finder and applications ───────────────────────── */
 .guild-finder-modal {
@@ -1409,6 +1472,9 @@ button.party-rule-user-remove {
 .guild-finder-row .social-user-sub {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.guild-finder-body .social-user-count {
+  color: var(--text-2);
 }
 .guild-finder-applied {
   color: var(--gold);

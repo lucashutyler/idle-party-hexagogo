@@ -70,6 +70,14 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'gold',
+    title: 'Selling and shops',
+    body: [
+      'Hero, then Gear: tap an item in your bag and choose Sell. It works in any room, and the button shows what you get, which can be less than the item\'s value.',
+      'Some shops pay more than you get elsewhere. When one does, the Sell tab in its window says so.',
+    ],
+  },
+  {
     id: 'party',
     title: 'Parties',
     body: [
@@ -79,11 +87,29 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'guilds',
+    title: 'Guilds',
+    body: [
+      'A guild is a bigger group that lasts, with its own chat, shared bank and planned events. Find one or start one under Guild, on the Party screen.',
+      'Where guilds have levels, members earn XP for theirs when they win fights and clear dungeons, up to a limit each day. Your own XP stays yours.',
+      'New levels can bring points, which the leader spends on perks such as more room in the bank. Perks make nobody stronger in a fight.',
+    ],
+  },
+  {
     id: 'dungeons',
     title: 'Dungeons',
     body: [
       'A key on the Map marks a dungeon entrance. Inside, your party fights floor after floor.',
       'One lost fight ends the run, and the next visit starts from the first floor. A first clear can pay a bonus.',
+    ],
+  },
+  {
+    id: 'dungeon-groups',
+    title: 'Finding a dungeon group',
+    body: [
+      'No group for a dungeon? Choose Find a group at its entrance, or Find a dungeon group on the Party screen, and pick up to three you have found. You keep fighting while you wait, but keep the game open: you lose your place a minute after you leave it.',
+      'When there is a group, you have 45 seconds to accept. Then everyone walks to the entrance, and hired fighters leave to make room. Saying no, or leaving the group, means a wait before you can look again.',
+      'Everyone has to be there. The run starts once all of you have pressed Ready with the game on screen.',
     ],
   },
   {

@@ -7,8 +7,9 @@ import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderForecastPopover, renderForecastRing } from './ForecastChip';
 import { forecastHeadline } from '../combat/ForecastFormat';
 import { renderAssetImg, roomBackdropUrls } from './assets';
+import { watchOverflow } from './scrollHint';
 import { deferWhilePressed, setHtml } from './render';
-import { WANTS_PARTY_TEXT, taggedNameHtml } from './guildTag';
+import { WANTS_PARTY_TEXT, playerBadgesHtml, taggedNameHtml } from './guildTag';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
@@ -29,6 +30,8 @@ export type RoomForecastState =
 
 /** Returns what to show for a room's forecast right now (requesting it when needed). */
 export type RoomForecastProvider = (tileId: string) => RoomForecastState;
+
+interface PartyBoxMember { username: string; className?: string; guildTag?: string; wantsParty?: boolean; mentor?: boolean }
 
 /** The full room card: your own room with its actions, or another room's contents behind the sheet's Details. */
 export class RoomView {
@@ -63,6 +66,7 @@ export class RoomView {
   private forecastProvider?: RoomForecastProvider;
   private shownForecastTileId: string | null = null;
   private forecastExpanded = false;
+  private stopWatchingOverflow = (): void => {};
 
   constructor(
     parent: HTMLElement,
@@ -206,6 +210,7 @@ export class RoomView {
     bringToFront(this.overlay, () => this.hide(), { view: 'room' });
     this.initForecastSlot();
     if (this.guildRoom) this.updateGuildRoom(this.guildRoom);
+    this.watchScrolling();
 
     // If we just transitioned from a remote popup at this same tile, animate
     // the modal expanding from compact → full ("you have arrived").
@@ -269,20 +274,19 @@ export class RoomView {
           <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
           <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unnamed Room')}</div>
         </div>
-        ${this.forecastSlotHtml()}
-        ${this.metMonstersHtml()}
-        ${this.effectsHtml()}
-        ${this.stationHtml()}
-        ${this.guildRoomSlotHtml()}
-        <div class="room-view-here-label">You are here</div>
-        <div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
-          ${partySection}
-          ${otherSection}
-        </div>
-        <div class="room-view-actions">
-          ${stopButton}
-          ${actionButtons}
-        </div>
+        ${this.infoHtml(`
+          ${this.forecastSlotHtml()}
+          ${this.metMonstersHtml()}
+          ${this.effectsHtml()}
+          ${this.stationHtml()}
+          ${this.guildRoomSlotHtml()}
+          <div class="room-view-here-label">You are here</div>
+          <div class="room-view-parties" role="group" aria-label="Players here">
+            ${partySection}
+            ${otherSection}
+          </div>
+        `)}
+        ${this.actionsHtml(stopButton + actionButtons)}
       </div>
     `;
 
@@ -323,7 +327,7 @@ export class RoomView {
       : '';
     const otherBoxes = grouped.others.map(g => this.renderPartyBox(g.members, null, 'room-party-other', g.dungeonName)).join('');
     const partiesBlock = (mineBox || otherBoxes)
-      ? `<div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
+      ? `<div class="room-view-parties" role="group" aria-label="Players here">
            ${mineBox}
            ${otherBoxes ? `<div class="room-party-other-label">Other parties here</div>${otherBoxes}` : ''}
          </div>`
@@ -340,17 +344,21 @@ export class RoomView {
 
     this.modal.innerHTML = `
       <button class="room-view-close" aria-label="Close">×</button>
-      <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
-      <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
-      ${lockBlock}
-      ${this.forecastSlotHtml()}
-      ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.stationHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
-      ${partiesBlock}
-      ${undiscoveredNote}
-      <div class="room-view-actions">
+      <div class="room-view-header">
+        <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
+        <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
+      </div>
+      ${this.infoHtml(`
+        ${lockBlock}
+        ${this.forecastSlotHtml()}
+        ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.stationHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
+        ${partiesBlock}
+        ${undiscoveredNote}
+      `)}
+      ${this.actionsHtml(`
         ${info.isTraversable && !blocked ? `<button class="room-view-action room-view-action-go">Go to room</button>` : ''}
         <button class="room-view-action room-view-action-cancel">Close</button>
-      </div>
+      `)}
     `;
 
     this.modal.querySelector('.room-view-close')!.addEventListener('click', () => this.hide());
@@ -368,6 +376,20 @@ export class RoomView {
         }
       });
     }
+  }
+
+  private infoHtml(content: string): string {
+    return `<div class="room-view-part room-view-part-info"><div class="room-view-info" role="group" aria-label="About this room">${content}</div></div>`;
+  }
+
+  private actionsHtml(buttons: string): string {
+    return `<div class="room-view-part"><div class="room-view-actions">${buttons}</div></div>`;
+  }
+
+  private watchScrolling(): void {
+    this.stopWatchingOverflow();
+    const stops = ['.room-view-info', '.room-view-actions'].map(part => watchOverflow(this.modal.querySelector<HTMLElement>(part)!));
+    this.stopWatchingOverflow = () => stops.forEach(stop => stop());
   }
 
   private forecastSlotHtml(): string {
@@ -429,23 +451,23 @@ export class RoomView {
    * still appear rather than silently dropping.
    */
   private groupPlayersByParty(
-    players: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean }[],
+    players: (PartyBoxMember & { partyId?: string; dungeonName?: string })[],
     partyMemberUsernames: string[],
   ): {
-    mine: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[];
+    mine: PartyBoxMember[];
     mineDungeonName?: string;
-    others: { partyId: string; members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[]; dungeonName?: string }[];
+    others: { partyId: string; members: PartyBoxMember[]; dungeonName?: string }[];
   } {
     const myUsernames = new Set(partyMemberUsernames);
-    const mine: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[] = [];
+    const mine: PartyBoxMember[] = [];
     let mineDungeonName: string | undefined;
-    const otherMap = new Map<string, { partyId: string; members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[]; dungeonName?: string }>();
-    const unknown: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[] = [];
+    const otherMap = new Map<string, { partyId: string; members: PartyBoxMember[]; dungeonName?: string }>();
+    const unknown: PartyBoxMember[] = [];
     let unknownDungeonName: string | undefined;
 
     for (const p of players) {
       if (myUsernames.has(p.username)) {
-        mine.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        mine.push(p);
         if (p.dungeonName) mineDungeonName = p.dungeonName;
       } else if (p.partyId) {
         let group = otherMap.get(p.partyId);
@@ -453,10 +475,10 @@ export class RoomView {
           group = { partyId: p.partyId, members: [] };
           otherMap.set(p.partyId, group);
         }
-        group.members.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        group.members.push(p);
         if (p.dungeonName) group.dungeonName = p.dungeonName;
       } else {
-        unknown.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        unknown.push(p);
         if (p.dungeonName) unknownDungeonName = p.dungeonName;
       }
     }
@@ -488,7 +510,7 @@ export class RoomView {
 
   /** Render a single party box with optional header label and dungeon tag. */
   private renderPartyBox(
-    members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[],
+    members: PartyBoxMember[],
     label: string | null,
     partyClass: string,
     dungeonName?: string,
@@ -498,6 +520,7 @@ export class RoomView {
       <div class="room-party-member" data-username="${this.escapeHtml(p.username)}">
         <span class="room-party-member-icon">${RoomView.classIcon(p.className)}</span>
         <span class="room-party-member-name">${taggedNameHtml(p.username, p.guildTag)}</span>
+        ${playerBadgesHtml(p)}
         ${p.wantsParty ? `<span class="wants-party-tag">${WANTS_PARTY_TEXT}</span>` : ''}
       </div>
     `).join('');

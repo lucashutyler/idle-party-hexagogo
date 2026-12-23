@@ -1,6 +1,6 @@
 import type { EncounterTableEntry } from './ZoneTypes.js';
 import type { ClassName } from './CharacterStats.js';
-import type { ItemRarity } from './ItemTypes.js';
+import type { ItemDefinition, ItemRarity } from './ItemTypes.js';
 import type { GridShape } from './GridShape.js';
 import type { DungeonRecordMetric } from './DungeonRecordTypes.js';
 
@@ -50,9 +50,9 @@ export interface DungeonEntryRequirements {
   minLevel?: number;
   /** Maximum character level (inclusive); useful for trial dungeons. */
   maxLevel?: number;
-  /** Item every party member must hold (equipped or in inventory). */
+  /** Item every party member must hold (equipped or in inventory); an enhanced copy counts unless it is consumed. */
   requiredItemId?: string;
-  /** Consume the required item on entry (e.g. ticket / sigil). */
+  /** Take one plain copy from each member's inventory on entry (e.g. ticket / sigil). */
   consumeRequiredItem?: boolean;
   /** Restrict to these classes only (omit/empty = any). */
   requiredClasses?: ClassName[];
@@ -229,8 +229,8 @@ export interface DungeonEntryMemberInfo {
   className: ClassName;
   /**
    * Whether this member satisfies the dungeon's `requiredItemId` (if any).
-   * The caller decides the exact semantics — inventory-only when the item is
-   * consumed on entry, otherwise inventory-or-equipped.
+   * The caller decides the exact semantics — a plain copy in the inventory when
+   * the item is consumed on entry, otherwise any copy (`holdsAnyCopy`).
    */
   hasRequiredItem: boolean;
 }
@@ -245,16 +245,23 @@ export function getDungeon(
   return dungeons[dungeonId];
 }
 
+export type DungeonEntryItem = Pick<ItemDefinition, 'name' | 'equipSlot'>;
+
+/** Whether entry uses up an item that can also be worn or enhanced, so players must be told which copy it takes. */
+export function takesPlainCopy(req: DungeonEntryRequirements, item: Pick<ItemDefinition, 'equipSlot'>): boolean {
+  return !!req.consumeRequiredItem && !!item.equipSlot;
+}
+
 /**
  * Validate whether a party may enter a dungeon. Returns a human-readable
  * rejection reason, or `null` if entry is allowed. Pure and deterministic so
  * it can be unit-tested and reused on both client (preview eligibility) and
- * server (authoritative gate).
+ * server (authoritative gate). `requiredItem` words the item refusal.
  */
 export function validateDungeonEntry(
   dungeon: DungeonDefinition,
   members: DungeonEntryMemberInfo[],
-  requiredItemName?: string,
+  requiredItem?: DungeonEntryItem,
 ): string | null {
   if (dungeon.floors.length === 0) {
     return 'This dungeon is not ready yet.';
@@ -296,7 +303,10 @@ export function validateDungeonEntry(
       return `${m.username}'s class cannot enter this dungeon.`;
     }
     if (req.requiredItemId && !m.hasRequiredItem) {
-      const itemLabel = requiredItemName ?? 'a required item';
+      const itemLabel = requiredItem?.name ?? 'a required item';
+      if (requiredItem && takesPlainCopy(req, requiredItem)) {
+        return `${m.username} needs a plain ${itemLabel} in their bags to enter. A worn or enhanced one doesn't count.`;
+      }
       return `${m.username} needs ${itemLabel} to enter.`;
     }
   }

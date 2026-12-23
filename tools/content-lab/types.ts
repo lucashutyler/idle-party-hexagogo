@@ -12,11 +12,12 @@ export interface ContentSnapshot {
   zones: Record<string, { id: string; displayName: string; levelRange: [number, number]; encounterTable?: EncounterEntry[] }>;
   encounters: Record<string, any>;
   sets: Record<string, any>;
-  shops: Record<string, { id: string; name: string; inventory?: { itemId: string; price: number }[]; henchmanIds?: string[] }>;
+  shops: Record<string, { id: string; name: string; inventory?: { itemId: string; price?: number }[]; henchmanIds?: string[] }>;
   henchmen: Record<string, any>;
   dungeons: Record<string, any>;
   skills: Record<string, any>;
   skillSlotSchedules: Record<string, { type: 'passive' | 'active'; unlocksAtLevel: number }[]>;
+  gameRules?: Record<string, unknown>;
   world: {
     defaultMapId: string;
     maps: { id: string; name: string }[];
