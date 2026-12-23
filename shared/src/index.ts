@@ -447,7 +447,7 @@ export {
   reputationRefusal, reputationRequirementProblems, standingWith, titlesEarned,
 } from './systems/FactionTypes.js';
 export type {
-  FactionDefinition, FactionOf, FactionOpponent, FactionTier, ReputationChange, ReputationContext, ReputationRequirement, ReputationSource, StandingChange, Standings,
+  FactionDefinition, FactionOf, FactionOpponent, FactionTier, FactionUnlock, ReputationChange, ReputationContext, ReputationRequirement, ReputationSource, StandingChange, Standings,
 } from './systems/FactionTypes.js';
 
 // Seasons
@@ -1455,6 +1455,7 @@ export {
   recordAwayMastery,
   recordAwayCloseCall,
   recordAwayRouteStopped,
+  recordAwayStanding,
   addAwayMoment,
   mergeAwayLedgers,
   topAwayMoments,
@@ -1468,6 +1469,7 @@ export type {
   AwayNotableItem,
   AwayMasteryUp,
   AwayCloseCall,
+  AwayStanding,
   AwayLedger,
   AwayProgress,
   AwayRecapStyle,

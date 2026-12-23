@@ -57,6 +57,16 @@ export interface AwayCloseCall {
   where: string;
 }
 
+/** One faction's standing before and after, with the names of its tiers then. */
+export interface AwayStanding {
+  factionId: string;
+  name: string;
+  from: number;
+  to: number;
+  tierFrom: string;
+  tierTo: string;
+}
+
 export interface AwayLedger {
   id: string;
   since: number;
@@ -82,6 +92,8 @@ export interface AwayLedger {
   retreatLog: AwayRetreatEntry[];
   routeStopped?: { at: number; where: string };
   closestCall?: AwayCloseCall;
+  /** Absent while no standing moved. */
+  standings?: AwayStanding[];
   moments: AwayMoment[];
 }
 
@@ -157,7 +169,8 @@ export function isAwayLedgerWorthRecap(ledger: AwayLedger, now: number): boolean
 
 export function awayRecapStyle(ledger: AwayLedger, now: number): AwayRecapStyle {
   const awayMs = (ledger.until ?? now) - ledger.since;
-  const notable = ledger.moments.some(m => AWAY_MOMENT_PRIORITY[m.kind] >= AWAY_MOMENT_PRIORITY.eject);
+  const notable = ledger.moments.some(m => AWAY_MOMENT_PRIORITY[m.kind] >= AWAY_MOMENT_PRIORITY.eject)
+    || (ledger.standings ?? []).some(({ tierFrom, tierTo }) => tierFrom !== tierTo);
   return awayMs < AWAY_TOAST_MAX_MS && !notable ? 'toast' : 'modal';
 }
 
@@ -221,6 +234,11 @@ export function recordAwayRouteStopped(ledger: AwayLedger, at: number, where: st
   return { ...ledger, routeStopped: { at, where } };
 }
 
+/** One entry per faction, from where it stood first to where it stands last. */
+export function recordAwayStanding(ledger: AwayLedger, moved: AwayStanding): AwayLedger {
+  return { ...ledger, standings: addStanding(ledger.standings ?? [], moved) };
+}
+
 /** Keeps at most AWAY_MAX_MOMENTS, evicting the lowest priority (oldest first among equals). */
 export function addAwayMoment(ledger: AwayLedger, moment: AwayMoment): AwayLedger {
   return { ...ledger, moments: capMoments([...ledger.moments, { ...moment }]) };
@@ -268,6 +286,8 @@ export function mergeAwayLedgers(earlier: AwayLedger, later: AwayLedger): AwayLe
     .filter((c): c is AwayCloseCall => !!c)
     .sort((a, b) => a.hpPct - b.hpPct)[0];
   if (closest) merged.closestCall = { ...closest };
+  const standings = [...earlier.standings ?? [], ...later.standings ?? []].reduce(addStanding, []);
+  if (standings.length > 0) merged.standings = standings;
   return merged;
 }
 
@@ -302,6 +322,13 @@ function addNotable(list: AwayNotableItem[], item: AwayNotableItem): AwayNotable
   return next
     .sort((a, b) => awayRarityRank(b.rarity) - awayRarityRank(a.rarity))
     .slice(0, AWAY_MAX_NOTABLE_ITEMS);
+}
+
+function addStanding(list: AwayStanding[], moved: AwayStanding): AwayStanding[] {
+  const known = list.some(s => s.factionId === moved.factionId);
+  return known
+    ? list.map(s => (s.factionId === moved.factionId ? { ...moved, from: s.from, tierFrom: s.tierFrom } : s))
+    : [...list, { ...moved }];
 }
 
 function addMasteryUp(list: AwayMasteryUp[], up: AwayMasteryUp): AwayMasteryUp[] {

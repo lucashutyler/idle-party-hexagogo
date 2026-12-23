@@ -1,0 +1,169 @@
+/* Hero, Factions, and what a shop holds back for a higher rank. */
+
+.faction-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  background: rgba(var(--shade-rgb), 0.42);
+  border: 2px solid rgba(var(--shade-rgb), 0.55);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 1px 0 var(--stroke);
+  overflow-wrap: anywhere;
+}
+.faction-card :is(p, ul, ol, h2) {
+  margin: 0;
+  padding: 0;
+}
+.faction-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.faction-icon {
+  flex: none;
+  font-size: var(--fs-lg);
+}
+.faction-name {
+  flex: 1 1 8em;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-md);
+  font-weight: 900;
+  color: var(--text-1);
+}
+.faction-tier {
+  padding: 2px 10px;
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  color: var(--gold);
+}
+.faction-desc,
+.faction-note {
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.faction-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+.faction-next {
+  color: var(--text-2);
+}
+.faction-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+}
+.faction-fill {
+  height: 100%;
+  background: var(--gold);
+  transform-origin: left center;
+}
+.faction-at-next,
+.faction-rank-name {
+  font-size: var(--fs-sm);
+  font-weight: 900;
+  color: var(--text-1);
+}
+.faction-opens {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text-1);
+}
+.faction-ranks > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  color: var(--text-1);
+  cursor: pointer;
+}
+.faction-ranks > summary::before {
+  content: '▸' / '';
+}
+.faction-ranks[open] > summary::before {
+  content: '▾' / '';
+}
+.faction-ranks > summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.faction-ranks > ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+}
+.faction-rank {
+  padding-left: 10px;
+  border-left: 3px solid rgba(255, 255, 255, 0.15);
+}
+.faction-rank[aria-current] {
+  border-left-color: var(--gold);
+}
+.faction-rank-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+.faction-rank-at {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+@container hero (width >= 720px) {
+  .charitems-content[data-hero-tab='factions'] > .hero-pane-factions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+}
+
+.shop-item-locked .item-square {
+  filter: grayscale(0.8) brightness(0.75);
+}
+.shop-qty-row[hidden] {
+  display: none;
+}
+.shop-item-needs {
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.shop-lock-note {
+  flex: none;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 2px solid var(--gold);
+  border-radius: var(--radius-sm);
+  background: rgba(var(--shade-rgb), 0.42);
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+.recap-standing .recap-ready-list li {
+  overflow-wrap: anywhere;
+}

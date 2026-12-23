@@ -11,6 +11,7 @@ import {
   playerBaseStats,
   buildPlayerCombatant,
   xpForNextLevel,
+  MAX_FACTIONS,
   MAX_STACK,
   addItemToInventory,
   equipItem,
@@ -100,6 +101,7 @@ import {
   recordAwayMastery,
   recordAwayCloseCall,
   recordAwayRouteStopped,
+  recordAwayStanding,
   addAwayMoment,
   awayRarityRank,
   AWAY_NOTABLE_MIN_RARITY,
@@ -138,6 +140,7 @@ import type {
   AwayMomentKind,
   AwayRetreatEntry,
   AwayCloseCall,
+  AwayStanding,
   AwayDungeonEntry,
   AwayDungeonOutcome,
   AwayMasteryUp,
@@ -186,6 +189,7 @@ import type {
   CraftJob,
   CrafterContext,
   EnhanceChoice,
+  FactionUnlock,
   ItemStack,
   RecipeDefinition,
   ReputationChange,
@@ -236,6 +240,7 @@ import type { CombatLook } from './CombatLooks.js';
 import { DiceLedger, rollDice } from './DiceLedger.js';
 import type { RollDice } from './DiceLedger.js';
 import { Reputation } from './Reputation.js';
+import { factionUnlocks } from './FactionUnlocks.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/CutsceneIndex.js';
@@ -273,6 +278,7 @@ const MASTERY_RECENT_COUNT = 5;
 const SOLD_NAMES_IN_LOG = 3;
 /** A victory at or below this share of party HP becomes a recap moment. */
 const CLOSE_CALL_MOMENT_PCT = 20;
+const TIER_NEWS_MS = 60 * 60_000;
 /** More openings than this at once share one "Now open" line. */
 const MAX_OPENING_LINES = 3;
 
@@ -344,6 +350,9 @@ export class PlayerSession {
   private victoryPose: string | undefined;
   private dice = new DiceLedger();
   private reputation = new Reputation();
+  /** When kills last put a player in a tier, by faction and tier. */
+  private tierNews = new Map<string, number>();
+  private knownUnlocks: { key: string; unlocks: Record<string, FactionUnlock[]> | undefined } | null = null;
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
   private harvestReadyAt = new Map<string, number>();
@@ -1181,11 +1190,13 @@ export class PlayerSession {
     const moved = this.reputation.apply(changes, factionOf, source);
     for (const { factionId, before, after, tierBefore, tierAfter } of moved) {
       const { name, tiers } = factionOf(factionId)!;
-      if (source === 'quest') this.addLogEntry(`${after > before ? '+' : ''}${after - before} standing with ${name} (quest reward)`, after > before ? 'loot' : 'battle');
+      if (source === 'quest') this.addLogEntry(`${signedText(after - before)} standing with ${name} (quest reward)`, after > before ? 'loot' : 'battle');
+      this.updateAway(l => recordAwayStanding(l, { factionId, name, from: before, to: after, tierFrom: tiers[tierBefore].name, tierTo: tiers[tierAfter].name }));
       if (tierAfter === tierBefore) continue;
       const climbed = tierAfter > tierBefore;
-      this.addLogEntry(climbed ? `You rose to ${tiers[tierAfter].name} with ${name}.` : `You fell to ${tiers[tierAfter].name} with ${name}.`, climbed ? 'unlock' : 'battle');
       this.noteEvent(climbed ? 'faction_tier_up' : 'faction_tier_down');
+      if (source === 'kill' && this.isOldTierNews(`${factionId}:${tierAfter}`)) continue;
+      this.addLogEntry(climbed ? `You rose to ${tiers[tierAfter].name} with ${name}.` : `You fell to ${tiers[tierAfter].name} with ${name}.`, climbed ? 'unlock' : 'battle');
     }
     // Also for a standing that can't rise any more: its title may be newer than it is.
     for (const factionId of new Set(changes.map(change => change.factionId))) {
@@ -1193,6 +1204,25 @@ export class PlayerSession {
       for (const id of faction ? titlesEarned(faction, standingWith(this.reputation.standings, factionId)) : []) this.grantCosmetic(id);
     }
     return moved;
+  }
+
+  /** Fights against two rivals can tip a standing to and fro all night, so each tier is news once an hour. */
+  private isOldTierNews(tier: string, now = Date.now()): boolean {
+    const last = this.tierNews.get(tier);
+    if (last !== undefined && now - last < TIER_NEWS_MS) return true;
+    this.tierNews.set(tier, now);
+    return false;
+  }
+
+  private getFactionUnlocks(): Record<string, FactionUnlock[]> | undefined {
+    const factionIds = Object.keys(this.reputation.standings);
+    if (factionIds.length === 0) return undefined;
+    const shopIds = this.codex.shopIds();
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.unlockSystem.unlockedCount}:${shopIds.length}:${factionIds.length}`;
+    if (this.knownUnlocks?.key === key) return this.knownUnlocks.unlocks;
+    const unlocks = factionUnlocks(this.content, { factionIds, shopIds, completedQuestIds: this.quests.getCompletedQuestIds(), isRoomFound: id => this.isTileIdUnlocked(id) });
+    this.knownUnlocks = { key, unlocks };
+    return unlocks;
   }
 
   /** What other players see of the cosmetics worn. */
@@ -1682,6 +1712,7 @@ export class PlayerSession {
       bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
       cosmetics: this.ownCosmetics(),
       victoryPose: this.getVictoryPose(),
+      factionUnlocks: this.character ? this.getFactionUnlocks() : undefined,
       shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
@@ -2911,6 +2942,8 @@ export class PlayerSession {
     this.loadouts = [];
     this.wardrobe.masterReset(this.cosmeticOf);
     this.reputation.clear();
+    this.tierNews.clear();
+    this.knownUnlocks = null;
     this.knownRecipes.clear();
     this.boundRoomId = null;
     this.recallReadyAt = 0;
@@ -3725,6 +3758,15 @@ function sanitizeMoment(v: Record<string, unknown>): AwayMoment | null {
   return moment;
 }
 
+function sanitizeStanding({ factionId, name, from, to, tierFrom, tierTo }: Record<string, unknown>): AwayStanding | null {
+  if (typeof factionId !== 'string' || typeof name !== 'string' || typeof tierFrom !== 'string' || typeof tierTo !== 'string') return null;
+  return isFiniteNumber(from) && isFiniteNumber(to) ? { factionId, name, from, to, tierFrom, tierTo } : null;
+}
+
+function signedText(amount: number): string {
+  return `${amount > 0 ? '+' : ''}${amount}`;
+}
+
 /** Rebuilt field by field: a malformed save must not reach the recap code, which trusts every field. */
 function sanitizeLedger(raw: unknown, level: number): AwayLedger | null {
   if (!isRecord(raw) || typeof raw.id !== 'string' || !isFiniteNumber(raw.since)) return null;
@@ -3773,5 +3815,7 @@ function sanitizeLedger(raw: unknown, level: number): AwayLedger | null {
   if (isRecord(call) && isFiniteNumber(call.hpPct) && typeof call.vs === 'string' && typeof call.where === 'string') {
     ledger.closestCall = { hpPct: call.hpPct, vs: call.vs, where: call.where };
   }
+  const standings = recordsOf(raw.standings, sanitizeStanding).slice(0, MAX_FACTIONS);
+  if (standings.length > 0) ledger.standings = standings;
   return ledger;
 }

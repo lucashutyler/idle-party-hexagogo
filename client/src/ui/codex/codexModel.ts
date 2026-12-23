@@ -18,7 +18,7 @@ import { RARITY_ORDER } from '../ItemIcon';
 
 export type CodexWorld = Pick<WorldCache,
   'getTileByGuid' | 'getTileOn' | 'routeIndex' | 'getMaps' | 'getDungeon' | 'getShop' | 'getNpc' | 'getRoomLevels'
-  | 'getSkillContent' | 'contentGeneration' | 'getTileTypeDef'>;
+  | 'getSkillContent' | 'contentGeneration' | 'getTileTypeDef' | 'getFaction'>;
 
 export interface CodexItemEntry {
   def: ItemDefinition;

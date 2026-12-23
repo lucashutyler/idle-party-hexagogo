@@ -61,6 +61,16 @@ export interface StandingChange {
   tierAfter: number;
 }
 
+/** Something a tier opens, from the shops and quest givers this player knows. */
+export interface FactionUnlock {
+  tier: number;
+  kind: 'title' | 'quest' | 'shop' | 'goods' | 'dice';
+  /** The title, the quest, or what is for sale. The shop itself for `shop` and `dice`. */
+  name: string;
+  /** The shop that sells the goods. */
+  shop?: string;
+}
+
 export const MAX_FACTIONS = 50;
 export const MIN_FACTION_TIERS = 2;
 export const MAX_FACTION_TIERS = 10;

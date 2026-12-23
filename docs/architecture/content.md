@@ -535,7 +535,7 @@ An arena ladder can be added as another `board` kind once there are arenas.
 
 - One won fight, or one turn-in, is one event: `applyReputation` adds its changes up before limits and rivals, so their order and number don't matter.
 - `PartyBattleManager.payVictory` gives every player who is paid for the fight the full amount. It is never split. Hired fighters earn nothing, and neither does a player who helps with a timed boss that has already paid them. A prop with `passive` counts only because it was killed and carries `reputation` itself.
-- `PlayerSession.earnReputation` is the one way in. It writes a journal line when a tier changes, and one with the amount for a quest reward. Plain kill gains are silent.
+- `PlayerSession.earnReputation` is the one way in. It writes a journal line when a tier changes, and one with the amount for a quest reward. Plain kill gains are silent, and fights write the same tier of the same faction at most once an hour (`TIER_NEWS_MS`), since kills of two rivals can tip a standing to and fro all night. The totals count every change.
 - Titles go through `grantCosmetic` and are kept when standing falls. Every event gives all titles up to the player's tier with the factions it names, so a title added to a tier later reaches players who are above it already.
 
 **Gates.** `requiredReputation: { factionId, tier }`, with `tier` the place in `tiers` counted from 0. It is open while the standing is in that tier or a higher one, and one that names nothing real stays shut (`reputationRefusal`).
@@ -548,6 +548,12 @@ An arena ladder can be added as another `board` kind once there are arenas.
 **State.** `Reputation` (`server/src/game/Reputation.ts`) holds a player's standings, saved as `PlayerSaveData.reputation` and sent as `state.character.reputation`, only for factions that have moved. The definitions come from `GET /api/factions`. A class change and a new name keep standing. A master reset clears it and leaves the titles. Standing with a deleted faction stays in the save, unseen.
 
 **Checks.** `factionProblems` checks an entry by itself, everywhere. `FactionContent.ts` checks links: rivals, titles, the faction on every monster and reward, and the tier of every gate. A live save refuses these; a draft reports them in `validate_draft` and on publish. A faction that something names can't be deleted, nor can a title one gives. "Remove broken links" drops unknown rivals, titles, monster changes and rewards, never a gate. Advice names factions nothing changes, and gates that need more than the quests on offer and the monsters fought can give. Gates point at a tier's place, so adding or removing a tier below one means checking them: only a tier that is gone is reported.
+
+**What the player sees.**
+- Hero › Factions lists the factions that know the player (see `client.md` → Hero screen). `state.factionUnlocks` says what each tier opens, by faction. `factionUnlocks` (`server/src/game/FactionUnlocks.ts`) names titles always, a shop and its goods only once the player has visited it, and a quest only when a room of its giver is found and the quests before it are done. The session keeps the answer until content, quests, found rooms, visited shops or the number of factions change.
+- Locked goods stay in the shop's list with the reason. `ui/factions.ts` → `shopLock` uses the same `shopStandingRefusal` as the server. A gate on a faction the page couldn't load isn't shown, and the server refuses.
+- The away ledger's `standings` give the recap's Standing section: net changes only, new ranks first, five at most. A new rank makes a short absence a window instead of a toast.
+- The Codex gives a met monster's `reputation`, and the gates of a visited shop.
 
 **Totals**: `faction_tier_up` and `faction_tier_down`.
 

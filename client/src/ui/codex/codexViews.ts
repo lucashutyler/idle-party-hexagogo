@@ -1,4 +1,4 @@
-import type { CodexCutscene, CodexKind, CodexLore, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { ReputationRequirement, CodexCutscene, CodexKind, CodexLore, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { baseItemId, buildMasteryEntry, codexRefKey, getEquippedBaseIds, getEquippedItemIds, knowsRecipe, listUnequippedEntries, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
@@ -10,6 +10,7 @@ import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
 import { ROOM_ICONS, UNKNOWN_DOOR_TEXT, shopIcon } from '../RoomActions';
 import { cosmeticKindLabel, cosmeticSwatchHtml } from '../look';
+import { reputationOf, shopLock } from '../factions';
 import { isLevelDanger, levelBandText, partyBestLevel, travelLevelNote } from '../roomLevels';
 import type { LoreText } from './LorePages';
 import type { CodexIndex, CodexItemEntry, CodexLoreGroup, CodexSort, CodexTravelBlock, CodexWorld } from './codexModel';
@@ -296,6 +297,12 @@ function refRow(ref: CodexRef, ctx: CodexViewContext, tags = ''): string {
   }
 }
 
+/** " · Needs Honored with The Owls." while the shop won't sell it, else nothing. */
+function lockText(shop: CodexShop, line: { requiredReputation?: ReputationRequirement } | undefined, ctx: CodexViewContext): string {
+  const locked = shopLock(shop, line, reputationOf(ctx.state, ctx.world));
+  return locked ? ` · ${locked}` : '';
+}
+
 /** A link when `ref` has an entry, else the name as plain text. */
 function linkOrText(ref: CodexRef, label: string, ctx: CodexViewContext): string {
   return hasCodexEntry(ctx.index, ref) ? codexLinkHtml(ref, label) : escapeHtml(label);
@@ -497,6 +504,12 @@ export function codexMonsterHtml(monsterId: string, ctx: CodexViewContext, expan
     parts.push(section(`Drops · ${n(counts.found)} of ${n(counts.kinds)} found`, body));
   }
 
+  const standings = (monster.reputation ?? []).flatMap(({ factionId, amount }) => {
+    const faction = world.getFaction(factionId);
+    return faction ? [`${amount > 0 ? '+' : ''}${n(amount)} with ${escapeHtml(faction.name)}`] : [];
+  });
+  if (standings.length > 0) parts.push(section('Standing for each one defeated', lines(standings)));
+
   const usualRooms = new Set(index.roomsOfMonster.get(monster.id) ?? []);
   const roomIds = closestRooms([...new Set([...usualRooms, ...index.bossRoomsOfMonster.get(monster.id) ?? []])], state, world);
   const dungeons = (index.dungeonsOfMonster.get(monster.id) ?? [])
@@ -554,7 +567,7 @@ export function codexItemHtml(itemId: string, ctx: CodexViewContext): string {
   const soldAt = (index.soldAt.get(itemId) ?? []).filter(s => index.shops.has(s.shopId));
   if (soldAt.length > 0) {
     sources.push(section('Sold at', lines(soldAt.map(s =>
-      codexLinkHtml({ kind: 'shop', id: s.shopId }, index.shops.get(s.shopId)!.name) + meta(`${n(s.price)} gold`)))));
+      codexLinkHtml({ kind: 'shop', id: s.shopId }, index.shops.get(s.shopId)!.name) + meta(`${n(s.price)} gold${lockText(index.shops.get(s.shopId)!, index.shops.get(s.shopId)!.stock.find(line => line.itemId === itemId), ctx)}`)))));
   }
   const making = index.recipesMaking.get(itemId) ?? [];
   if (making.length > 0) {
@@ -688,13 +701,13 @@ export function codexShopHtml(shopId: string, ctx: CodexViewContext): string {
   const stock = shop.stock.filter(s => index.items.has(s.itemId)).sort((a, b) => a.price - b.price);
   if (stock.length > 0) {
     parts.push(section('Sells', lines(stock.map(s =>
-      `${itemArt(index.items.get(s.itemId)!.def)}${codexLinkHtml({ kind: 'item', id: s.itemId }, index.items.get(s.itemId)!.def.name)}${meta(`${n(s.price)} gold`)}`))));
+      `${itemArt(index.items.get(s.itemId)!.def)}${codexLinkHtml({ kind: 'item', id: s.itemId }, index.items.get(s.itemId)!.def.name)}${meta(`${n(s.price)} gold${lockText(shop, s, ctx)}`)}`))));
   }
   if (shop.cosmetics) {
-    parts.push(section('Looks', lines([...shop.cosmetics].sort((a, b) => a.price - b.price).map(({ price, cosmetic }) =>
-      `${cosmeticSwatchHtml(cosmetic)}${escapeHtml(cosmetic.name)}${meta(`${cosmeticKindLabel(cosmetic)} · ${n(price)} gold`)}`))));
+    parts.push(section('Looks', lines([...shop.cosmetics].sort((a, b) => a.price - b.price).map(({ price, cosmetic, requiredReputation }) =>
+      `${cosmeticSwatchHtml(cosmetic)}${escapeHtml(cosmetic.name)}${meta(`${cosmeticKindLabel(cosmetic)} · ${n(price)} gold${lockText(shop, { requiredReputation }, ctx)}`)}`))));
   }
-  if (shop.dice) parts.push(section('Dice', '<p class="codex-sub">A game for gold. The shop shows the odds.</p>'));
+  if (shop.dice) parts.push(section('Dice', '<p class="codex-sub">A game for gold. The shop shows the odds.' + escapeHtml(lockText(shop, { requiredReputation: shop.diceReputation }, ctx).replace(' · ', ' ')) + '</p>'));
   if (shop.hires.length > 0) {
     parts.push(section('Hires', lines(shop.hires.map(h =>
       `<span class="codex-icon" aria-hidden="true">${escapeHtml(h.emoji)}</span>${escapeHtml(h.name)}${meta(`Level ${n(h.level)}`)}`))));

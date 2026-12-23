@@ -292,6 +292,12 @@ describe('viewing a player', () => {
     expect(buy).not.toHaveBeenCalled();
   });
 
+  it('shows what the player\'s standing opens', async () => {
+    const factionUnlocks = { owls: [{ tier: 1, kind: 'title' as const, name: 'the Early' }] };
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...world.pm.buildWholeState('Anna')!, factionUnlocks });
+    expect((await open()).ws.of('state')[0].factionUnlocks).toEqual(factionUnlocks);
+  });
+
   it('shows how much the player staked at dice, and never rolls for them', async () => {
     const real = world.pm.buildWholeState('Anna')!;
     vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, diceStakedToday: 30 });

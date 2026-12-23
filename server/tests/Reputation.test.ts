@@ -71,6 +71,47 @@ describe('standing earned by a player', () => {
     expect(events.mock.calls.map(call => (call as unknown[])[0])).toEqual(['faction_tier_down', 'faction_tier_up']);
   });
 
+  it('says once an hour that fights tipped a standing to and fro, but always for a quest', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse('2027-01-01T12:00:00Z'));
+    const seesaw = () => { earn(-1, 'kill'); earn(1, 'kill'); };
+    const news = () => journal().filter(line => line.includes('with The owls')).length;
+    seesaw();
+    expect(news()).toBe(2);
+    for (let i = 0; i < 5; i++) seesaw();
+    expect(news()).toBe(2);
+    earn(-1);
+    expect(news()).toBe(4);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    earn(1, 'kill');
+    expect(news()).toBe(5);
+  });
+
+  it('adds up what moved for the recap, and survives a restart of it', () => {
+    session.beginAway();
+    earn(20, 'kill');
+    earn(40);
+    const moved = [
+      { factionId: 'owls', name: 'The owls', from: 0, to: 60, tierFrom: 'Mid', tierTo: 'High' }, { factionId: 'rats', name: 'The rats', from: 0, to: -30, tierFrom: 'Mid', tierTo: 'Low' },
+    ];
+    expect(session.getAwayLedger()!.standings).toEqual(moved);
+    const saved = JSON.parse(JSON.stringify(session.toSaveData()));
+    saved.awayLedger.standings.push({ factionId: 'x' }, null);
+    pm.restoreFromSaveData([saved]);
+    expect(pm['sessions'].get('hero')!.getAwayLedger()!.standings).toEqual(moved);
+  });
+
+  it('tells the player what ranks open only for places and quests they know', () => {
+    const unlocks = () => session.getState([]).factionUnlocks;
+    expect(unlocks()).toBeUndefined();
+    earn(1);
+    expect(unlocks()!.owls).toEqual([{ tier: 2, kind: 'title', name: 'the Early' }]);
+    session['codex'].noteShop('stall');
+    expect(unlocks()!.owls.slice(1)).toEqual([
+      { tier: 2, kind: 'goods', name: 'Lamp', shop: 'Stall' }, { tier: 2, kind: 'goods', name: 'Moss', shop: 'Stall' }, { tier: 2, kind: 'dice', name: 'Stall' },
+    ]);
+  });
+
   it('gives a tier\'s title once, and keeps it when standing falls', () => {
     const owned = () => session.toSaveData().cosmetics?.owned;
     earn(49);

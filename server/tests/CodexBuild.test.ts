@@ -30,6 +30,22 @@ describe('the looks a visited shop sells', () => {
   });
 });
 
+describe('standing in the Codex', () => {
+  it('comes with a met monster and a visited shop, without factions that are gone', () => {
+    const content = codexContent();
+    const gate = { factionId: 'owls', tier: 1 };
+    const stall: ShopDefinition = { id: 'mill_post', name: 'Stall', requiredReputation: gate, inventory: [{ itemId: Object.keys(content.getAllItems())[0], price: 4, requiredReputation: gate }] };
+    const getMonster = content.getMonster.bind(content);
+    const reputation = [{ factionId: 'owls', amount: 2 }, { factionId: 'gone', amount: 1 }];
+    Object.assign(content, {
+      getShop: () => stall, getFaction: (id: string) => (id === 'owls' ? { id } : undefined), getMonster: (id: string) => { const def = getMonster(id); return def && { ...def, reputation }; },
+    });
+    const { reply } = build(content, { shops: ['mill_post'], monsters: ['toad'] }, ['field', 'mill']);
+    expect(reply.shops[0]).toMatchObject({ requiredReputation: gate, stock: [{ requiredReputation: gate }] });
+    expect(reply.monsters.find(({ id }) => id === 'toad')!.reputation).toEqual([reputation[0]]);
+  });
+});
+
 describe('Codex reply secrecy', () => {
   const tale = (id: string): LoreDefinition => (
     { id, title: `Tale of ${id}`, text: `Once, in ${id}, nobody spoke.`, series: 'Quiet Tales', order: 1, triggers: [{ kind: 'monster', monsterId: 'toad' }] }
