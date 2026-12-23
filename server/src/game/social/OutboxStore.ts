@@ -14,7 +14,10 @@ export interface WaitingDigest {
   missed: number;
 }
 
-export interface SentEmail {
+/** Channels with a limit for each player and one for everyone together. */
+export type MeteredChannel = 'email' | 'discord';
+
+export interface SentMessage {
   username: string;
   at: number;
 }
@@ -22,7 +25,9 @@ export interface SentEmail {
 export interface OutboxState {
   waiting: WaitingDigest[];
   /** Notification emails sent in the last day, for the limits. */
-  emails: SentEmail[];
+  emails: SentMessage[];
+  /** The same for Discord. Absent in files from before there was Discord. */
+  discord?: SentMessage[];
 }
 
 export interface OutboxStore {
@@ -58,7 +63,11 @@ function readState(file: string, value: unknown): OutboxState {
   if (!isJsonObject(value) || !Array.isArray(value.waiting) || !Array.isArray(value.emails)) {
     throw new UnreadableDataFileError(file, new Error('it holds something other than an outbox'));
   }
-  return { waiting: value.waiting.filter(isWaitingDigest), emails: value.emails.filter(isSentEmail) };
+  return {
+    waiting: value.waiting.filter(isWaitingDigest),
+    emails: value.emails.filter(isSentMessage),
+    ...(Array.isArray(value.discord) ? { discord: value.discord.filter(isSentMessage) } : {}),
+  };
 }
 
 function isWaitingDigest(value: unknown): value is WaitingDigest {
@@ -75,6 +84,6 @@ function isEntry(value: unknown): value is NotificationEntry {
   return isJsonObject(value) && [value.id, value.eventKey, value.title, value.body].every(part => typeof part === 'string');
 }
 
-function isSentEmail(value: unknown): value is SentEmail {
+function isSentMessage(value: unknown): value is SentMessage {
   return isJsonObject(value) && typeof value.username === 'string' && typeof value.at === 'number';
 }

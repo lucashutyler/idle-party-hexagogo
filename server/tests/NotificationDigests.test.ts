@@ -4,7 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DigestCadences, NotificationEntry, NotificationPreferences } from '@idle-party-rpg/shared';
 import { InAppNotificationDriver } from '../src/game/social/InAppNotificationDriver.js';
-import { EMAILS_PER_PLAYER, MAX_WAITING_ENTRIES, NotificationOutbox } from '../src/game/social/NotificationOutbox.js';
+import { SENDS_PER_PLAYER, MAX_WAITING_ENTRIES, NotificationOutbox } from '../src/game/social/NotificationOutbox.js';
 import { DIGESTS_PER_PASS, NotificationService } from '../src/game/social/NotificationService.js';
 import type { NotificationChannelDriver } from '../src/game/social/NotificationService.js';
 import { NotificationSystem } from '../src/game/social/NotificationSystem.js';
@@ -44,7 +44,7 @@ describe('notification summaries', () => {
       deliver: ({ username, entry }) => { sent.push({ username, text: `${entry.title}: ${entry.body}` }); },
       deliverDigest: async (username, { title, lines }) => { sent.push({ username, text: [title, ...lines].join('\n') }); },
     });
-    outbox = new NotificationOutbox(() => now, () => perDay);
+    outbox = new NotificationOutbox(() => now, { email: () => perDay, discord: () => perDay });
     await outbox.open(store);
     inbox.onSettled = (username, ids) => outbox.forget(username, ids);
     service = new NotificationService(
@@ -277,16 +277,16 @@ describe('notification summaries', () => {
     choose('alice', {});
     const keys = ['party_invite_received', 'dm_received', 'server_announcement'];
     for (let i = 0; i < 12; i++) service.notify('alice', keys[i % 3], INVITE);
-    expect(sent).toHaveLength(EMAILS_PER_PLAYER.hour);
+    expect(sent).toHaveLength(SENDS_PER_PLAYER.hour);
 
     choose('alice', { email: 'hourly' });
     now += 60_000;
     service.notify('alice', 'party_invite_received', INVITE);
     choose('alice', {});
     await later(1000);
-    expect(sent).toHaveLength(EMAILS_PER_PLAYER.hour);
+    expect(sent).toHaveLength(SENDS_PER_PLAYER.hour);
     await later(HOUR);
-    expect(sent).toHaveLength(EMAILS_PER_PLAYER.hour + 1);
+    expect(sent).toHaveLength(SENDS_PER_PLAYER.hour + 1);
   });
 
   it('caps all players together in a day, also across a restart', async () => {

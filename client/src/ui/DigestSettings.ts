@@ -1,21 +1,21 @@
 import { DIGEST_CADENCES } from '@idle-party-rpg/shared';
 import type { DigestCadence, DigestCadences, NotificationPreferences } from '@idle-party-rpg/shared';
 
-type OutsideChannel = keyof DigestCadences;
+export type OutsideChannel = keyof DigestCadences;
 
-const CHANNELS: Readonly<Record<OutsideChannel, string>> = { browser_push: 'Push', email: 'Email' };
+const CHANNELS: Readonly<Record<OutsideChannel, string>> = { browser_push: 'Push', email: 'Email', discord: 'Discord' };
 const CADENCES: Readonly<Record<DigestCadence, string>> = {
   instant: 'Right away',
   hourly: 'Hourly summary',
   daily: 'Daily summary',
 };
 
-/** The box that chooses between single notifications and summaries. Changes go into `prefs` and out through `send`. */
-export function renderDigestSettings(container: HTMLElement, prefs: NotificationPreferences, send: () => void): void {
+/** The box that chooses between single notifications and summaries. Changes go into `prefs` and out through `send`. A channel that isn't in `channels` keeps its choice. */
+export function renderDigestSettings(container: HTMLElement, prefs: NotificationPreferences, send: () => void, channels: readonly OutsideChannel[] = ['browser_push', 'email']): void {
   container.innerHTML = `
     <h2 class="notif-digest-title">How often</h2>
     <div class="notif-digest-fields">
-      ${(Object.keys(CHANNELS) as OutsideChannel[]).map(channel => `
+      ${channels.map(channel => `
         <label>${CHANNELS[channel]}
           <select data-cadence="${channel}">
             ${DIGEST_CADENCES.map(cadence => `<option value="${cadence}">${CADENCES[cadence]}</option>`).join('')}

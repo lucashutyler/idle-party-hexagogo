@@ -84,6 +84,7 @@ import { parseForecastRequestTarget } from './game/ForecastService.js';
 import { getVapidPublicKey } from './game/social/BrowserPushNotificationDriver.js';
 import { notificationEmailsOn } from './auth/EmailService.js';
 import { createEmailRoutes } from './email/emailRoutes.js';
+import { createDiscordRoutes } from './discord/discordRoutes.js';
 import { SlidingWindowLimiter } from './RateLimiter.js';
 import { CHAT_SEND_LIMIT_REFUSAL, FRIEND_REQUEST_LIMIT, FRIEND_REQUEST_LIMIT_REFUSAL, NEW_CONTACT_LIMIT_REFUSAL, RequestLimiter } from './game/social/ChatRateLimiter.js';
 import { isCommandRefusal } from './game/social/chatCommands.js';
@@ -386,6 +387,8 @@ app.post('/api/notifications/email-resume', requireAuth, (req, res, next) => {
   }
   accountStore.clearEmailProblem(account.email).then(() => res.json({ success: true }), next);
 });
+
+app.use('/api/notifications/discord', createDiscordRoutes({ discord: () => playerManager.discord, accountStore, requireAuth }));
 
 app.use('/api/email', createEmailRoutes({
   accountStore,

@@ -239,13 +239,13 @@ describe('the email limits', () => {
     const w = await world(names);
     w.want(['email']);
     vi.setSystemTime(MONDAY);
-    w.pm.outbox.takeEmail('someone');
+    w.pm.outbox.takeSend('email', 'someone');
     await w.tickAt(MONDAY);
     await settle();
     expect(sent).toHaveLength(4);
     await w.tickAt(MONDAY + HOUR);
     expect(sent).toHaveLength(4);
-    expect(w.pm.outbox.takeEmail('friend')).toBe(true);
+    expect(w.pm.outbox.takeSend('email', 'friend')).toBe(true);
     await w.tickAt(MONDAY + DAY + 2 * HOUR);
     await settle();
     expect(new Set(sentTo()).size).toBe(8);
@@ -258,7 +258,7 @@ describe('the email limits', () => {
     w.want(['email', 'in_app']);
     const late = MONDAY + 3 * DAY + HOUR;
     vi.setSystemTime(late);
-    w.pm.outbox.takeEmail('someone');
+    w.pm.outbox.takeSend('email', 'someone');
     await w.tickAt(late);
     await settle();
     expect(sent).toEqual([]);

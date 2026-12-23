@@ -50,6 +50,9 @@ import { NotificationService, GUILD_APPLICATION_NOTICE_WINDOW_MS, GUILD_INVITE_N
 import { InAppNotificationDriver } from './social/InAppNotificationDriver.js';
 import { BrowserPushNotificationDriver } from './social/BrowserPushNotificationDriver.js';
 import { EmailNotificationDriver } from './social/EmailNotificationDriver.js';
+import { DiscordNotificationDriver } from './social/DiscordNotificationDriver.js';
+import { discordMessagesPerDay } from '../discord/DiscordApi.js';
+import { DiscordService } from '../discord/DiscordService.js';
 import { NotificationOutbox } from './social/NotificationOutbox.js';
 import { notificationEmailsPerDay } from '../auth/EmailService.js';
 import { withoutEmail } from '../email/unsubscribe.js';
@@ -393,6 +396,7 @@ export class PlayerManager {
   readonly notifications: NotificationSystem;
   readonly notify: NotificationService;
   readonly outbox: NotificationOutbox;
+  readonly discord: DiscordService;
   readonly partyBattles: PartyBattleManager;
   readonly dungeonFinder: DungeonFinder;
   private friendInvites?: FriendInvites;
@@ -500,8 +504,9 @@ export class PlayerManager {
     });
     this.guildWarViews = new GuildWarViews({ war: this.guildWar, guilds: this.guilds, content, session: username => this.sessions.get(username), store: guildWarStore });
     this.notifications = new NotificationSystem();
-    this.outbox = new NotificationOutbox(Date.now, notificationEmailsPerDay);
+    this.outbox = new NotificationOutbox(Date.now, { email: notificationEmailsPerDay, discord: discordMessagesPerDay });
     this.notifications.onSettled = (username, ids) => this.outbox.forget(username, ids);
+    this.discord = new DiscordService({ accounts: accountStore, takeSend: username => this.outbox.takeSend('discord', username) });
     this.notify = new NotificationService(
       (username) => this.sessions.get(username)?.getNotificationPreferences(),
       [
@@ -511,6 +516,7 @@ export class PlayerManager {
           (username, endpoint) => this.sessions.get(username)?.removePushSubscription(endpoint),
         ),
         new EmailNotificationDriver(accountStore),
+        new DiscordNotificationDriver(accountStore, this.discord),
       ],
       Date.now,
       { outbox: this.outbox, isRead: (username, entry) => this.hasSeen(username, entry) },

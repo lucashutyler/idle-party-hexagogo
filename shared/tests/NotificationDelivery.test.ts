@@ -3,7 +3,7 @@ import { DIGEST_EVENT_KEY, bossNoticeId, parseNotificationPreferences, parsePush
 
 describe('digest cadence in preferences', () => {
   it('keeps known choices and drops the rest', () => {
-    expect(parseNotificationPreferences({ cadence: { email: 'daily', browser_push: 'weekly', in_app: 'hourly' } }).cadence).toEqual({ email: 'daily' });
+    expect(parseNotificationPreferences({ cadence: { email: 'daily', browser_push: 'weekly', in_app: 'hourly', discord: 'hourly' } }).cadence).toEqual({ email: 'daily', discord: 'hourly' });
     expect(parseNotificationPreferences({ cadence: 'daily' })).not.toHaveProperty('cadence');
     expect(parseNotificationPreferences({})).not.toHaveProperty('cadence');
   });

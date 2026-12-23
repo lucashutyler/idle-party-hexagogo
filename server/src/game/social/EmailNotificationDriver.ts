@@ -11,6 +11,10 @@ export class EmailNotificationDriver implements NotificationChannelDriver {
 
   constructor(private readonly accounts: Pick<AccountStore, 'findByUsername' | 'mailIdFor'>) {}
 
+  isSetUp(): boolean {
+    return notificationEmailsOn();
+  }
+
   canReach(username: string): boolean {
     return this.recipient(username) !== null;
   }

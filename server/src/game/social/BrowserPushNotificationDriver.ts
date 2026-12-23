@@ -60,6 +60,10 @@ export class BrowserPushNotificationDriver implements NotificationChannelDriver 
     private removeSubscription: (username: string, endpoint: string) => void,
   ) {}
 
+  isSetUp(): boolean {
+    return ensureConfigured();
+  }
+
   canReach(username: string): boolean {
     return this.getSubscriptions(username).length > 0 && ensureConfigured();
   }
