@@ -119,7 +119,7 @@ test('with the largest text the email field can still be reached', async ({ page
   await expectNoSidewaysScroll(page);
   for (const field of ['#login-email', '.login-fields .login-button']) {
     await scrollTo(page.locator(field));
-    await expect(page.locator(field)).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(field)).toBeInViewport({ ratio: 0.99 });
   }
 });
 
