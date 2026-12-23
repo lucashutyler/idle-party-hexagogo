@@ -53,6 +53,21 @@ export interface GuildLevelProgress {
   today?: { day: number; members: { username: string; xp: number }[] };
 }
 
+/** Held by both guilds, with the same `id`. */
+export interface SavedAlliance {
+  id: string;
+  /** The other guild. */
+  guildId: string;
+  since: number;
+}
+
+/** Kept by the guild that was asked. */
+export interface SavedAllianceOffer {
+  guildId: string;
+  by: string;
+  createdAt: number;
+}
+
 export interface GuildData {
   info: GuildInfo;
   members: GuildMemberEntry[];
@@ -82,6 +97,9 @@ export interface GuildData {
   warRewards?: HeldWarReward[];
   /** The saved `permissions` were chosen after `war` existed, so leaving it out was meant. */
   knowsWarPermission?: true;
+  alliance?: SavedAlliance;
+  /** Oldest first. Absent whenever there are none. */
+  allianceOffers?: SavedAllianceOffer[];
 }
 
 /** An item, or gold when `itemId` is null. */
@@ -118,6 +136,7 @@ export class GuildStore {
     for (const g of saved) {
       this.guilds.set(g.info.id, withReadableExtras(g));
     }
+    dropBrokenAlliances(this.guilds);
     console.log(`[GuildStore] Loaded ${this.guilds.size} guilds`);
   }
 
@@ -309,6 +328,31 @@ function withWarPermission(guild: GuildData): GuildData {
   return { ...guild, info: { ...guild.info, permissions: { ...permissions, officer } }, knowsWarPermission: true };
 }
 
+function isAlliance(value: unknown): value is SavedAlliance {
+  return isJsonObject(value) && typeof value.id === 'string' && typeof value.guildId === 'string' && Number.isFinite(value.since);
+}
+
+function isAllianceOffer(value: unknown): value is SavedAllianceOffer {
+  return isJsonObject(value) && typeof value.guildId === 'string' && typeof value.by === 'string' && Number.isFinite(value.createdAt);
+}
+
+/** An alliance only one side knows of, and offers from guilds that are gone. */
+function dropBrokenAlliances(guilds: ReadonlyMap<string, GuildData>): void {
+  const oneSided = [...guilds].filter(([id, { alliance }]) => {
+    const back = alliance && guilds.get(alliance.guildId)?.alliance;
+    return alliance && (alliance.guildId === id || back?.guildId !== id || back.id !== alliance.id);
+  });
+  for (const [id, guild] of oneSided) {
+    console.error(`[GuildStore] Dropped an alliance of guild ${id} that the other guild doesn't have:`, JSON.stringify(guild.alliance));
+    delete guild.alliance;
+  }
+  for (const [id, guild] of guilds) {
+    const offers = guild.alliance ? [] : (guild.allianceOffers ?? []).filter(({ guildId }) => guildId !== id && guilds.has(guildId) && !guilds.get(guildId)!.alliance);
+    if (offers.length > 0) guild.allianceOffers = offers;
+    else delete guild.allianceOffers;
+  }
+}
+
 function readableList<K extends string, T>(key: K, value: unknown, isReadable: (entry: unknown) => entry is T): { [P in K]?: T[] } {
   const list = Array.isArray(value) ? value.filter(isReadable) : [];
   return (list.length > 0 ? { [key]: list } : {}) as { [P in K]?: T[] };
@@ -316,7 +360,7 @@ function readableList<K extends string, T>(key: K, value: unknown, isReadable: (
 
 /** Anything unreadable outside `info`'s first fields and `members` is dropped on its own: it must never cost the guild. */
 function withReadableExtras(guild: GuildData): GuildData {
-  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, level, perks, warTeams, warRewards, knowsWarPermission, ...rest } = guild;
+  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, level, perks, warTeams, warRewards, knowsWarPermission, alliance, allianceOffers, ...rest } = guild;
   const { events: readableEvents } = readableList('events', events, isGuildEvent);
   return withWarPermission({
     ...rest,
@@ -335,6 +379,8 @@ function withReadableExtras(guild: GuildData): GuildData {
     ...readableWarTeams(warTeams, guild.members),
     ...readableList('warRewards', warRewards, isHeldWarReward),
     ...(knowsWarPermission === true ? { knowsWarPermission } : {}),
+    ...(isAlliance(alliance) ? { alliance } : {}),
+    ...readableList('allianceOffers', allianceOffers, isAllianceOffer),
   });
 }
 

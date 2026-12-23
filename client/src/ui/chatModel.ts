@@ -48,6 +48,7 @@ export const CHANNEL_LABELS: Readonly<Record<ChatChannelType, string>> = {
   tile: 'Room',
   party: 'Party',
   guild: 'Guild',
+  alliance: 'Alliance',
   dm: 'DM',
   server: 'Server',
 };
@@ -60,6 +61,7 @@ export const DEFAULT_CHAT_FILTERS: Readonly<ChatFilters> = {
   tile: true,
   party: true,
   guild: true,
+  alliance: true,
   dm: true,
   server: true,
 };

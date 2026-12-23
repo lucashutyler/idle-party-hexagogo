@@ -305,6 +305,7 @@ const LOG_FILTERS: readonly { id: string; label: string; kinds: readonly GuildLo
   { id: 'left', label: 'Left', kinds: ['left', 'removed'] },
   { id: 'ranks', label: 'Ranks', kinds: ['rank', 'leader', 'permissions', 'bank_limits'] },
   { id: 'info', label: 'Message and tag', kinds: ['info', 'cleared'] },
+  { id: 'alliances', label: 'Alliances', kinds: ['ally_joined', 'ally_ended'] },
   { id: 'chat', label: 'Chat', kinds: ['muted', 'unmuted', 'message_removed'] },
   { id: 'events', label: 'Events', kinds: ['event_planned', 'event_cancelled', 'achievement', 'level', 'perk'] },
   { id: 'rooms', label: 'Guild rooms', kinds: ['war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed'] },
@@ -336,13 +337,15 @@ export function guildLogText(entry: GuildLogEntry): string {
     case 'declined': return `${actor} turned down ${target}'s application.`;
     case 'muted': return `${actor} muted ${target} in guild chat${typeof entry.minutes === 'number' ? ` for ${muteLengthLabel(entry.minutes)}` : ' until someone lifts it'}.`;
     case 'unmuted': return `${actor} unmuted ${target} in guild chat.`;
-    case 'message_removed': return `${actor} removed a message by ${target} from guild chat.`;
+    case 'message_removed': return `${actor} removed a chat message by ${target}.`;
     case 'bank_limits': return `${actor} changed the bank limits.`;
     case 'event_planned': return `${actor} planned an event: ${entry.detail ?? 'no name'}.`;
     case 'event_cancelled': return `${actor} cancelled an event: ${entry.detail ?? 'no name'}.`;
     case 'achievement': return `${actor} earned ${GUILD_ACHIEVEMENTS.find(a => a.id === entry.detail)?.name ?? 'an achievement'}.`;
     case 'level': return `${actor} reached level ${entry.detail ?? '?'}.`;
     case 'perk': return `${actor} chose a guild perk: ${entry.detail ?? 'no name'}.`;
+    case 'ally_joined': return `${actor} made an alliance with ${entry.detail ?? 'another guild'}.`;
+    case 'ally_ended': return `${actor} ended the alliance with ${entry.detail ?? 'another guild'}.`;
     case 'war_team': return `${actor} changed the team for ${entry.detail ?? UNFOUND_ROOM}.`;
     case 'war_won': return `${actor} won ${entry.detail ?? UNFOUND_ROOM}.`;
     case 'war_kept': return `${actor} kept ${entry.detail ?? UNFOUND_ROOM}.`;

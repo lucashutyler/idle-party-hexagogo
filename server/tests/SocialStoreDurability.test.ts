@@ -98,6 +98,32 @@ describe('GuildStore', () => {
     expect(loaded.getAll()).toEqual([withInvites]);
   });
 
+  it('keeps an alliance both guilds have, and drops a damaged or one-sided one with its guild unharmed', async () => {
+    const named = (id: string, extra: object): object => ({ ...GUILD, info: { ...GUILD.info, id, name: id }, ...extra });
+    const offer = (guildId: string): object => ({ guildId, by: 'bob', createdAt: 5 });
+    const alliance = { id: 'pact', guildId: 'g2', since: 5 };
+    await fs.writeFile(file(), JSON.stringify([
+      named('g1', { alliance, allianceOffers: [offer('g3')] }),
+      named('g2', { alliance: { ...alliance, guildId: 'g1' } }),
+      named('g3', { alliance: { ...alliance, guildId: 'g1' }, allianceOffers: [offer('g4'), offer('g1'), offer('g3'), offer('gone'), { guildId: 'g4' }] }),
+      named('g4', { alliance: { id: 'old', guildId: 'g5', since: 5 } }),
+      named('g5', { alliance: { id: 'new', guildId: 'g4', since: 6 } }),
+      named('g6', { alliance: { id: 7 }, allianceOffers: 'none' }),
+      named('g7', { alliance: { id: 'self', guildId: 'g7', since: 5 } }),
+    ]));
+    const store = new GuildStore();
+    await store.load();
+    expect(store.getAll().map(g => [g.info.id, g.alliance?.guildId, g.allianceOffers?.map(o => o.guildId)])).toEqual([
+      ['g1', 'g2', undefined], ['g2', 'g1', undefined], ['g3', undefined, ['g4']], ['g4', undefined, undefined],
+      ['g5', undefined, undefined], ['g6', undefined, undefined], ['g7', undefined, undefined],
+    ]);
+    expect(store.getAll().every(g => !('alliance' in g) || g.alliance)).toBe(true);
+    await store.save();
+    const again = new GuildStore();
+    await again.load();
+    expect(again.getAll()).toEqual(store.getAll());
+  });
+
   it('loads a file written before invites, unchanged, and saves it back without the field', async () => {
     const old = [{ info: { id: 'g1', name: 'Old Hall', leaderUsername: 'alice', createdAt: 1 }, members: [{ username: 'alice', joinedAt: 1, role: 'leader' }] }];
     await fs.writeFile(file(), JSON.stringify(old));

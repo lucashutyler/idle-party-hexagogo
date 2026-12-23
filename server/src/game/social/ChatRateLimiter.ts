@@ -34,6 +34,9 @@ export const GUILD_MEMBER_RANK_LIMIT_REFUSAL = 'Their rank has changed a lot. Tr
 export const GUILD_EDIT_LIMIT_REFUSAL = 'You\'ve changed the guild a lot. Try again in a few minutes.';
 export const GUILD_APPLY_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const GUILD_APPLY_LIMIT_REFUSAL = 'You\'ve applied to a lot of guilds. Try again in a few minutes.';
+/** Each one can notify the leader of another guild. */
+export const GUILD_ALLIANCE_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const GUILD_ALLIANCE_LIMIT_REFUSAL = 'You\'ve offered a lot of alliances. Try again in a few minutes.';
 /** Mutes and unmutes, counted together: each mute sends its target a notification. */
 export const GUILD_MUTE_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
 /** Each one rewrites the chat history of everyone who has the line. */

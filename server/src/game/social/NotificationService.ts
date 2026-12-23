@@ -51,6 +51,7 @@ export const FRIEND_REQUEST_NOTICE_WINDOW_MS = 10 * 60_000;
 export const PARTY_INVITE_NOTICE_WINDOW_MS = 2 * 60_000;
 export const GUILD_INVITE_NOTICE_WINDOW_MS = 10 * 60_000;
 export const GUILD_APPLICATION_NOTICE_WINDOW_MS = 10 * 60_000;
+export const GUILD_ALLIANCE_NOTICE_WINDOW_MS = 10 * 60_000;
 
 /** How long more mentions by the same player stay quiet. */
 export const MENTION_NOTICE_WINDOW_MS = 2 * 60_000;

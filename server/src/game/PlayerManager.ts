@@ -83,6 +83,11 @@ import type { FriendInvite } from './social/FriendInviteStore.js';
 import { ChatSpamGuard } from './social/ChatSpamGuard.js';
 import { DungeonFinder } from './social/DungeonFinder.js';
 import type { FinderGathering, FinderWorld } from './social/DungeonFinder.js';
+import { GUILD_ALLIANCE_LIMIT, GUILD_ALLIANCE_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
+import { GUILD_ALLIANCE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
+import { GuildAlliances } from './social/GuildAlliances.js';
+import type { AllianceChange } from './social/GuildAlliances.js';
+import type { ClientGuildAllianceMessage } from '@idle-party-rpg/shared';
 import { DUNGEON_FINDER_LIMIT, DUNGEON_FINDER_LIMIT_REFUSAL, DUNGEON_GROUP_LIMIT, DUNGEON_GROUP_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
@@ -136,7 +141,7 @@ interface TokenBucket {
 
 type PlayerChatChannel = Exclude<ChatChannelType, 'server'>;
 
-const PLAYER_CHAT_CHANNELS: readonly unknown[] = ['tile', 'zone', 'party', 'guild', 'dm', 'global'] satisfies PlayerChatChannel[];
+const PLAYER_CHAT_CHANNELS: readonly unknown[] = ['tile', 'zone', 'party', 'guild', 'alliance', 'dm', 'global'] satisfies PlayerChatChannel[];
 const FRIEND_REQUEST_REFUSED = 'That player can\'t be added.';
 const WEEKLY_CHECK_MS = 60_000;
 const CHAT_EXCERPT_LENGTH = 140;
@@ -147,6 +152,8 @@ const TRADE_NOTICE = {
   cancelled: ['Trade cancelled', '{partner} cancelled your trade.'],
 } as const;
 const INVALID_CHANNEL = 'Invalid channel';
+export const NOT_IN_THAT_ALLIANCE = 'Your guild isn\'t in that alliance';
+export const OTHER_GUILDS_MESSAGE = 'In alliance chat you can only remove messages from members of your own guild.';
 
 function isPlayerChatChannel(value: unknown): value is PlayerChatChannel {
   return PLAYER_CHAT_CHANNELS.includes(value);
@@ -282,6 +289,7 @@ export class PlayerManager {
   private readonly chatSpam = new ChatSpamGuard();
   private readonly guildInviteLimits = new RequestLimiter(GUILD_INVITE_LIMIT);
   private readonly guildApplyLimits = new RequestLimiter(GUILD_APPLY_LIMIT);
+  private readonly guildAllianceLimits = new RequestLimiter(GUILD_ALLIANCE_LIMIT);
   private readonly guildMuteLimits = new RequestLimiter(GUILD_MUTE_LIMIT);
   private readonly guildRemoveMessageLimits = new RequestLimiter(GUILD_REMOVE_MESSAGE_LIMIT);
   private readonly guildEditLimits = new RequestLimiter(GUILD_EDIT_LIMIT);
@@ -332,6 +340,7 @@ export class PlayerManager {
   readonly dungeonRecords = new DungeonRecords();
   readonly guildBanks: GuildBanks;
   readonly guildEvents: GuildEvents;
+  readonly guildAlliances: GuildAlliances;
   readonly guildWar: GuildWar;
   private readonly guildWarViews: GuildWarViews;
   readonly worldEvents: WorldEvents;
@@ -369,6 +378,10 @@ export class PlayerManager {
     this.guildScores = new GuildScores(guildId => guildStore.get(guildId)?.info);
     this.guildBanks = new GuildBanks(this.guilds);
     this.guildEvents = new GuildEvents(this.guilds);
+    this.guildAlliances = new GuildAlliances(this.guilds, {
+      blocked: (a, b) => this.isTradeBlocked(a, b),
+      isInGame: username => !!this.sessions.get(username)?.hasCharacter(),
+    });
     this.guildAchievements = new GuildAchievements(this.guilds, () => Object.keys(content.getAllDungeons()));
     this.guildLevels = new GuildLevels(this.guilds, () => activeGuildLevels(content.getGameRules()));
     this.guilds.limitsOf = guild => this.guildLevels.limitsOf(guild);
@@ -438,7 +451,7 @@ export class PlayerManager {
       this.dungeonFinder, this.dungeonFinderLimits, this.dungeonGroupLimits,
       this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.dungeonRecords,
       this.notifications, this.notify, this.outbox, this.chatLimits, this.chatSpam,
-      this.guildInviteLimits, this.guildApplyLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
+      this.guildInviteLimits, this.guildApplyLimits, this.guildAllianceLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
       this.guildMemberRankLimits, this.guildBankLimits, this.guildEventLimits, this.guildEventAnswerLimits, this.guildWarReadyLimits, this.guildWarTeamLimits,
       this.joinRequestLimits, this.newContactLimits, this.friendInviteLimits, ...this.reactionLimits,
     ];
@@ -932,6 +945,10 @@ export class PlayerManager {
       const muted = this.guilds.muteRefusal(guild, username);
       if (muted) return muted;
       readers = guild.members.map(m => m.username);
+    } else if (channelType === 'alliance') {
+      const members = this.allianceMembers(username, channelId);
+      if (typeof members === 'string') return members;
+      readers = members;
     } else if (channelType === 'party') {
       const partyId = session.getPartyId();
       readers = (partyId ? this.parties.getParty(partyId)?.members ?? [] : []).map(m => m.username);
@@ -991,6 +1008,10 @@ export class PlayerManager {
         if (muted) return muted;
         return { channelId, recipients: members.filter(u => u !== username) };
       }
+      case 'alliance': {
+        const members = this.allianceMembers(username, channelId);
+        return typeof members === 'string' ? members : { channelId, recipients: members.filter(u => u !== username) };
+      }
       case 'party': {
         if (channelId !== '') return INVALID_CHANNEL;
         const partyId = session.getPartyId();
@@ -1013,6 +1034,14 @@ export class PlayerManager {
         if (channelId !== '') return INVALID_CHANNEL;
         return { channelId, recipients: othersWhere(() => true) };
     }
+  }
+
+  /** Everyone in both guilds, or why this player can't post to that alliance. A mute in guild chat counts here too. */
+  private allianceMembers(username: string, allianceId: string): string[] | string {
+    const guild = this.guilds.getPlayerGuild(username);
+    const other = guild && this.guildAlliances.partnerOf(guild);
+    if (!other || guild.alliance?.id !== allianceId) return NOT_IN_THAT_ALLIANCE;
+    return this.guilds.muteRefusal(guild, username) ?? [...guild.members, ...other.members].map(m => m.username);
   }
 
   /** A `dm` block stops direct messages; an `all` block stops every channel. */
@@ -1313,13 +1342,16 @@ export class PlayerManager {
     return null;
   }
 
-  /** Takes a line out of guild chat for everyone who has it. A message of the day is changed on the guild page instead. */
+  /** Takes a line out of guild or alliance chat for everyone who has it. A message of the day is changed on the guild page instead. */
   deleteGuildMessage(username: string, messageId: string): string | null {
     if (!this.guildRemoveMessageLimits.allows(username)) return GUILD_MODERATION_LIMIT_REFUSAL;
-    const guildId = this.guilds.getPlayerGuild(username)?.info.id;
-    if (!guildId) return NOT_IN_A_GUILD;
+    const ownGuild = this.guilds.getPlayerGuild(username);
+    if (!ownGuild) return NOT_IN_A_GUILD;
     const message = this.sessions.get(username)?.getChatHistory().find(m => m.id === messageId);
-    if (!message || message.removed || message.kind === 'motd' || message.channelType !== 'guild' || message.channelId !== guildId) return GUILD_MESSAGE_NOT_FOUND;
+    const inGuildChat = message?.channelType === 'guild' && message.channelId === ownGuild.info.id;
+    const inAllianceChat = message?.channelType === 'alliance' && message.channelId === ownGuild.alliance?.id;
+    if (!message || message.removed || message.kind === 'motd' || !(inGuildChat || inAllianceChat)) return GUILD_MESSAGE_NOT_FOUND;
+    if (inAllianceChat && !ownGuild.members.some(m => m.username === message.senderUsername)) return OTHER_GUILDS_MESSAGE;
     const guild = this.guilds.removeMessage(username, message);
     if (typeof guild === 'string') return guild;
     this.guildRemoveMessageLimits.take(username);
@@ -1394,6 +1426,7 @@ export class PlayerManager {
     this.guildsCheckedAt = now;
     this.guildScores.rollOver();
     this.guilds.prune();
+    this.guildAlliances.prune();
     this.guildBanks.prune();
     for (const guild of this.guildEvents.prune()) this.sendStateToGuild(guild);
     // Also runs at boot before anyone is restored, when a notice would be lost.
@@ -1519,6 +1552,7 @@ export class PlayerManager {
   leaveGuild(username: string): string | null {
     const before = this.guilds.getPlayerGuild(username);
     const wasLeader = before?.info.leaderUsername === username;
+    const ally = before && this.guildAlliances.partnerOf(before);
     const result = this.guilds.leaveGuild(username);
     if (typeof result === 'string') return result;
 
@@ -1527,6 +1561,7 @@ export class PlayerManager {
     this.sendStateToPlayer(username);
     const guild = before && this.guilds.getGuild(before.info.id);
     if (guild) this.sendStateToGuild(guild);
+    if (!guild && before && ally) this.announceAllianceEnd(ally, before, username);
     if (guild && wasLeader) {
       this.notify.notify(guild.info.leaderUsername, 'guild_became_leader', {
         title: 'You lead the guild',
@@ -1535,6 +1570,79 @@ export class PlayerManager {
       });
     }
     return null;
+  }
+
+  handleGuildAlliance(username: string, msg: ClientGuildAllianceMessage): string | null {
+    switch (msg.type) {
+      case 'offer_guild_alliance': return this.offerGuildAlliance(username, msg.target);
+      case 'answer_guild_alliance': return this.changeGuildAlliance(username, () => this.guildAlliances.answer(username, msg.guildId, msg.accept));
+      case 'withdraw_guild_alliance': return this.changeGuildAlliance(username, () => this.guildAlliances.withdraw(username, msg.guildId));
+      case 'end_guild_alliance': return this.endGuildAlliance(username, msg.allianceId);
+    }
+  }
+
+  private offerGuildAlliance(username: string, target: string): string | null {
+    if (!this.guildAllianceLimits.allows(username)) return GUILD_ALLIANCE_LIMIT_REFUSAL;
+    const change = this.guildAlliances.offer(username, target);
+    if (typeof change === 'string') return change;
+    this.guildAllianceLimits.take(username);
+    this.showAllianceChange(username, change);
+    if (change.allied) return null;
+    const { guild, other } = change;
+    this.notify.notify(other.info.leaderUsername, 'guild_alliance_offered', {
+      title: 'Alliance offer',
+      body: `${guild.info.name} offered your guild an alliance.`,
+      payload: { guildId: guild.info.id },
+    }, { dedupeKey: guild.info.id, withinMs: GUILD_ALLIANCE_NOTICE_WINDOW_MS });
+    return null;
+  }
+
+  private changeGuildAlliance(username: string, change: () => AllianceChange | string): string | null {
+    if (!this.guildEditLimits.allows(username)) return GUILD_EDIT_LIMIT_REFUSAL;
+    const result = change();
+    if (typeof result === 'string') {
+      this.sendStateToPlayer(username);
+      return result;
+    }
+    this.guildEditLimits.take(username);
+    this.showAllianceChange(username, result);
+    return null;
+  }
+
+  /** No limit: nobody can be held in an alliance, and each one takes an offer to begin. */
+  private endGuildAlliance(username: string, allianceId: string): string | null {
+    const change = this.guildAlliances.end(username, allianceId);
+    if (typeof change === 'string') {
+      this.sendStateToPlayer(username);
+      return change;
+    }
+    this.announceAllianceEnd(change.guild, change.other, username);
+    this.announceAllianceEnd(change.other, change.guild, username);
+    return null;
+  }
+
+  private showAllianceChange(actor: string, { guild, other, allied }: AllianceChange): void {
+    if (!allied) {
+      this.sendStateToPlayer(guild.info.leaderUsername);
+      this.sendStateToPlayer(other.info.leaderUsername);
+      return;
+    }
+    this.announceAlliance(guild, other, 'New alliance', `Your guild is now allied with ${other.info.name}.`, actor);
+    this.announceAlliance(other, guild, 'New alliance', `Your guild is now allied with ${guild.info.name}.`, actor);
+  }
+
+  private announceAllianceEnd(guild: GuildData, other: GuildData, actor: string): void {
+    this.announceAlliance(guild, other, 'Alliance ended', `Your guild is no longer allied with ${other.info.name}.`, actor);
+  }
+
+  private announceAlliance(guild: GuildData, other: GuildData, title: string, body: string, actor: string): void {
+    this.sendStateToGuild(guild);
+    for (const { username } of guild.members) {
+      if (username === actor) continue;
+      this.notify.notify(username, 'guild_alliance_changed', { title, body, payload: { guildId: other.info.id } }, {
+        dedupeKey: `${title}:${other.info.id}`, withinMs: GUILD_ALLIANCE_NOTICE_WINDOW_MS,
+      });
+    }
   }
 
   declineGuildInvite(username: string, guildId: string): string | null {
@@ -2253,6 +2361,7 @@ export class PlayerManager {
   getSocialState(username: string, withRosters = true): ClientSocialState {
     const session = this.sessions.get(username);
     const guildData = this.guilds.getPlayerGuild(username);
+    const guildLed = guildData?.info.leaderUsername === username ? guildData : null;
     const partyData = this.parties.getPlayerParty(
       username,
       (u) => this.sessions.get(u)?.getPartyId() ?? null,
@@ -2269,6 +2378,9 @@ export class PlayerManager {
       guildApplications: guildData ? this.applicationsFor(username, guildData) : [],
       ownGuildApplications: guildData ? [] : this.guilds.getApplicationsBy(username),
       guildMutes: guildData ? this.guilds.mutesFor(username) : [],
+      guildAlliance: guildData ? this.guildAlliances.view(guildData) : undefined,
+      guildAllianceOffers: guildLed ? this.guildAlliances.offersTo(guildLed) : undefined,
+      ownGuildAllianceOffers: guildLed ? this.guildAlliances.offersBy(guildLed) : undefined,
       guildBankRev: guildData?.bank?.rev,
       guildWarRev: this.guildWar.enabled ? this.guildWar.revFor(guildData) : undefined,
       guildLevel: guildData ? this.guildLevels.levelOf(guildData) : undefined,
@@ -5281,7 +5393,7 @@ const SYNC_CHAT_LIMIT = 200;
 const SYNC_CHAT_DM_LIMIT = 100;
 const SYNC_CHAT_GROUP_LIMIT = 50;
 
-/** The newest messages overall, plus the newest DMs and party or guild lines however busy public chat has been. In time order. */
+/** The newest messages overall, plus the newest DMs and party, guild or alliance lines however busy public chat has been. In time order. */
 function latestChatBatch(history: readonly ChatMessage[]): ChatMessage[] {
   const picked = new Set(history.slice(-SYNC_CHAT_LIMIT));
   let dms = 0;

@@ -236,6 +236,8 @@ describe('guild log', () => {
     ]);
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'tag' })).toBe('Game staff cleared the guild tag.');
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'event' })).toBe('Game staff cleared a planned event.');
+    expect(guildLogText({ at: 1, kind: 'ally_joined', actor: 'oz', detail: 'Owls' })).toBe('oz made an alliance with Owls.');
+    expect(guildLogText({ at: 1, kind: 'ally_ended', actor: 'oz', detail: 'Owls' })).toBe('oz ended the alliance with Owls.');
     expect(guildLogRowsHtml([], 'all')).toContain('Nothing has been recorded yet.');
   });
 });
