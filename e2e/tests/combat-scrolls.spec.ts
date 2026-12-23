@@ -24,10 +24,10 @@ async function check(page: Page, name: string, tappable: string, within: string[
 
 async function fits(page: Page, name: string, tappable: string): Promise<void> {
   await expectNoSidewaysScroll(page);
-  const boxes = await page.locator(tappable).evaluateAll(els => els.filter(el => el.checkVisibility()).map((el) => {
+  const boxes = await page.evaluate(selector => [...document.querySelectorAll(selector)].filter(el => el.checkVisibility()).map((el) => {
     const { left, right, height } = el.getBoundingClientRect();
     return { text: el.textContent, ok: height >= 43.5 && left >= 0 && right <= window.innerWidth && el.scrollWidth <= el.clientWidth + 1 };
-  }));
+  }), tappable);
   expect(boxes.length).toBeGreaterThan(0);
   expect.soft(boxes.filter(box => !box.ok), `too small, off the screen or cut off in ${name}`).toEqual([]);
   await shot(page, name);

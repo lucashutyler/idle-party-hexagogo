@@ -20,7 +20,11 @@ function endsText(expiresAt: number, now: number): string {
 /** Why the board leaves the player's notice out for now, or null. The server's rule is in InnBoard.ts. */
 function hiddenBecause(state: ServerStateMessage): string | null {
   const party = state.social?.party;
-  if (!party || party.members.length <= 1) return null;
+  if (!party) return null;
+  if (party.members.length <= 1) {
+    const finder = state.dungeonFinder;
+    return finder && finder.step !== 'queued' ? 'It shows again when you have no dungeon group.' : null;
+  }
   if (!leadsParty(state)) return 'It shows again when you play alone, or own or lead a party.';
   if (state.dungeon) return 'It shows again when your party leaves the dungeon.';
   return partySeatsUsed(party) + seatsHeld(state) >= MAX_PARTY_SIZE ? 'It shows again when your party has a free place.' : null;

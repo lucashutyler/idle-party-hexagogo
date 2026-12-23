@@ -222,7 +222,7 @@ describe('innBoard', () => {
   const at = (postedAt: number) => ({ aims: LEVEL, postedAt, expiresAt: postedAt + INN_NOTICE_MS });
   const lone = (over: Partial<InnWorld> & { levels: Record<string, number>; posted: Record<string, number> }): InnWorld => ({
     notices: () => Object.entries(over.posted).map(([name, when]) => [name, at(when)] as const),
-    partyOf: (name): InnParty => ({ id: `p-${name}`, members: [name], seatsTaken: 0, inDungeon: false }),
+    partyOf: (name): InnParty => ({ id: `p-${name}`, members: [name], seatsTaken: 0, inDungeon: false, isCommitted: false }),
     canInvite: () => true,
     player: name => ({ level: over.levels[name] ?? 10 }),
     isBlocked: () => false,
@@ -242,8 +242,13 @@ describe('innBoard', () => {
   });
 
   it('hides a party in a dungeon', () => {
-    const world = lone({ levels: {}, posted: { ada: 1 }, partyOf: name => ({ id: name === 'me' ? 'mine' : 'p', members: name === 'me' ? ['me'] : ['ada', 'bo'], seatsTaken: 0, inDungeon: true }) });
+    const world = lone({ levels: {}, posted: { ada: 1 }, partyOf: name => ({ id: name === 'me' ? 'mine' : 'p', members: name === 'me' ? ['me'] : ['ada', 'bo'], seatsTaken: 0, inDungeon: true, isCommitted: false }) });
     expect(innBoard(world, 'me').notices).toEqual([]);
+  });
+
+  it('hides someone alone who has a dungeon group to answer or meet', () => {
+    const world = lone({ levels: {}, posted: { ada: 1, bo: 2 }, partyOf: name => ({ id: `p-${name}`, members: [name], seatsTaken: 0, inDungeon: false, isCommitted: name === 'ada' }) });
+    expect(innBoard(world, 'me').notices.map(n => n.username)).toEqual(['bo']);
   });
 
   it('stops at a full board and counts the rest', () => {

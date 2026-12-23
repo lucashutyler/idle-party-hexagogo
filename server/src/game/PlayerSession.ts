@@ -113,6 +113,7 @@ import {
   AWAY_MAX_RETREATS,
   AWAY_MOMENT_PRIORITY,
   acceptableQuestIds,
+  reputationRefusal,
   shopStandingRefusal,
   standingWith,
   titlesEarned,
@@ -1001,7 +1002,7 @@ export class PlayerSession {
         return reopensAt > sinceMs && reopensAt <= nowMs;
       })
       .map(([questId]) => catalog[questId])
-      .filter((quest): quest is QuestDefinition => !!quest);
+      .filter((quest): quest is QuestDefinition => !!quest && reputationRefusal(quest.requiredReputation, this.reputationContext) === null);
   }
 
   private gateProgress(): GateProgress {
@@ -2373,6 +2374,11 @@ export class PlayerSession {
     }
     this.refreshCollectQuests();
     return true;
+  }
+
+  /** Reward items that went to the mailbox because the bags were full. */
+  noteRewardMailed(itemId: string, count: number): void {
+    this.noteItem(itemId, 'reward', count);
   }
 
   getLevel(): number { return this.character?.level ?? 0; }
@@ -3937,5 +3943,8 @@ function sanitizeLedger(raw: unknown, level: number): AwayLedger | null {
   }
   const standings = recordsOf(raw.standings, sanitizeStanding).slice(0, MAX_FACTIONS);
   if (standings.length > 0) ledger.standings = standings;
+  if (isRecord(raw.arena) && isFiniteNumber(raw.arena.change)) {
+    ledger.arena = { wins: count(raw.arena.wins), losses: count(raw.arena.losses), draws: count(raw.arena.draws), change: raw.arena.change };
+  }
   return ledger;
 }

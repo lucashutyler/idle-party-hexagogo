@@ -70,7 +70,7 @@ export class SeasonsTab implements Tab {
           <h2>Seasons <span class="admin-count-badge">${seasons.length}</span></h2>
           ${readOnly ? '' : '<button type="button" class="admin-btn" id="se-add">+ Add Season</button>'}
         </div>
-        <p class="admin-form-hint">A season's ladders start at zero. When it ends, the top places keep titles and badges. Levels, gear, gold and everything else stay as they are. Only one season can run at a time.</p>
+        <p class="admin-form-hint">A season's ladders start afresh, arena ratings among them. When it ends, the top places keep titles and badges. Levels, gear, gold and everything else stay as they are. Only one season can run at a time.</p>
         <div class="admin-table-wrap">
           <table class="admin-table">
             <thead><tr><th></th><th>Name</th><th>When</th><th>Ladders</th>${readOnly ? '' : '<th>Actions</th>'}</tr></thead>
