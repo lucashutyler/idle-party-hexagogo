@@ -3,6 +3,8 @@
 
 .set-look {
   --spill: clamp(4px, calc(var(--portrait, 64px) * 0.16), 24px);
+  /* Nothing is painted inside it: a colour there would show through the action ring. */
+  --edge: calc(100% - var(--spill));
   position: absolute;
   inset: calc(-1 * var(--spill));
   pointer-events: none;
@@ -12,11 +14,11 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: radial-gradient(closest-side, var(--look-a) 74%, color-mix(in srgb, var(--look-a) 45%, transparent) 84%, transparent 100%);
+  background: radial-gradient(closest-side, transparent calc(var(--edge) - 1px), var(--look-a) var(--edge), color-mix(in srgb, var(--look-a) 45%, transparent) calc(var(--edge) + 0.4 * var(--spill)), transparent 100%);
   opacity: 0.75;
 }
 .set-look[data-effect="glow"]::before {
-  background: radial-gradient(closest-side, var(--look-a) 76%, color-mix(in srgb, var(--look-b) 65%, transparent) 88%, transparent 100%);
+  background: radial-gradient(closest-side, transparent calc(var(--edge) - 1px), var(--look-a) var(--edge), color-mix(in srgb, var(--look-b) 65%, transparent) calc(var(--edge) + 0.5 * var(--spill)), transparent 100%);
   opacity: 1;
 }
 .set-look[data-effect="glow"][data-moves]::before {
@@ -32,7 +34,7 @@
 /* The border belongs to the dye. */
 .set-look[data-effect="outline"]:has(~ [data-dye])::before {
   inset: 0;
-  background: radial-gradient(closest-side, var(--look-a) 74%, color-mix(in srgb, var(--look-b) 45%, transparent) 84%, transparent 100%);
+  background: radial-gradient(closest-side, transparent calc(var(--edge) - 1px), var(--look-a) var(--edge), color-mix(in srgb, var(--look-b) 45%, transparent) calc(var(--edge) + 0.4 * var(--spill)), transparent 100%);
   -webkit-mask: none;
   mask: none;
   opacity: 0.75;
@@ -142,12 +144,12 @@
   z-index: 1;
 }
 
-/* A profile's figure is a tall box with a see-through picture, so the effect fills the box behind it. */
-.profile-portrait .set-look {
+/* The square portraits of a profile and of Hero clip what is outside, so the effect fills the box. */
+:is(.profile-portrait, .hero-portrait) .set-look {
   inset: 0;
 }
-.profile-portrait .set-look::before,
-.profile-portrait .set-look[data-effect="outline"]::before {
+:is(.profile-portrait, .hero-portrait) .set-look::before,
+:is(.profile-portrait, .hero-portrait) .set-look[data-effect="outline"]::before {
   inset: 0;
   border-radius: var(--radius-md, 10px);
   background: radial-gradient(closest-side, color-mix(in srgb, var(--look-a) 80%, transparent), color-mix(in srgb, var(--look-b) 35%, transparent) 60%, transparent 100%);
@@ -155,13 +157,16 @@
   mask: none;
 }
 /* Over the picture's edge, which may have no see-through parts, and inside the dye's border. */
-.profile-portrait .set-look::after {
+:is(.profile-portrait, .hero-portrait) .set-look::after {
   content: '';
   position: absolute;
   inset: 3px;
   z-index: 1;
   border-radius: var(--radius-md, 10px);
   box-shadow: inset 0 0 22px 4px color-mix(in srgb, var(--look-a) 80%, transparent);
+}
+.hero-portrait .set-look::after {
+  box-shadow: inset 0 0 8px 2px color-mix(in srgb, var(--look-a) 80%, transparent);
 }
 .profile-portrait:has(.set-look) .profile-portrait-img {
   position: relative;

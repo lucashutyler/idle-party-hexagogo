@@ -401,7 +401,8 @@ Clicking an item opens a popup with full details and equip/unequip/destroy actio
 **Set looks.** `setLookHtml` (`client/src/ui/setLook.ts`) returns the `.set-look` layer that goes first inside a portrait, or nothing for a look it can't read. `set-look.css` draws every effect from shapes and is loaded by the World Manager too.
 
 - On a combat card the look comes with full snapshots (`UnitStatics.setLook`), and `UnitCard.setLook` redraws only when the look changes, or for a new fight when it has moving parts. Parts (six at most, transform and opacity only) play for a few seconds and then leave the glow. With more than `FULL_FX_MAX_CARDS` cards only the player's own moves.
-- A profile works the look out from the gear and sets its message already has, shows it still, as a glow behind the picture and just inside its edge, and names it under the portrait.
+- A profile and the portrait on Hero work the look out from the gear and sets they already have and show it still, as a glow behind the picture and just inside its edge. A profile also names it under the portrait. Hero shows a change of gear at once; the combat card waits for the next fight.
+- Every effect is painted outside the portrait's edge, so the action ring keeps its own colours in every palette and theme. Themes only allow dark panels, so an effect that shows on the default one shows on all.
 - The layer is `aria-hidden`. Reduced motion shows the still glow, and dead cards and the board between fights show none.
 - **Gear effects** (Player Options: On, Off) is saved per device by `client/src/ui/gearEffects.ts`, which sets `data-gear-effects` on the root before the app starts. Off hides every layer.
 

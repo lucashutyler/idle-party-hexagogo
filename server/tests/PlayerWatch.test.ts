@@ -116,6 +116,15 @@ describe('viewing a player', () => {
     expect(player.send).not.toHaveBeenCalled();
   });
 
+  it('shows the set looks of the fight, as the player sees them', async () => {
+    const look = { effect: 'frost', color: '#8fd8ff' } as const;
+    vi.spyOn(world.pm.getSessionByUsername('Anna')!, 'getSetLook').mockReturnValue(look);
+    const { ws } = await open();
+    const looks = () => ws.of('combat').at(-1)?.snapshot.units.flatMap((unit: { setLook?: object }) => unit.setLook ?? []);
+    for (let i = 0; i < 120 && !looks()?.length; i++) await vi.advanceTimersByTimeAsync(1_000);
+    expect(looks()).toEqual([look]);
+  });
+
   it.each([
     { type: 'set_class', className: 'Mage' },
     { type: 'leave_party' },

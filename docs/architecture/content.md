@@ -133,7 +133,7 @@ Read-only helpers in `shared/src/systems/InventoryView.ts` for querying a charac
 
 ### Set looks
 
-A set tier can have a `look` (`SetLook`, `shared/src/systems/SetLooks.ts`): `{ effect, color, color2?, name? }`, an effect behind the wearer's portrait in combat and on their profile. It changes no fight. None ship in the code; `SET_EFFECT_INFO` lists the effects the client can draw.
+A set tier can have a `look` (`SetLook`, `shared/src/systems/SetLooks.ts`): `{ effect, color, color2?, name? }`, an effect behind the wearer's portrait in combat, on their profile and on their own Hero screen. It changes no fight. None ship in the code; `SET_EFFECT_INFO` lists the effects the client can draw.
 
 - **Which one shows.** One per player: of all active tiers with a look, the one with the most pieces, then the lower set id (`activeSetLook`). A tier without a look leaves the look of the tier under it, so finishing a set never takes the effect away. Enhanced copies and class restrictions count as they do for bonuses (`wornSets`).
 - **Beside a dye.** The dye owns the border and backdrop. The effect sits behind the portrait, and `outline` becomes a soft glow on a dyed one.

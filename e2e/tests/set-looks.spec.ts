@@ -1,7 +1,67 @@
+import type { Page } from '@playwright/test';
+import { SET_EFFECTS } from '../../shared/src/systems/SetLooks';
+import type { ClientCombatSnapshot, ClientCombatUnit } from '../../shared/src/systems/CombatEvents';
 import { ADMIN_EMAIL, LOOK_SET, heroName } from '../world';
 import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
 
 const LOOK_NAME = LOOK_SET.breakpoints[0].look!.name;
+
+const LOOK_COLORS = ['#8fd8ff', '#ff8a3d', '#ffe08a', '#ffffff', '#c8ff9a', '#d08020', '#fff27a', '#9a7ad0', '#ff7ad0'];
+
+/** The hero's own fight, with a wearer of each effect in the other seats and nine monsters. */
+function crowd(snapshot: ClientCombatSnapshot): void {
+  const seats = Array.from({ length: 9 }, (_, pos) => pos);
+  const own = snapshot.units.find(unit => unit.side === 'player');
+  const foe = snapshot.units.find(unit => unit.side === 'monster');
+  if (!own || !foe) return;
+  const extra = (from: ClientCombatUnit, statics: Partial<ClientCombatUnit>): ClientCombatUnit =>
+    ({ ...from, skills: undefined, cast: undefined, ...(snapshot.full ? statics : {}) });
+  const others = seats.filter(pos => pos !== own.pos).map((pos, i) => ({
+    ...extra(own, { name: `Longname Wearer ${pos}`, setLook: { effect: SET_EFFECTS[i], color: LOOK_COLORS[i], color2: LOOK_COLORS[i + 1] } }), pos,
+  }));
+  const foes = seats.filter(pos => !snapshot.units.some(unit => unit.side === 'monster' && unit.pos === pos)).map(pos => ({ ...extra(foe, {}), pos }));
+  snapshot.units.push(...others, ...foes);
+}
+
+async function crowdEveryFight(page: Page): Promise<void> {
+  await page.routeWebSocket(/.*/, ws => {
+    const server = ws.connectToServer();
+    server.onMessage((data) => {
+      const msg = JSON.parse(String(data));
+      const snapshot = msg.type === 'combat' ? msg.snapshot : msg.battle?.combat;
+      if (snapshot) crowd(snapshot);
+      ws.send(snapshot ? JSON.stringify(msg) : data);
+    });
+  });
+}
+
+test('nine wearers against nine monsters fit, and only your own effect moves', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await crowdEveryFight(page);
+  await enterGame(page, 'glower');
+  await openTab(page, 'combat');
+  const looks = page.locator('.combat-card .set-look');
+  await expect(looks).toHaveCount(9, { timeout: 60_000 });
+  await expect(page.locator('.combat-card')).toHaveCount(18);
+  await expect(page.locator('.combat-card.self .set-look i')).toHaveCount(6);
+  await expect(page.locator('.combat-card:not(.self) .set-look i')).toHaveCount(0);
+  expect(await page.locator('.combat-card:not(.self) .set-look').evaluateAll(all => all.flatMap(el => el.getAnimations({ subtree: true })).length), 'the others are still').toBe(0);
+  for (const colors of ['off', 'redgreen', 'blueyellow']) {
+    await page.evaluate((id) => {
+      if (id === 'off') delete document.documentElement.dataset.colorVision;
+      else document.documentElement.dataset.colorVision = id;
+    }, colors);
+    await page.screenshot({ path: test.info().outputPath(`set-look-crowd-${colors}.png`) });
+  }
+  await expectNoSidewaysScroll(page);
+  if (isPhone()) {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(looks).toHaveCount(9);
+    await expectNoSidewaysScroll(page);
+    await page.screenshot({ path: test.info().outputPath('set-look-crowd-sideways.png') });
+  }
+});
 
 test('a set look shows in battle, on the profile and in words, and can be turned off', async ({ page }) => {
   test.setTimeout(120_000);
@@ -29,6 +89,8 @@ test('a set look shows in battle, on the profile and in words, and can be turned
   await page.emulateMedia({ reducedMotion: 'reduce' });
 
   await openTab(page, 'items');
+  await expect(page.locator('.hero-portrait > .set-look')).toHaveAttribute('data-effect', 'frost');
+  await page.screenshot({ path: test.info().outputPath('set-look-hero.png') });
   await page.locator('.hero-segments').getByText('Gear', { exact: true }).click();
   await page.getByRole('button', { name: /Test Rime Helm/ }).first().click();
   await expect(page.locator('.item-popup-set-bp').first()).toContainText(`Look: ${LOOK_NAME}`);
