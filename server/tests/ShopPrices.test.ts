@@ -8,7 +8,7 @@ const ITEMS = Object.fromEntries((
   [['junk', 0], ['twig', 1], ['fang', 3], ['gem', 100]] as const
 ).map(([id, value]): [string, ItemDefinition] => [id, { id, name: `Test ${id}`, rarity: 'common', value }]));
 const AUTHORED: ShopDefinition = { id: 'stall', name: 'Stall', inventory: [{ itemId: 'fang', price: 7 }, { itemId: 'lost', price: 2 }] };
-const REPRICED = 'Prices have changed since you looked. Nothing was sold.';
+const REPRICED = { type: 'error', message: 'Prices have changed since you looked. Nothing was sold.', code: 'sale_repriced' };
 
 let session: PlayerSession;
 let shop: ShopDefinition | undefined;
@@ -65,8 +65,8 @@ describe('sale prices', () => {
 
   it('that fell since the player looked sell nothing', () => {
     const bags = { ...session.getInventory() };
-    expect(session.handleSellItems('gem', 1, 40)).toEqual({ type: 'error', message: REPRICED });
-    expect(session.handleSellMany([{ itemId: 'gem', quantity: 1 }], 40)).toEqual({ type: 'error', message: REPRICED });
+    expect(session.handleSellItems('gem', 1, 40)).toEqual(REPRICED);
+    expect(session.handleSellMany([{ itemId: 'gem', quantity: 1 }], 40)).toEqual(REPRICED);
     expect(session.getInventory()).toEqual(bags);
     expect(session.getGold()).toBe(0);
     expect(earned(() => session.handleSellItems('gem', 1, 25))).toBe(25);

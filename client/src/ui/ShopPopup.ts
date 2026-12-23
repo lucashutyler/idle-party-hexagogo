@@ -136,7 +136,7 @@ export class ShopPopup {
     this.unsubscribeError = this.gameClient.onServerError((message, code) => {
       if (!this.isOpen()) return;
       // The refusal's own toast says why; the sale just stops waiting.
-      if (code === 'item_protected' && (this.pendingSell || this.pendingBulkSale)) {
+      if ((code === 'item_protected' || code === 'sale_repriced') && (this.pendingSell || this.pendingBulkSale)) {
         this.pendingSell = null;
         this.pendingBulkSale = null;
         return;
@@ -334,6 +334,7 @@ export class ShopPopup {
       selected: this.selected ? [...this.selected] : null,
       loadouts: this.selected ? state.character?.loadouts ?? [] : null,
       notice: this.notice,
+      sellPercents: this.mode === 'sell' ? [state.sellPercent, state.bagSellPercent] : null,
       shopId: shop.id,
       shopInv: shop.inventory,
       offers,
@@ -478,6 +479,7 @@ export class ShopPopup {
   private async sellSelected(): Promise<void> {
     const state = this.gameClient.lastState;
     if (!state || !this.selected) return;
+    const seenPercent = state.sellPercent ?? 100;
     const lines = saleLines(state, this.selected);
     if (lines.length === 0) return;
     if (lines.length > MAX_SELL_LINES) {
@@ -494,7 +496,7 @@ export class ShopPopup {
     const sale: SellLine[] = lines.map(({ itemId, quantity }) => ({ itemId, quantity }));
     if (!stillThere) {
       this.setNotice('Your bags changed, so nothing was sold. Check your selection.');
-    } else if (this.gameClient.sendShopSellMany(sale)) {
+    } else if (this.gameClient.sendShopSellMany(sale, seenPercent)) {
       this.pendingBulkSale = {
         startCounts: Object.fromEntries(lines.map(({ itemId }) => [itemId, getUnequippedCount(itemId, inventory)])),
         count: saleCount(lines),
@@ -525,6 +527,11 @@ export class ShopPopup {
         <button type="button" class="item-popup-btn item-popup-btn-secondary shop-detail-back shop-bulk-cancel" data-focus-key="bulk:cancel">Cancel</button>
       </div>
     </div>`;
+  }
+
+  private static sellRateHtml(state: ServerStateMessage): string {
+    if (state.bagSellPercent === undefined) return '';
+    return `<div class="shop-sell-rate">This shop pays ${state.sellPercent ?? 100}% of an item's value. Elsewhere you get ${state.bagSellPercent}%.</div>`;
   }
 
   private headerHtml(title: string, gold: number | null): string {
@@ -558,7 +565,7 @@ export class ShopPopup {
         ? `<div class="shop-hire-list">${this.renderServices(shop, state)}</div>`
         : `<div class="shop-items-grid">${this.mode === 'buy'
           ? this.renderBuyItems(shop, itemDefs, char.className, char.gold)
-          : this.renderSellItems(char.inventory, itemDefs, new Set(char.questKeptItemIds ?? []))}</div>`;
+          : this.renderSellItems(char.inventory, itemDefs, new Set(char.questKeptItemIds ?? []), state.sellPercent)}</div>`;
 
     const hireToggle = offers.length > 0
       ? `<button class="shop-toggle-btn${hireActive}" data-mode="hire" data-focus-key="mode:hire">Hire</button>`
@@ -580,6 +587,7 @@ export class ShopPopup {
           ${hireToggle}
           ${servicesToggle}
         </div>
+        ${this.mode === 'sell' ? ShopPopup.sellRateHtml(state) : ''}
         ${listHtml}
         ${canSell ? this.sellBarHtml(state) : ''}
       </div>
@@ -691,7 +699,7 @@ export class ShopPopup {
     }).join('');
   }
 
-  private renderSellItems(inventory: Record<string, number>, itemDefs: Record<string, ItemDefinition>, questKept: ReadonlySet<string>): string {
+  private renderSellItems(inventory: Record<string, number>, itemDefs: Record<string, ItemDefinition>, questKept: ReadonlySet<string>, sellPercent: number | undefined): string {
     // Sellable = every unequipped copy. `inventory` already excludes equipped copies
     // (`equipItem` removes from inventory on equip), so do NOT subtract equipped counts.
     const entries = listUnequippedEntries(inventory).filter(([itemId]) => !questKept.has(itemId));
@@ -708,7 +716,7 @@ export class ShopPopup {
           <span class="shop-item-price">1g</span>
         </div>`, UNKNOWN_ITEM, undefined);
       }
-      const value = itemSellValue(def);
+      const value = itemSellValue(def, sellPercent);
       const html = renderItemIcon(itemId, def, {
         qty,
         extraClass: 'shop-item-square',
@@ -991,7 +999,8 @@ export class ShopPopup {
     const def = itemDefs[view.itemId];
     if (!char || !def) return;
     const { itemId } = view;
-    const value = itemSellValue(def);
+    const seenPercent = state.sellPercent ?? 100;
+    const value = itemSellValue(def, seenPercent);
 
     let qty = Math.min(view.qty, max);
     view.qty = qty;
@@ -1049,7 +1058,7 @@ export class ShopPopup {
     });
     this.overlay.querySelector('.shop-action-confirm')?.addEventListener('click', () => {
       const startCount = this.computeSellable(this.gameClient.lastState ?? state, itemId);
-      if (this.gameClient.sendShopSell(itemId, qty)) {
+      if (this.gameClient.sendShopSell(itemId, qty, seenPercent)) {
         this.pendingSell = { itemId, name: def.name, value, qty, startCount };
       } else {
         this.setNotice(OFFLINE_NOTICE);

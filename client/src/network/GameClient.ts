@@ -978,12 +978,13 @@ export class GameClient {
     return this.sendRaw({ type: 'shop_buy', itemId });
   }
 
-  sendShopSell(itemId: string, quantity: number): boolean {
-    return this.sendRaw({ type: 'shop_sell', itemId, quantity });
+  /** `seenPercent` is the rate the player was shown: a sale that would now pay less is refused. */
+  sendShopSell(itemId: string, quantity: number, seenPercent: number): boolean {
+    return this.sendRaw({ type: 'shop_sell', itemId, quantity, seenPercent });
   }
 
-  sendShopSellMany(lines: SellLine[]): boolean {
-    return this.sendRaw({ type: 'shop_sell_many', lines });
+  sendShopSellMany(lines: SellLine[], seenPercent: number): boolean {
+    return this.sendRaw({ type: 'shop_sell_many', lines, seenPercent });
   }
 
   sendSalvageItems(itemId: string, quantity: number): boolean {

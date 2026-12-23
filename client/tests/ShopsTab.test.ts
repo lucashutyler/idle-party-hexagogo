@@ -1,27 +1,65 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShopDefinition } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { ShopsTab } from '../src/admin/tabs/ShopsTab';
 
-afterEach(() => { document.body.innerHTML = ''; vi.unstubAllGlobals(); });
+const ITEMS = Object.fromEntries(['lamp', 'rope', 'rock'].map(id => [id, { id, name: id, rarity: 'common', value: 3 }]));
 
 describe('the shop form', () => {
-  it('keeps the percents and the lines that have no price of their own', async () => {
-    const shop: ShopDefinition = { id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 45 }, { itemId: 'rope' }], markupPercent: 400, buybackPercent: 40 };
-    const items = Object.fromEntries(['lamp', 'rope'].map(id => [id, { id, name: id, rarity: 'common', value: 3 }]));
-    const put = vi.fn();
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
-      put(JSON.parse(String(init.body)));
-      return { ok: true, status: 200, json: async () => ({ shops: { store: shop } }) };
-    }));
+  const put = vi.fn();
+  const field = (selector: string): HTMLInputElement => document.querySelector<HTMLInputElement>(selector)!;
+  const price = (id: string): HTMLInputElement => field(`.shf-item-price[data-item-id="${id}"]`);
+  const type = (selector: string, value: string): void => {
+    field(selector).value = value;
+    field(selector).dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const open = (shop: ShopDefinition): void => {
     const ctx = {
-      getDisplayContent: () => ({ items, shops: { store: shop }, henchmen: {}, recipes: {} }), isReadOnly: () => false,
+      getDisplayContent: () => ({ items: ITEMS, shops: { store: shop }, henchmen: {}, recipes: {} }), isReadOnly: () => false,
       versionQueryParam: () => '', patchVersionContent: vi.fn(), rerenderTab: vi.fn(),
     } as unknown as AdminContext;
-    (new ShopsTab() as unknown as { openForm(shop: ShopDefinition, ctx: AdminContext): void }).openForm(shop, ctx);
-    const price = document.querySelector<HTMLInputElement>('.shf-item-price[data-item-id="rope"]')!;
-    expect([price.value, price.placeholder]).toEqual(['', '12']);
-    document.querySelector<HTMLElement>('#shf-save')!.click();
+    new ShopsTab().openEntry('store', ctx);
+  };
+
+  beforeEach(() => {
+    put.mockClear();
+    vi.stubGlobal('alert', vi.fn());
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      put(JSON.parse(String(init.body)));
+      return { ok: true, status: 200, json: async () => ({ shops: {} }) };
+    }));
+  });
+  afterEach(() => { document.body.innerHTML = ''; vi.unstubAllGlobals(); });
+
+  it('keeps the percents and the lines that have no price of their own', async () => {
+    const shop: ShopDefinition = { id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 45 }, { itemId: 'rope' }], markupPercent: 400, buybackPercent: 40 };
+    open(shop);
+    expect([field('#shf-markupPercent').value, field('#shf-buybackPercent').value]).toEqual(['400', '40']);
+    expect([price('rope').value, price('rope').placeholder]).toEqual(['', '12']);
+    field('#shf-save').click();
     await vi.waitFor(() => expect(put).toHaveBeenCalledWith(shop));
+  });
+
+  it('shows the price of an empty line as the markup changes, and saves it as the shown one without a markup', async () => {
+    open({ id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 0 }] });
+    expect([price('lamp').value, price('rope').value, price('rope').placeholder]).toEqual(['0', '', '3']);
+    field('.shf-item-check[value="rope"]').checked = true;
+    type('#shf-markupPercent', '250');
+    expect(price('rope').placeholder).toBe('8');
+    type('#shf-markupPercent', '50');
+    expect(price('rope').placeholder).toBe('');
+    type('#shf-markupPercent', '');
+    expect(price('rope').placeholder).toBe('3');
+    field('#shf-save').click();
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith({ id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 0 }, { itemId: 'rope', price: 3 }] }));
+  });
+
+  it('says what is wrong in the words of the form instead of sending it', () => {
+    open({ id: 'store', name: 'Store', inventory: [] });
+    type('#shf-markupPercent', '50');
+    type('#shf-buybackPercent', '101');
+    field('#shf-save').click();
+    expect(alert).toHaveBeenCalledWith('"Markup (percent)" must be a whole number from 100 to 10000, or left out.\n"Buyback (percent)" must be a whole number from 1 to 100, or left out.');
+    expect(put).not.toHaveBeenCalled();
   });
 });

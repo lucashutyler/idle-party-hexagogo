@@ -3223,7 +3223,8 @@ export class PlayerSession {
 
   /** Why a sale can't go ahead at today's rate: the player was shown a better one. An older page sends none. */
   private salePriceRefusal(seenPercent: unknown): ServerErrorMessage | null {
-    return typeof seenPercent === 'number' && this.sellPercents().here < seenPercent ? plainError('Prices have changed since you looked. Nothing was sold.') : null;
+    if (typeof seenPercent !== 'number' || this.sellPercents().here >= seenPercent) return null;
+    return { type: 'error', message: 'Prices have changed since you looked. Nothing was sold.', code: 'sale_repriced' };
   }
 
   /** Sell at this room's rate; no shop is needed in the room. Null once sold. */

@@ -16,6 +16,7 @@ const ITEMS: Record<string, ItemDefinition> = {
   hunter_bow: { id: 'hunter_bow', name: 'Hunter Bow', rarity: 'common', equipSlot: 'twohanded', classRestriction: ['Archer', 'Knight'], bonusAttackMin: 2, bonusAttackMax: 4 },
   potion: { id: 'potion', name: 'Red Potion', rarity: 'common', consumable: true, classRestriction: ['Knight'] },
   gem: { id: 'gem', name: 'Gem', rarity: 'rare' },
+  crown: { id: 'crown', name: 'Crown', rarity: 'common', value: 90 },
 };
 
 const STOCK: ShopItem[] = [
@@ -38,6 +39,8 @@ interface StateParts {
   sets?: Record<string, SetDefinition>;
   kept?: string[];
   loadouts?: GearLoadout[];
+  sellPercent?: number;
+  bagSellPercent?: number;
   /** The party's route still has a door to another map ahead. */
   leavesMap?: boolean;
 }
@@ -53,6 +56,8 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
       loadouts: parts.loadouts,
     },
     shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK },
+    sellPercent: parts.sellPercent,
+    bagSellPercent: parts.bagSellPercent,
     henchmanOffers: parts.offers ?? [],
     itemDefinitions: ITEMS,
     setDefinitions: parts.sets ?? {},
@@ -411,7 +416,7 @@ describe('ShopPopup', () => {
       expect(t.q('.item-popup-set-piece.equipped')?.textContent).toContain('Oak Staff');
       expect(t.q('.shop-detail-total')?.textContent).toContain('Available: 1');
       t.q<HTMLButtonElement>('.shop-action-confirm')!.click();
-      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('gem', 1);
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('gem', 1, 100);
     });
 
     function sellGems(t: ReturnType<typeof setup>, qty: number): void {
@@ -424,7 +429,7 @@ describe('ShopPopup', () => {
     it('reports a sale only once the items have left the inventory', () => {
       const t = setup({ inventory: { gem: 3 } });
       sellGems(t, 2);
-      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('gem', 2);
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('gem', 2, 100);
       expect(t.q('.shop-notice')).toBeNull();
       t.push({ inventory: { gem: 1 } });
       expect(t.q('.shop-notice')?.textContent).toBe('You sold 2 Gem for 2 gold.');
@@ -459,6 +464,35 @@ describe('ShopPopup', () => {
       t.push({ kept: ['gem'] });
       expect(t.q('.shop-detail-view')).toBeNull();
       expect(t.q('.shop-item-square[data-item-id="gem"]')).toBeNull();
+    });
+
+    const rate = () => document.querySelector('.shop-sell-rate')?.textContent;
+    const priceOf = (t: ReturnType<typeof setup>, itemId: string) => t.square(itemId).querySelector('.shop-item-price')?.textContent;
+
+    it('shows what this shop pays, and says when that beats selling elsewhere', () => {
+      const t = setup({ inventory: { crown: 2, gem: 1 }, sellPercent: 50, bagSellPercent: 25 });
+      expect(rate()).toBeUndefined();
+      t.q('.shop-toggle-btn[data-mode="sell"]')!.click();
+      expect(rate()).toBe("This shop pays 50% of an item's value. Elsewhere you get 25%.");
+      expect([priceOf(t, 'crown'), priceOf(t, 'gem')]).toEqual(['45g', '1g']);
+      t.push({ sellPercent: 25, bagSellPercent: undefined });
+      expect(rate()).toBeUndefined();
+      expect(priceOf(t, 'crown')).toBe('22g');
+    });
+
+    it('sells at the rate on show, and stops waiting when it has fallen', () => {
+      const t = setup({ inventory: { crown: 3 }, sellPercent: 50, bagSellPercent: 25 });
+      t.q('.shop-toggle-btn[data-mode="sell"]')!.click();
+      t.square('crown').click();
+      t.q('.shop-qty-plus')!.click();
+      expect(t.q('.shop-detail-total')!.textContent).toBe('Available: 3 · Total: 90 gold');
+      t.push({ sellPercent: 40 });
+      expect(t.q('.shop-detail-total')!.textContent).toBe('Available: 3 · Total: 72 gold');
+      t.q('.shop-action-confirm')!.click();
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('crown', 2, 40);
+      t.serverError('Prices have changed since you looked. Nothing was sold.', 'sale_repriced');
+      t.push({ inventory: { crown: 1 }, sellPercent: 40 });
+      expect(t.q('.shop-notice')).toBeNull();
     });
 
     it('stops waiting on a sale the server keeps for a quest, without a notice of its own', () => {
@@ -533,7 +567,7 @@ describe('ShopPopup', () => {
       t.q('.shop-bulk-sell')!.click();
       expect(t.q('.confirm-list-warning')).toBeNull();
       await answer('.confirm-ok');
-      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }, { itemId: 'potion', quantity: 1 }]);
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }, { itemId: 'potion', quantity: 1 }], 100);
       t.push({ gold: 101 });
       expect(t.q('.shop-notice')).toBeNull();
       t.push({ inventory: { gem: 3 } });
@@ -546,7 +580,7 @@ describe('ShopPopup', () => {
       t.q('.shop-bulk-sell')!.click();
       t.push({ inventory: { oak_staff: 5 } });
       await answer('.confirm-ok');
-      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }]);
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }], 100);
       t.push({ inventory: { oak_staff: 3 } });
       expect(text('.shop-notice')).toContain('You sold 2 items');
 
@@ -558,6 +592,17 @@ describe('ShopPopup', () => {
       await answer('.confirm-ok');
       expect(t.gameClient.sendShopSellMany).not.toHaveBeenCalled();
       expect(text('.shop-notice')).toContain('nothing was sold');
+    });
+
+    it('adds up at the rate the prompt was made with, and sends that rate', async () => {
+      const t = picking({ inventory: { crown: 2 }, sellPercent: 50, bagSellPercent: 25 });
+      cell('crown').click();
+      expect(text('.shop-bulk-bar .shop-detail-total')).toBe('2 items · 90 gold');
+      t.q('.shop-bulk-sell')!.click();
+      expect(text('.confirm-title')).toBe('Sell 2 items for 90 gold?');
+      t.push({ inventory: { crown: 2 }, sellPercent: 40 });
+      await answer('.confirm-ok');
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'crown', quantity: 2 }], 50);
     });
 
     it('reports a sale when another of the item dropped just before it went through', async () => {
