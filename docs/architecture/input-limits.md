@@ -27,7 +27,7 @@ Analytics counts an action only after these.
 | Trades offered, commissions, listing, buying and taking down on the Market, party invites, asking to join, the dungeon finder and offering an alliance | 40 | 1 |
 | `combat_view`, `presence`, `set_chat_focus` | overall limit only | |
 
-Handlers' own limits (chat, guild invites, friend requests, invite links, the guild list, the dungeon finder) still apply after these.
+Handlers' own limits (chat, guild invites, friend requests, invite links, the guild list, the dungeon finder, arenas) still apply after these. A player can change arena teams 40 times in 10 minutes (`ARENA_LIMIT`; refused tries don't count), and `request_arenas` has the guild leaderboard's budget.
 
 **Answers.** `{ type: 'error', code: 'rate_limited' | 'invalid_message', message }`, at most one a second per socket, and none for limits on requests the page makes on its own (`BACKGROUND_TYPES`). Neither code is an answer to one particular action: screens waiting on a reply use `isUnreadRefusal` to stop waiting. A socket refused 1,000 times within a minute is closed with 4008; the player's other tabs stay, and the client waits 15 seconds before it reconnects.
 

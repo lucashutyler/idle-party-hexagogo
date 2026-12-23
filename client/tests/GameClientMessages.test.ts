@@ -59,6 +59,8 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendRequestLore('harbor_1'), c => c.sendRequestCutscene('intro'), c => c.ackCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.leaveCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.sendNpcTalked('mira'), c => c.sendSetCutsceneAutoplay(false),
   c => c.sendRequestSeason(), c => c.sendRequestMarket('mine'), c => c.sendRequestMarket('browse', { ...DEFAULT_MARKET_QUERY, text: 'vest', itemId: 'vest~u1' }), c => c.sendMarketList('herb', 99, 120, { feePercent: 5, hours: 48 }), c => c.sendMarketBuy('mkt_1', 120), c => c.sendMarketCancel('mkt_1'),
   c => c.sendViewPlayer(LONG_NAME),
+  c => c.sendRequestArenas(), c => c.sendArenaPropose('pit'), c => c.sendArenaAnswer('t1', true), c => c.sendArenaWithdraw('t1'), c => c.sendArenaUsePositions('t1'),
+  c => c.sendArenaEnterTournament('pit', 'cup', 't1'), c => c.sendRequestArenaMatch('0a1b'),
   c => c.sendReactChat('m1', '❤️', true), c => c.sendAnswerMessageRequest(LONG_NAME, false), c => c.requestPlayerLocations(),
   c => c.sendSetPrivacy({ directMessages: 'known', friendRequests: 'nobody', shareLocation: false }),
   c => c.sendFriendRequest('Mira'), c => c.sendAcceptFriendRequest('Mira'), c => c.sendDeclineFriendRequest('Mira'),

@@ -89,6 +89,9 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'world_announcement', category: 'world_event', label: 'News about a world event', defaultChannels: ['in_app'] },
   { eventKey: 'season_ended', category: 'world_event', label: 'You or your guild won something in a season', defaultChannels: ['in_app'] },
   { eventKey: 'season_started', category: 'world_event', label: 'A new season started', defaultChannels: [] },
+  { eventKey: 'arena_team_invite', category: 'world_event', label: 'Your party wants to sign up for an arena with you', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_tournament_result', category: 'world_event', label: 'An arena tournament you were in is over', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_round_result', category: 'world_event', label: 'Your arena team fought a match', defaultChannels: [] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
   { eventKey: 'chat_mention', category: 'dm', label: 'Someone said your name in chat', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },
@@ -260,6 +263,7 @@ export type NotificationNavigationTarget =
   | { kind: 'crafting' }
   | { kind: 'market' }
   | { kind: 'season'; part: 'now' | 'past'; occurrence?: string }
+  | { kind: 'arena'; arenaId?: string }
   | { kind: 'none' };
 
 /**
@@ -310,6 +314,12 @@ export function resolveNotificationNavigation(
     case 'season_ended': {
       const occurrence = entry.payload?.occurrence;
       return { kind: 'season', part: 'past', ...(typeof occurrence === 'string' ? { occurrence } : {}) };
+    }
+    case 'arena_team_invite':
+    case 'arena_tournament_result':
+    case 'arena_round_result': {
+      const arenaId = entry.payload?.arenaId;
+      return { kind: 'arena', ...(typeof arenaId === 'string' ? { arenaId } : {}) };
     }
     default:
       return { kind: 'none' };

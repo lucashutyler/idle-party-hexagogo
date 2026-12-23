@@ -57,6 +57,14 @@ describe('seasonProblems', () => {
     expect(seasonProblems(season({ ladders: [ladder('a', 1, 9), ladder('g', 0, 0, { board: { kind: 'guild_xp' } }), ladder('c', 0, 0, { board: { kind: 'guild_clears' } })] }))).toEqual([]);
   });
 
+  it('takes one ladder for each arena', () => {
+    const pit = ladder('p', 0, 0, { board: { kind: 'arena', arenaId: 'pit' } });
+    const cave = ladder('c', 0, 0, { board: { kind: 'arena', arenaId: 'cave' } });
+    expect(seasonProblems(season({ ladders: [pit, cave] }))).toEqual([]);
+    expect(seasonProblems(season({ ladders: [pit, { ...cave, board: pit.board }] }))).toHaveLength(1);
+    expect(seasonProblems(season({ ladders: [{ ...pit, board: { kind: 'arena' } }] })).join()).toContain('arenaId');
+  });
+
   it.each([
     ['nothing', null, 'object'],
     ['an unknown field', season({ gold: 5 }), 'gold'],
@@ -73,7 +81,7 @@ describe('seasonProblems', () => {
     ['ladders with one id', season({ ladders: [ladder('a', 1, 20), ladder('a', 21, 30)] }), 'same id'],
     ['two guild XP ladders', season({ ladders: ['a', 'b'].map(id => ladder(id, 0, 0, { board: { kind: 'guild_xp' } })) }), 'same thing'],
     ['levels the wrong way round', season({ ladders: [ladder('a', 20, 1)] }), 'minLevel'],
-    ['an unknown board', season({ ladders: [ladder('a', 1, 2, { board: { kind: 'arena' } as never })] }), 'board kind'],
+    ['an unknown board', season({ ladders: [ladder('a', 1, 2, { board: { kind: 'fishing' } as never })] }), 'board kind'],
     ['places that go down', season({ ladders: [ladder('a', 1, 2, { rewards: [{ toRank: 3, cosmeticIds: ['x'] }, { toRank: 3, cosmeticIds: ['y'] }] })] }), 'higher than'],
     ['place 101', season({ ladders: [ladder('a', 1, 2, { rewards: [{ toRank: 101, cosmeticIds: ['x'] }] })] }), 'toRank'],
     ['a prize of nothing', season({ ladders: [ladder('a', 1, 2, { rewards: [{ toRank: 1, cosmeticIds: [] }] })] }), 'cosmeticIds'],

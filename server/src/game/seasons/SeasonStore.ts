@@ -25,14 +25,14 @@ export interface SavedSeason {
   guilds: Record<string, GuildSeasonScore>;
 }
 
-/** A guild keeps its name here, because it can be gone by the time this is read. */
-export type PastSeasonRow = { rank: number; score: number } & ({ username: string } | { guildId: string; guildName: string });
+/** A guild keeps its name and a team its players here, because either can be gone by the time this is read. */
+export type PastSeasonRow = { rank: number; score: number } & ({ username: string } | { guildId: string; guildName: string } | { members: string[] });
 
 /** Everything one player won. */
 export interface SeasonWinner {
   username: string;
   cosmeticIds: string[];
-  places: { ladder: string; rank: number; guildName?: string }[];
+  places: { ladder: string; rank: number; guildName?: string; isTeam?: true }[];
 }
 
 export interface PastSeason {
@@ -108,7 +108,7 @@ function isPast(value: unknown): boolean {
 function isPastLadder(value: unknown): boolean {
   return isJsonObject(value) && isText(value.id) && isText(value.name) && isJsonObject(value.board) && isText(value.board.kind) && value.board.kind in SEASON_BOARD_INFO
     && Array.isArray(value.rows) && value.rows.every(row => isJsonObject(row) && areNumbers(row.rank, row.score)
-      && (isText(row.username) || (isText(row.guildId) && isText(row.guildName))));
+      && (isText(row.username) || (isText(row.guildId) && isText(row.guildName)) || (Array.isArray(row.members) && row.members.every(isText))));
 }
 
 function isWinner(value: unknown): boolean {

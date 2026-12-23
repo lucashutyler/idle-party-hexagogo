@@ -29,8 +29,16 @@ import type { TradeStore } from './social/TradeStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
 import { CosmeticGrants } from './cosmetics/CosmeticGrants.js';
 import { Seasons } from './seasons/Seasons.js';
+import { DuelQueue } from './DuelQueue.js';
+import { Arenas, NO_ARENA_MATCH } from './arena/Arenas.js';
+import type { ArenaParty } from './arena/Arenas.js';
+import type { ArenaMatchReport } from './arena/ArenaRounds.js';
+import type { ArenaResult, ArenaTournamentRun } from './arena/ArenaStore.js';
+import { ARENA_LIMIT, ARENA_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 import type { PastSeason, SeasonWinner } from './seasons/SeasonStore.js';
 import type { ServerSeasonMessage } from '@idle-party-rpg/shared';
+import { recordAwayArena } from '@idle-party-rpg/shared';
+import type { ClientArenaMessage, ClientRequestArenaMatchMessage, ClientRequestArenasMessage, ServerArenaMatchMessage, ServerArenasMessage } from '@idle-party-rpg/shared';
 import { MailboxSystem, mailboxesAfterRename, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import { CommissionSystem } from './social/CommissionSystem.js';
 import { Market } from './social/Market.js';
@@ -273,6 +281,8 @@ export class PlayerManager {
   private guildListBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildLeaderboardBudget = new WeakMap<PlayerSession, TokenBucket>();
   private seasonBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private arenasBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private arenaMatchBudget = new WeakMap<PlayerSession, TokenBucket>();
   private dungeonRecordsBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildBankBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildAchievementsBudget = new WeakMap<PlayerSession, TokenBucket>();
@@ -312,6 +322,7 @@ export class PlayerManager {
   private readonly guildEventAnswerLimits = new RequestLimiter(GUILD_EVENT_ANSWER_LIMIT);
   private readonly guildWarReadyLimits = new RequestLimiter(GUILD_WAR_LIMIT);
   private readonly guildWarTeamLimits = new RequestLimiter(GUILD_WAR_LIMIT);
+  private readonly arenaLimits = new RequestLimiter(ARENA_LIMIT);
   private readonly joinRequestLimits = new RequestLimiter(JOIN_REQUEST_LIMIT);
   private readonly dungeonFinderLimits = new RequestLimiter(DUNGEON_FINDER_LIMIT);
   private readonly dungeonGroupLimits = new RequestLimiter(DUNGEON_GROUP_LIMIT);
@@ -369,6 +380,7 @@ export class PlayerManager {
   readonly commissions = new CommissionSystem();
   readonly cosmeticGrants = new CosmeticGrants();
   readonly seasons: Seasons;
+  readonly arenas: Arenas;
   readonly market: Market;
   readonly notifications: NotificationSystem;
   readonly notify: NotificationService;
@@ -397,16 +409,37 @@ export class PlayerManager {
     this.chat = new ChatSystem();
     this.guilds = new GuildSystem(guildStore);
     this.guildScores = new GuildScores(guildId => guildStore.get(guildId)?.info);
+    const prize = (id: string) => {
+      const cosmetic = content.getCosmetic(id);
+      return cosmetic && { id, kind: cosmetic.kind, name: cosmetic.name, ...(cosmetic.emoji ? { emoji: cosmetic.emoji } : {}) };
+    };
+    const isPlayer = (username: string): boolean => {
+      const account = accountStore.findByUsername(username);
+      return account !== null && !account.deactivated;
+    };
+    const fighter = (username: string) => (this.suspending.has(username) ? undefined : this.sessions.get(username));
+    const duelQueue = new DuelQueue();
+    this.arenas = new Arenas({
+      definitions: () => content.arenaList(),
+      prize,
+      isPlayer,
+      hasAccount: username => accountStore.findByUsername(username) !== null,
+      isStaff: username => this.isStaff(username),
+      isBlocked: (a, b) => this.isTradeBlocked(a, b),
+      fighter: (username) => {
+        const session = fighter(username);
+        const profile = session?.getPublicProfile();
+        return session && profile ? { className: profile.className as ClassName, level: profile.level, fight: position => session.getDuelInfo(position) } : undefined;
+      },
+      lastSeenAt: username => (this.playerConnections.has(username) ? Date.now() : Date.parse(accountStore.findByUsername(username)?.lastActiveAt ?? '') || 0),
+    }, duelQueue, matches => this.tellArenaMatches(matches));
     this.seasons = new Seasons({
       definitions: () => content.seasonList(),
-      prize: (id) => {
-        const cosmetic = content.getCosmetic(id);
-        return cosmetic && { id, kind: cosmetic.kind, name: cosmetic.name, ...(cosmetic.emoji ? { emoji: cosmetic.emoji } : {}) };
-      },
-      isPlayer: (username) => {
-        const account = accountStore.findByUsername(username);
-        return account !== null && !account.deactivated;
-      },
+      prize,
+      isPlayer,
+      arenaStandings: arenaId => this.arenas.standings(arenaId),
+      arenaTeamOf: (arenaId, username) => this.arenas.activeTeamOf(arenaId, username),
+      isArenaMidRound: arenaId => this.arenas.isMidRound(arenaId),
       isStaff: username => this.isStaff(username),
       guild: (guildId) => {
         const guild = guildStore.get(guildId);
@@ -425,8 +458,8 @@ export class PlayerManager {
     this.parties = new PartySystem();
     this.trades = new TradeSystem();
     this.mailboxes = new MailboxSystem();
-    const fighter = (username: string) => (this.suspending.has(username) ? undefined : this.sessions.get(username));
     this.guildWar = new GuildWar({
+      queue: duelQueue,
       content,
       guilds: this.guilds,
       banks: this.guildBanks,
@@ -503,11 +536,11 @@ export class PlayerManager {
     this.dungeonFinder = new DungeonFinder(this.finderWorld());
     this.usernameKeyed = [
       this.dungeonFinder, this.dungeonFinderLimits, this.dungeonGroupLimits,
-      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.market, this.dungeonRecords, this.cosmeticGrants, this.seasons,
+      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.market, this.dungeonRecords, this.cosmeticGrants, this.seasons, this.arenas,
       this.notifications, this.notify, this.outbox, this.chatLimits, this.chatSpam,
       this.guildInviteLimits, this.guildApplyLimits, this.guildAllianceLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
       this.guildMemberRankLimits, this.guildBankLimits, this.guildEventLimits, this.guildEventAnswerLimits, this.guildWarReadyLimits, this.guildWarTeamLimits,
-      this.joinRequestLimits, this.newContactLimits, this.friendInviteLimits, this.emoteLimits, ...this.reactionLimits,
+      this.arenaLimits, this.joinRequestLimits, this.newContactLimits, this.friendInviteLimits, this.emoteLimits, ...this.reactionLimits,
     ];
   }
 
@@ -1394,6 +1427,54 @@ export class PlayerManager {
     return { type: 'season', ...this.seasons.view({ username, level: session.getLevel(), guildId: this.guilds.getPlayerGuild(username)?.info.id ?? null }) };
   }
 
+  /** `answering` is a reply to the player's own change, which its own limit covers; `watching` is a super admin's view of the player. */
+  buildArenas(username: string, { answering = false, watching = false } = {}, now = Date.now()): ServerArenasMessage | string {
+    const session = this.sessions.get(username);
+    if (!session) return GUILD_LOOKUP_BUSY;
+    if (!answering && !watching && !takeToken(this.arenasBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    return this.arenas.view(username);
+  }
+
+  async readArenaMatch(username: string, matchId: string, { watching = false } = {}, now = Date.now()): Promise<ServerArenaMatchMessage | string> {
+    const session = this.sessions.get(username);
+    if (!session) return GUILD_LOOKUP_BUSY;
+    if (!watching && !takeToken(this.arenaMatchBudget, session, now, GUILD_WAR_REQUEST_BURST, GUILD_WAR_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    const match = await this.arenas.readMatch(username, matchId);
+    return match ? { type: 'arena_match', match } : NO_ARENA_MATCH;
+  }
+
+  /** Why the change can't be made, or null once it has been. */
+  changeArenaTeam(username: string, msg: Exclude<ClientArenaMessage, ClientRequestArenasMessage | ClientRequestArenaMatchMessage>): string | null {
+    if (this.suspending.has(username) || !this.sessions.get(username)?.hasCharacter()) return GUILD_LOOKUP_BUSY;
+    if (!this.arenaLimits.allows(username)) return ARENA_LIMIT_REFUSAL;
+    const { arenas } = this;
+    const changed = msg.type === 'arena_propose' ? arenas.propose(username, msg.arenaId, this.arenaPartyOf(username))
+      : msg.type === 'arena_answer' ? arenas.answer(username, msg.teamId, msg.accept)
+        : msg.type === 'arena_withdraw' ? arenas.withdraw(username, msg.teamId)
+          : msg.type === 'arena_use_positions' ? arenas.usePositions(username, msg.teamId, this.arenaPartyOf(username))
+            : arenas.enterTournament(username, msg.arenaId, msg.tournamentId, msg.teamId);
+    if (typeof changed === 'string') return changed;
+    this.arenaLimits.take(username);
+    if (msg.type !== 'arena_propose') return null;
+    const arena = this.content.getArena(msg.arenaId);
+    for (const member of changed.members) {
+      if (member.username === username) continue;
+      this.notify.notify(member.username, 'arena_team_invite', {
+        title: 'Arena team',
+        body: `${username} wants to sign your party up for ${arena?.name ?? 'an arena'}. Open Arena to answer.`,
+        payload: { arenaId: msg.arenaId, teamId: changed.id },
+      }, { dedupeKey: msg.arenaId, withinMs: PARTY_INVITE_NOTICE_WINDOW_MS });
+    }
+    return null;
+  }
+
+  private arenaPartyOf(username: string): ArenaParty | null {
+    const partyId = this.partyIdOf(username);
+    const party = partyId ? this.parties.getParty(partyId) : undefined;
+    const self = party?.members.find(member => member.username === username);
+    return party && self ? { canLead: canMove(self.role), members: party.members } : null;
+  }
+
   /** The records of one dungeon the player has found, or the refusal. A dungeon they haven't found is never named. */
   buildDungeonRecords(username: string, dungeonId?: string, now = Date.now()): ServerDungeonRecordsMessage | string {
     const session = this.sessions.get(username);
@@ -1540,11 +1621,55 @@ export class PlayerManager {
   /** Ends and starts seasons on time and hands out prizes. Runs once everyone is restored, or notices would be lost. */
   async tickSeasons(): Promise<void> {
     if (this.seasons.tick()) this.announceSeason();
-    await this.seasons.settle(winners => this.giveSeasonPrizes(winners), (season, winners) => this.tellSeasonWinners(season, winners));
+    await this.restartArenaRatings();
+    await this.seasons.settle(winners => this.givePrizes(winners), (season, winners) => this.tellSeasonWinners(season, winners));
+  }
+
+  /** Fights the arena rounds and tournaments that are due, then hands out what the tournaments owe. */
+  async tickArenas(): Promise<void> {
+    await this.arenas.tick(new Set([...this.arenas.awaitingReset(this.seasons.arenaRuns()), ...this.seasons.arenasToHold()]));
+    await this.arenas.settle(winners => this.givePrizes(winners), (run, results) => this.tellArenaResults(run, results));
+  }
+
+  /** What a season made of the ratings is on disk before they start again. */
+  private async restartArenaRatings(): Promise<void> {
+    const due = (): string[] => this.arenas.awaitingReset(this.seasons.arenaRuns()).filter(id => !this.arenas.isMidRound(id));
+    if (due().length === 0) return;
+    await this.seasons.flush();
+    const runs = this.seasons.arenaRuns();
+    for (const id of due()) this.arenas.resetRatings(id, runs.get(id)!);
+    await this.arenas.flush();
+  }
+
+  private tellArenaMatches(matches: readonly ArenaMatchReport[]): void {
+    for (const { arena, matchId, teamId, foeId, outcome, ratingChange } of matches) {
+      const foes = this.arenas.namesOf(foeId).map(name => name ?? 'a former player').join(', ');
+      const what = outcome === 'draw' ? `Your team and ${foes} fought to a draw` : `Your team ${outcome === 'won' ? 'beat' : 'lost to'} ${foes}`;
+      const change = ratingChange < 0 ? `\u2212${-ratingChange}` : `+${ratingChange}`;
+      for (const username of this.arenas.namesOf(teamId)) {
+        const session = username === null ? undefined : this.sessions.get(username);
+        if (!session) continue;
+        session.addLogEntry(`${arena.name}: ${what}. Rating ${change}.`, outcome === 'won' ? 'victory' : 'battle');
+        session.recordAway(ledger => recordAwayArena(ledger, { wins: outcome === 'won' ? 1 : 0, losses: outcome === 'lost' ? 1 : 0, draws: outcome === 'draw' ? 1 : 0, change: ratingChange }));
+        this.notify.notify(session.username, 'arena_round_result', { title: arena.name, body: `${what}. Rating ${change}.`, entryId: `arena-${matchId}`, payload: { arenaId: arena.id, matchId } });
+      }
+    }
+  }
+
+  private tellArenaResults({ id, arena, tournament, state }: ArenaTournamentRun, results: readonly ArenaResult[]): void {
+    const entryId = seasonNoticeId('arena-cup', id);
+    for (const { username, place, cosmeticIds } of results) {
+      if (this.notifications.getInbox(username).some(entry => entry.id === entryId)) continue;
+      const placed = state === 'called_off' ? 'Too few teams entered, so it was called off.'
+        : place === null ? 'Your team didn\'t make the bracket this time.'
+          : place === 1 ? 'Your team won!' : place === 2 ? 'Your team came second.' : place === 3 ? 'Your team reached the semi-finals.' : `Your team reached the last ${2 * (place - 1)}.`;
+      const prizes = cosmeticIds.flatMap(cosmeticId => this.content.getCosmetic(cosmeticId)?.name ?? []).join(', ');
+      this.notify.notify(username, 'arena_tournament_result', { title: tournament.name, body: prizes ? `${placed} You won: ${prizes}.` : placed, entryId, payload: { arenaId: arena.id } });
+    }
   }
 
   /** Every prize goes through the list on disk, which keeps it until it is in that player's own save. */
-  private async giveSeasonPrizes(winners: readonly SeasonWinner[]): Promise<void> {
+  private async givePrizes(winners: readonly { username: string; cosmeticIds: string[] }[]): Promise<void> {
     for (const { username, cosmeticIds } of winners) for (const id of cosmeticIds) this.cosmeticGrants.add(username, id);
     await this.cosmeticGrants.flush();
     for (const { username } of winners) {
@@ -1559,7 +1684,7 @@ export class PlayerManager {
     for (const { username, cosmeticIds, places } of winners) {
       const entryId = seasonNoticeId('season', season.occurrence);
       if (this.notifications.getInbox(username).some(entry => entry.id === entryId)) continue;
-      const placed = places.map(({ ladder, rank, guildName }) => `${guildName ?? 'You'} came #${rank} on ${ladder}.`).join(' ');
+      const placed = places.map(({ ladder, rank, guildName, isTeam }) => `${guildName ?? (isTeam ? 'Your team' : 'You')} came #${rank} on ${ladder}.`).join(' ');
       const prizes = cosmeticIds.flatMap(id => this.content.getCosmetic(id)?.name ?? []).join(', ');
       this.notify.notify(username, 'season_ended', { title: `${season.name} is over`, body: prizes ? `${placed} You won: ${prizes}.` : placed, entryId, payload: { occurrence: season.occurrence } });
     }
@@ -4589,6 +4714,7 @@ export class PlayerManager {
     this.market.clear();
     this.guildBanks.emptyAll();
     this.guildWar.reset();
+    this.arenas.clear();
     this.mailboxes.dropPlayerGifts();
     this.saveTogether(...this.sessions.keys());
 

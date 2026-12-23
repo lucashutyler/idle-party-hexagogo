@@ -451,6 +451,21 @@ export type {
   SeasonReward, SeasonRow, SeasonSchedule, SeasonView, ServerSeasonMessage,
 } from './systems/SeasonTypes.js';
 
+// Arenas
+export {
+  ARENA_AWAY_DAYS, ARENA_LADDER_ROWS, ARENA_LOGS_KEPT, ARENA_MATCHES_KEPT, ARENA_PROPOSAL_HOURS, ARENA_RECENT_OPPONENTS, ARENA_REWARD_PLACES, ARENA_RULE_INFO, ARENA_RULE_KEYS,
+  ARENA_SEASON_MATCHES, ARENA_SEASON_OPPONENTS, ARENA_START_RATING, ARENA_TOURNAMENT_SIZES, MAX_ARENAS, MAX_ARENA_LEVEL, MAX_ARENA_LOG_LINES, MAX_ARENA_NAME,
+  MAX_ARENA_REWARD_COSMETICS, MAX_ARENA_ROUND_MINUTES, MAX_ARENA_TEAM, MAX_ARENA_TEXT, MAX_ARENA_TOURNAMENTS, MAX_TOURNAMENT_ROUND_MINUTES, MIN_ARENA_ROUND_MINUTES,
+  MIN_ARENA_TEAM, MIN_TOURNAMENT_ROUND_MINUTES, MIN_TOURNAMENT_TEAMS, TOURNAMENT_GAMES, TOURNAMENT_WINS,
+  arenaCountProblem, arenaProblems, arenaRewardAt, pairTeams, ratingChange, resolveArenaRules, seedBracket,
+} from './systems/ArenaTypes.js';
+export type {
+  ArenaAdminStatus, ArenaBracketMatchView, ArenaDefinition, ArenaFighter, ArenaLadderRow, ArenaMatchLog, ArenaMatchSummary, ArenaMemberView, ArenaNames, ArenaOutcome,
+  ArenaPrize, ArenaReward, ArenaRules, ArenaTeamView, ArenaTournament, ArenaTournamentView, ArenaView, ClientArenaAnswerMessage, ClientArenaEnterTournamentMessage,
+  ClientArenaMessage, ClientArenaProposeMessage, ClientArenaUsePositionsMessage, ClientArenaWithdrawMessage, ClientRequestArenaMatchMessage, ClientRequestArenasMessage,
+  PairableTeam, ServerArenaMatchMessage, ServerArenasMessage,
+} from './systems/ArenaTypes.js';
+
 // Emotes and victory poses
 export {
   EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTES, MAX_ROOM_EMOTES, MAX_EMOTE_NAME, MAX_EMOTE_LINE, MAX_EMOTE_ORDER,
@@ -1445,6 +1460,8 @@ export {
   recordAwayMastery,
   recordAwayCloseCall,
   recordAwayRouteStopped,
+  recordAwayArena,
+  awayArenaText,
   addAwayMoment,
   mergeAwayLedgers,
   topAwayMoments,

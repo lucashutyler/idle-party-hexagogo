@@ -31,6 +31,7 @@ export const CONTENT_SECTION_LABELS: Record<ContentSection, string> = {
   themes: 'Themes',
   cosmetics: 'Cosmetics',
   seasons: 'Seasons',
+  arenas: 'Arenas',
   emotes: 'Emotes',
   gameRules: 'Game rules',
   designNotes: 'Design notes',

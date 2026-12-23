@@ -17,6 +17,7 @@ import {
   getObjectiveTarget,
   isMainQuest,
   questTitle,
+  awayArenaText,
   topAwayMoments,
 } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
@@ -449,6 +450,7 @@ export class RecapModal {
           ${lootHtml}
           ${warningsHtml}
         </div>
+        ${recap.arena ? `<div class="recap-footer recap-arena">${escapeHtml(awayArenaText(recap.arena))}</div>` : ''}
         <div class="recap-footer">${recapFooterHtml(recap)}</div>
         <div class="recap-actions">
           <button type="button" class="pixel-btn recap-continue">Continue</button>

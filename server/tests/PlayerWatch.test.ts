@@ -190,6 +190,23 @@ describe('viewing a player', () => {
     expect(ws.of('error')).toEqual([{ type: 'error', message: 'Busy.', code: 'season_refused' }]);
   });
 
+  it('answers what the arena window asks, as the player, and signs up nobody', async () => {
+    const arenas = vi.spyOn(world.pm, 'buildArenas').mockReturnValueOnce({ type: 'arenas', arenas: [] }).mockReturnValueOnce('Busy.');
+    const match = vi.spyOn(world.pm, 'readArenaMatch').mockResolvedValue('Gone.');
+    const change = vi.spyOn(world.pm, 'changeArenaTeam');
+    const { ws } = await open();
+    ws.say({ type: 'request_arenas' });
+    ws.say({ type: 'request_arenas' });
+    ws.say({ type: 'request_arena_match', matchId: 'a1' });
+    await vi.waitFor(() => expect(ws.of('error')).toMatchObject([{ message: 'Busy.', code: 'arena_refused' }, { message: 'Gone.', code: 'arena_refused' }]));
+    expect(arenas).toHaveBeenCalledWith('Anna', { watching: true });
+    expect(match).toHaveBeenCalledWith('Anna', 'a1', { watching: true });
+    expect(ws.of('arenas')).toHaveLength(1);
+    ws.say({ type: 'arena_propose', arenaId: 'pit' });
+    expect(ws.of('error').at(-1)).toMatchObject({ code: 'view_only' });
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it('answers what the guild room windows ask, as the player, without using up their requests', async () => {
     const war = vi.spyOn(world.pm, 'buildGuildWar').mockReturnValue({ type: 'guild_war' } as never);
     const history = vi.spyOn(world.pm, 'buildGuildWarHistory').mockReturnValue('Not found.');

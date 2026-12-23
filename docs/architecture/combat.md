@@ -486,7 +486,7 @@ Experienced players can offer to help new ones. The numbers are content, `gameRu
 
 ## Duels
 
-A duel is a fight between two teams of players (`shared/src/systems/combat/Duel.ts`). `createDuel(teamA, teamB, rules?, pace?)`, then `stepDuel(duel, rng)` until `duel.result` is set. Hires, walls and monsters never take part. Nothing outside the duel is read or changed: teams come in as `PartyCombatantInit` and are copied.
+A duel is a fight between two teams of players (`shared/src/systems/combat/Duel.ts`), for guild rooms (`social.md`) and arenas (`arena.md`). `createDuel(teamA, teamB, rules?, pace?)`, then `stepDuel(duel, rng)` until `duel.result` is set. Hires, walls and monsters never take part. Nothing outside the duel is read or changed: teams come in as `PartyCombatantInit` and are copied.
 
 **One engine, two views.** Each side has an ordinary `PartyCombatState`. A fighter is a single object that sits in `players` of its own view and in `monsters` of the other's, so skills aimed at a monster hit the fighter itself and nothing has to be synced. `state.duel` marks a view, and every duel rule in `CombatEngine.ts` sits behind it. Side A reads as `player` in events and refs, side B as `monster`. Both views and the event ids share one `DuelMatch`.
 

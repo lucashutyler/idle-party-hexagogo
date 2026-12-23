@@ -21,6 +21,8 @@ import type { MailboxStore } from './social/MailboxStore.js';
 import { JsonCosmeticGrantStore } from './cosmetics/CosmeticGrantStore.js';
 import { JsonSeasonStore } from './seasons/SeasonStore.js';
 import type { SeasonStore } from './seasons/SeasonStore.js';
+import { JsonArenaStore } from './arena/ArenaStore.js';
+import type { ArenaStore } from './arena/ArenaStore.js';
 import type { CosmeticGrantStore } from './cosmetics/CosmeticGrantStore.js';
 import { JsonSaveJournalStore, replaySaveJournal } from './SaveJournal.js';
 import type { SaveJournalStore } from './SaveJournal.js';
@@ -69,6 +71,7 @@ export class GameLoop {
   private outboxStore: OutboxStore;
   private readonly cosmeticGrantStore: CosmeticGrantStore = new JsonCosmeticGrantStore();
   private readonly seasonStore: SeasonStore = new JsonSeasonStore();
+  private readonly arenaStore: ArenaStore = new JsonArenaStore();
   private saveInterval?: ReturnType<typeof setInterval>;
   /** Memory holds only part of the files, so nothing may be saved. Stays set when the start fails. */
   private starting = false;
@@ -201,6 +204,8 @@ export class GameLoop {
     await this.playerManager.cosmeticGrants.open(this.cosmeticGrantStore);
     this.playerManager.guildScores.restore(savedGuildScores);
     await this.playerManager.seasons.open(this.seasonStore);
+    await this.playerManager.arenas.open(this.arenaStore);
+    this.contentStore.arenaPrizesInPlay = () => this.playerManager.arenas.prizesInPlay();
     this.contentStore.prizesInPlay = seasons => this.playerManager.seasons.prizesInPlay(seasons);
     this.playerManager.dungeonRecords.restore(savedDungeonRecords, id => this.contentStore.getDungeon(id) !== undefined);
 
@@ -276,6 +281,7 @@ export class GameLoop {
       try { this.playerManager.tickGuilds(); }
       catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
       this.playerManager.tickSeasons().catch(err => console.error('[GameLoop] Season tick failed:', err));
+      this.playerManager.tickArenas().catch(err => console.error('[GameLoop] Arena tick failed:', err));
       this.tickGuildWar().catch(err => console.error('[GameLoop] Guild room battles failed:', err));
       this.playerManager.notify.flushDigests().catch(err => console.error('[GameLoop] Notification summaries failed:', err));
       this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
@@ -314,7 +320,8 @@ export class GameLoop {
       clearInterval(this.craftTickInterval);
       this.craftTickInterval = undefined;
     }
-    await this.playerManager.guildWar.stop();
+    // Both at once: a fight of one may be waiting for a fight of the other.
+    await Promise.all([this.playerManager.arenas.stop(), this.playerManager.guildWar.stop()]);
     clearInterval(this.friendInviteInterval);
     await this.deploySchedule.stop();
     this.stopping = true;
@@ -430,6 +437,7 @@ export class GameLoop {
     await this.playerManager.saveAll(this.store);
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
     await this.playerManager.seasons.flush().catch(err => console.error('[GameLoop] Failed to save the season:', err));
+    await this.playerManager.arenas.flush().catch(err => console.error('[GameLoop] Failed to save the arenas:', err));
     await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
     await this.dungeonRecordStore.save(this.playerManager.dungeonRecords.snapshot());
     await this.contentStore.persistIfDirty();

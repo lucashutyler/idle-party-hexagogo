@@ -21,6 +21,7 @@ import type {
   DesignNote,
   BossSchedule,
   SeasonDefinition,
+  ArenaDefinition,
   WorldEventDefinition,
   MapSceneryDefinition,
   SceneryFeature,
@@ -37,13 +38,14 @@ import type {
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { seasonCountProblem, seasonProblems, cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems } from '@idle-party-rpg/shared';
+import { arenaCountProblem, arenaProblems, seasonCountProblem, seasonProblems, cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems } from '@idle-party-rpg/shared';
 import { bossCountProblem, bossScheduleProblems, setLooksProblems, combatScrollProblems, runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { deletedCosmeticProblem, soldCosmeticProblem } from './CosmeticShops.js';
 import { deletedPrizeProblem, givenCosmeticProblem } from './SeasonContent.js';
+import { deletedArenaPrizeProblem, deletedArenaProblem, wonCosmeticProblem } from './ArenaContent.js';
 import { emoteEntryProblems, emoteRefusal } from './EmoteContent.js';
 import { bossSchedulesOf, cutscenesOf, liveContentOf, loreOf, mapSceneryOf } from './LiveContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
@@ -63,7 +65,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents', 'bossSchedules', 'mapScenery', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'emotes',
+  'skills', 'designNotes', 'worldEvents', 'bossSchedules', 'mapScenery', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'arenas', 'emotes',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -218,10 +220,14 @@ export class DraftEditor {
       const ownSeasons = snapshot.seasons;
       const seasons = this.seasonsOf(snapshot);
       snapshot.seasons = structuredClone(seasons);
+      const ownArenas = snapshot.arenas;
+      const arenas = this.arenasOf(snapshot);
+      snapshot.arenas = structuredClone(arenas);
       const removed = removeBrokenLinks(snapshot, only);
       if (!own?.length && isDeepStrictEqual(snapshot.tileTypes, kept)) snapshot.tileTypes = own;
       if (!ownBosses && isDeepStrictEqual(snapshot.bossSchedules, bosses)) delete snapshot.bossSchedules;
       if (!ownSeasons && isDeepStrictEqual(snapshot.seasons, seasons)) delete snapshot.seasons;
+      if (!ownArenas && isDeepStrictEqual(snapshot.arenas, arenas)) delete snapshot.arenas;
       if (removed > 0) await this.persist(versionId, snapshot);
       return { success: true, removed };
     });
@@ -1054,7 +1060,7 @@ export class DraftEditor {
     if (problems.length > 0) return `Cosmetic '${cosmetic.id}': ${problems.join(' ')}`;
     const cosmetics = this.cosmeticsOf(snapshot);
     const idx = cosmetics.findIndex(c => c.id === cosmetic.id);
-    const refusal = soldCosmeticProblem(cosmetic, snapshot.shops ?? []) ?? givenCosmeticProblem(cosmetic, this.seasonsOf(snapshot)) ?? (idx < 0 ? cosmeticCountProblem(cosmetics.length + 1) : null);
+    const refusal = soldCosmeticProblem(cosmetic, snapshot.shops ?? []) ?? givenCosmeticProblem(cosmetic, this.seasonsOf(snapshot)) ?? wonCosmeticProblem(cosmetic, this.arenasOf(snapshot)) ?? (idx < 0 ? cosmeticCountProblem(cosmetics.length + 1) : null);
     if (refusal) return refusal;
     if (idx >= 0) cosmetics[idx] = cosmetic; else cosmetics.push(cosmetic);
     return null;
@@ -1073,7 +1079,7 @@ export class DraftEditor {
     return this.editDraft<DraftResult<CosmeticDefinition>>(versionId, async snapshot => {
       const cosmetics = this.cosmeticsOf(snapshot);
       const idx = cosmetics.findIndex(c => c.id === id);
-      const err = idx < 0 ? 'Cosmetic not found.' : deletedCosmeticProblem(id, snapshot.shops ?? []) ?? deletedPrizeProblem(id, this.seasonsOf(snapshot));
+      const err = idx < 0 ? 'Cosmetic not found.' : deletedCosmeticProblem(id, snapshot.shops ?? []) ?? deletedPrizeProblem(id, this.seasonsOf(snapshot)) ?? deletedArenaPrizeProblem(id, this.arenasOf(snapshot));
       if (err) return { success: false, status: 400, error: err };
       cosmetics.splice(idx, 1);
       await this.persist(versionId, snapshot);
@@ -1114,6 +1120,45 @@ export class DraftEditor {
       const kept = seasons.filter(season => season.id !== id);
       if (kept.length === seasons.length) return { success: false, status: 400, error: 'Season not found.' };
       snapshot.seasons = kept;
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: kept };
+    });
+  }
+
+  // --- Arena CRUD ---
+
+  /** The draft's own, or the live ones a deploy would keep. */
+  private arenasOf(snapshot: ContentSnapshot): ArenaDefinition[] {
+    return snapshot.arenas ?? Object.values(this.liveContent().getAllArenas());
+  }
+
+  private upsertArenaCore(snapshot: ContentSnapshot, arena: ArenaDefinition): string | null {
+    const problems = arenaProblems(arena);
+    if (problems.length > 0) return `Arena '${arena.id}': ${problems.join(' ')}`;
+    const arenas = snapshot.arenas ??= this.arenasOf(snapshot);
+    const idx = arenas.findIndex(a => a.id === arena.id);
+    const tooMany = idx < 0 ? arenaCountProblem(arenas.length + 1) : null;
+    if (tooMany) return tooMany;
+    if (idx >= 0) arenas[idx] = arena; else arenas.push(arena);
+    return null;
+  }
+
+  upsertArena(versionId: string, arena: ArenaDefinition): Promise<DraftResult<ArenaDefinition>> {
+    return this.editDraft<DraftResult<ArenaDefinition>>(versionId, async snapshot => {
+      const err = this.upsertArenaCore(snapshot, arena);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: this.arenasOf(snapshot) };
+    });
+  }
+
+  deleteArena(versionId: string, id: string): Promise<DraftResult<ArenaDefinition>> {
+    return this.editDraft<DraftResult<ArenaDefinition>>(versionId, async snapshot => {
+      const arenas = this.arenasOf(snapshot);
+      const kept = arenas.filter(arena => arena.id !== id);
+      const err = kept.length === arenas.length ? 'Arena not found.' : deletedArenaProblem(id, this.seasonsOf(snapshot));
+      if (err) return { success: false, status: 400, error: err };
+      snapshot.arenas = kept;
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: kept };
     });
@@ -1503,7 +1548,7 @@ export class DraftEditor {
         return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
       }
       if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
-      const borrowed = (['cutscenes', 'lore', 'themes', 'cosmetics', 'bossSchedules', 'seasons', 'emotes'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
+      const borrowed = (['cutscenes', 'lore', 'themes', 'cosmetics', 'bossSchedules', 'seasons', 'arenas', 'emotes'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
       if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
       if (borrowed.includes('lore')) this.loreOf(snapshot);
       if (borrowed.includes('themes')) snapshot.themes = structuredClone(this.themesOf(snapshot));
@@ -1511,6 +1556,7 @@ export class DraftEditor {
       if (borrowed.includes('emotes')) snapshot.emotes = structuredClone(this.emotesOf(snapshot));
       if (borrowed.includes('bossSchedules')) snapshot.bossSchedules = this.bossesFor(snapshot);
       if (borrowed.includes('seasons')) snapshot.seasons = structuredClone(this.seasonsOf(snapshot));
+      if (borrowed.includes('arenas')) snapshot.arenas = structuredClone(this.arenasOf(snapshot));
       const borrowsPerks = types.includes('guildPerks') && snapshot.gameRules?.guildLevels === undefined;
       if (borrowsPerks) snapshot.gameRules = { ...snapshot.gameRules, guildLevels: structuredClone(this.gameRulesOf(snapshot).guildLevels) };
       const plan = planTextReplace(snapshot, find, replace, types);
@@ -1522,7 +1568,7 @@ export class DraftEditor {
       plan.apply();
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
-        ?? this.changedSeasonProblems(snapshot, plan.changes) ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedEmoteProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes) ?? this.changedSetProblems(snapshot, plan.changes)
+        ?? this.changedSeasonProblems(snapshot, plan.changes) ?? this.changedArenaProblems(snapshot, plan.changes) ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedEmoteProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes) ?? this.changedSetProblems(snapshot, plan.changes)
         ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
@@ -1585,6 +1631,15 @@ export class DraftEditor {
     return null;
   }
 
+  private changedArenaProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'arenas').map(c => c.id));
+    for (const arena of snapshot.arenas ?? []) {
+      const problems = changedIds.has(arena.id) ? arenaProblems(arena) : [];
+      if (problems.length > 0) return `Arena '${arena.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
   private changedSeasonProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
     const changedIds = new Set(changes.filter(c => c.type === 'seasons').map(c => c.id));
     for (const season of snapshot.seasons ?? []) {
@@ -1632,7 +1687,7 @@ export class DraftEditor {
 
   // --- Generic dispatch (MCP write tools) ---
 
-  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics, seasons, emotes, timed bosses and scenery to what is live). */
+  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics, seasons, arenas, emotes, timed bosses and scenery to what is live). */
   getContentArray(type: DraftContentType, snapshot: ContentSnapshot): unknown[] {
     switch (type) {
       case 'monsters': return snapshot.monsters;
@@ -1657,6 +1712,7 @@ export class DraftEditor {
       case 'themes': return snapshot.themes ?? Object.values(this.liveContent().getAllThemes());
       case 'cosmetics': return snapshot.cosmetics ?? Object.values(this.liveContent().getAllCosmetics());
       case 'seasons': return this.seasonsOf(snapshot);
+      case 'arenas': return this.arenasOf(snapshot);
       case 'emotes': return snapshot.emotes ?? Object.values(this.liveContent().getAllEmotes());
     }
   }
@@ -1690,6 +1746,7 @@ export class DraftEditor {
       case 'themes': return this.upsertThemeCore(snapshot, entry as ThemeDefinition);
       case 'cosmetics': return this.upsertCosmeticCore(snapshot, entry as CosmeticDefinition);
       case 'seasons': return this.upsertSeasonCore(snapshot, entry as SeasonDefinition);
+      case 'arenas': return this.upsertArenaCore(snapshot, entry as ArenaDefinition);
       case 'emotes': return this.upsertEmoteCore(snapshot, entry as EmoteDefinition);
     }
   }
@@ -1746,6 +1803,7 @@ export class DraftEditor {
       case 'themes': return this.deleteTheme(versionId, id);
       case 'cosmetics': return this.deleteCosmetic(versionId, id);
       case 'seasons': return this.deleteSeason(versionId, id);
+      case 'arenas': return this.deleteArena(versionId, id);
       case 'emotes': return this.deleteEmote(versionId, id);
     }
   }

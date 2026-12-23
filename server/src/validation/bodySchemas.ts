@@ -74,6 +74,10 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /lore/:id': content({ title: text.nullish(), text: longText.nullish(), series: text.nullish(), order: number.nullish(), icon: text.nullish(), triggers: parts }),
   'PUT /cosmetics/:id': content({ kind: text.nullish(), description: text.nullish(), emoji: text.nullish(), colors: z.array(text).nullish() }),
   'PUT /seasons/:id': content({ description: longText.nullish(), icon: text.nullish(), schedule: part.nullish(), ladders: parts }),
+  'PUT /arenas/:id': content({
+    description: longText.nullish(), icon: text.nullish(), teamSize: number.nullish(), maxSameClass: number.nullish(), minLevel: number.nullish(), maxLevel: number.nullish(),
+    roundMinutes: number.nullish(), rules: part.nullish(), tournaments: parts, closed: z.boolean().nullish(),
+  }),
   'POST /season-status/end': z.looseObject({ occurrence: text.nullish(), award: z.boolean().nullish() }),
   'PUT /emotes/:id': content({
     icon: text.nullish(), motion: text.nullish(), uses: z.array(text).nullish(), line: text.nullish(), order: number.nullish(),
@@ -105,7 +109,7 @@ export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
   'DELETE /api-tokens/:id', 'DELETE /oauth-grants/:id', 'DELETE /invite-list/:email',
   'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue', 'POST /gift-codes/:id/off', 'POST /market/:id/return',
   'DELETE /monsters/:id', 'DELETE /items/:id', 'DELETE /sets/:id', 'DELETE /shops/:id', 'DELETE /henchmen/:id', 'DELETE /recipes/:id',
-  'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /boss-schedules/:id', 'DELETE /map-scenery/:id', 'DELETE /cutscenes/:id', 'DELETE /lore/:id', 'DELETE /themes/:id', 'DELETE /cosmetics/:id', 'DELETE /seasons/:id', 'DELETE /emotes/:id', 'DELETE /theme-submissions/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
+  'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /boss-schedules/:id', 'DELETE /map-scenery/:id', 'DELETE /cutscenes/:id', 'DELETE /lore/:id', 'DELETE /themes/:id', 'DELETE /cosmetics/:id', 'DELETE /seasons/:id', 'DELETE /arenas/:id', 'DELETE /emotes/:id', 'DELETE /theme-submissions/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
   'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id', 'DELETE /deploy-schedule/:id',
   'POST /tile-types/seed', 'POST /skills/seed', 'POST /versions/:id/publish', 'POST /versions/:id/deploy',
   'POST /versions/import',

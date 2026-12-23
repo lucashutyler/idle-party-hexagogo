@@ -30,6 +30,7 @@ function scheduleText(schedule: SeasonSchedule, now: number): string {
 
 function boardText(board: SeasonBoard): string {
   const { label } = SEASON_BOARD_INFO[board.kind];
+  if (board.kind === 'arena') return `${label}, ${board.arenaId}`;
   return board.kind === 'player_xp' ? `${label}, levels ${board.minLevel} to ${board.maxLevel}` : label;
 }
 
@@ -122,6 +123,7 @@ export class SeasonsTab implements Tab {
       .filter(cosmetic => !isSoldCosmetic(cosmetic))
       .map(({ id, name, kind }) => ({ id, label: name, group: COSMETIC_KIND_INFO[kind]?.label ?? kind }))
       .sort((a, b) => a.label.localeCompare(b.label));
+    const arenas: LinkTarget[] = Object.values(content.arenas ?? {}).map(({ id, name }) => ({ id, label: name })).sort((a, b) => a.label.localeCompare(b.label));
     const once = season?.schedule?.kind === 'once' ? season.schedule : null;
     const modal = openModal({
       title: season ? `Edit: ${escapeHtml(String(season.name))}` : 'Add Season',
@@ -141,7 +143,7 @@ export class SeasonsTab implements Tab {
           </div>
           <div class="admin-form-hint" id="sef-times" role="status"></div>
         </fieldset>
-        <div id="sef-ladders">${(season?.ladders ?? []).map(ladder => ladderHtml(ladder, prizes)).join('')}</div>
+        <div id="sef-ladders">${(season?.ladders ?? []).map(ladder => ladderHtml(ladder, prizes, arenas)).join('')}</div>
         <button type="button" class="admin-btn admin-btn-sm" id="sef-add-ladder">+ Add ladder</button>
         <div class="admin-form-hint">A season under way keeps its dates, its ladders and what they count. New texts and prizes reach it once this is live. A season never runs twice over the same dates, even if you change them: for another run, set a start after its last end or add a new season. A guild's place pays every member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end.</div>
         <div class="admin-modal-actions">
@@ -150,7 +152,7 @@ export class SeasonsTab implements Tab {
         </div>`,
     });
     const root = modal.body;
-    wireForm(root, prizes);
+    wireForm(root, prizes, arenas);
     root.querySelector('#sef-cancel')!.addEventListener('click', modal.close);
     root.querySelector('#sef-save')!.addEventListener('click', () => void this.save(readSeasonForm(root, season?.id ?? crypto.randomUUID()), ctx, modal.close));
   }
@@ -183,7 +185,7 @@ export class SeasonsTab implements Tab {
 
 const inputTime = (iso: string | undefined): string => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 19) : '');
 
-function ladderHtml({ id, name, board, rewards }: SeasonLadder, prizes: readonly LinkTarget[]): string {
+function ladderHtml({ id, name, board, rewards }: SeasonLadder, prizes: readonly LinkTarget[], arenas: readonly LinkTarget[]): string {
   const levels = board.kind === 'player_xp' ? board : { minLevel: 1, maxLevel: MAX_SEASON_LEVEL };
   const kinds = (Object.keys(SEASON_BOARD_INFO) as SeasonBoard['kind'][]).map(kind => option([kind, SEASON_BOARD_INFO[kind].label], board.kind)).join('');
   return `
@@ -194,6 +196,7 @@ function ladderHtml({ id, name, board, rewards }: SeasonLadder, prizes: readonly
             <label>Counts<select class="se-board">${kinds}</select></label>
             <label class="se-levels">From level<input type="number" class="se-min" min="1" max="${MAX_SEASON_LEVEL}" step="1" value="${levels.minLevel}"></label>
             <label class="se-levels">To level<input type="number" class="se-max" min="1" max="${MAX_SEASON_LEVEL}" step="1" value="${levels.maxLevel}"></label>
+            <label class="se-arena-field">Arena<select class="se-arena">${targetOptions(arenas, board.kind === 'arena' ? board.arenaId : '')}</select></label>
           </div>
           <div class="admin-form-hint se-board-text"></div>
           <div class="se-rewards">${rewards.map(reward => rewardHtml(reward, prizes)).join('')}</div>
@@ -212,7 +215,7 @@ function rewardHtml({ toRank, cosmeticIds }: SeasonReward, prizes: readonly Link
             </div>`;
 }
 
-function wireForm(root: HTMLElement, prizes: readonly LinkTarget[]): void {
+function wireForm(root: HTMLElement, prizes: readonly LinkTarget[], arenas: readonly LinkTarget[]): void {
   const kind = root.querySelector<HTMLSelectElement>('#sef-kind')!;
   const ladders = root.querySelector<HTMLElement>('#sef-ladders')!;
   const show = (): void => {
@@ -221,6 +224,7 @@ function wireForm(root: HTMLElement, prizes: readonly LinkTarget[]): void {
     for (const ladder of ladders.querySelectorAll<HTMLElement>('.se-ladder')) {
       const board = ladder.querySelector<HTMLSelectElement>('.se-board')!.value as SeasonBoard['kind'];
       ladder.querySelectorAll<HTMLElement>('.se-levels').forEach(field => { field.hidden = board !== 'player_xp'; });
+      ladder.querySelector<HTMLElement>('.se-arena-field')!.hidden = board !== 'arena';
       ladder.querySelector('.se-board-text')!.textContent = SEASON_BOARD_INFO[board]?.description ?? '';
     }
   };
@@ -235,7 +239,7 @@ function wireForm(root: HTMLElement, prizes: readonly LinkTarget[]): void {
       const last = rewards.querySelector<HTMLInputElement>('.se-reward:last-child .se-rank');
       if (rewards.children.length < MAX_SEASON_REWARDS) rewards.insertAdjacentHTML('beforeend', rewardHtml({ toRank: last ? Number(last.value) + 1 : 1, cosmeticIds: [] }, prizes));
     } else if (target.closest('#sef-add-ladder') && ladders.children.length < MAX_SEASON_LADDERS) {
-      ladders.insertAdjacentHTML('beforeend', ladderHtml({ id: crypto.randomUUID(), name: '', board: { kind: 'player_xp', minLevel: 1, maxLevel: MAX_SEASON_LEVEL }, rewards: [] }, prizes));
+      ladders.insertAdjacentHTML('beforeend', ladderHtml({ id: crypto.randomUUID(), name: '', board: { kind: 'player_xp', minLevel: 1, maxLevel: MAX_SEASON_LEVEL }, rewards: [] }, prizes, arenas));
       show();
     }
   });
@@ -266,7 +270,8 @@ export function readSeasonForm(root: ParentNode, id: string): SeasonDefinition {
     const kind = valueIn(ladder, '.se-board') as SeasonBoard['kind'];
     return {
       id: ladder.dataset.id!, name: valueIn(ladder, '.se-ladder-name'),
-      board: kind === 'player_xp' ? { kind, minLevel: Number(valueIn(ladder, '.se-min')), maxLevel: Number(valueIn(ladder, '.se-max')) } : { kind },
+      board: kind === 'player_xp' ? { kind, minLevel: Number(valueIn(ladder, '.se-min')), maxLevel: Number(valueIn(ladder, '.se-max')) }
+        : kind === 'arena' ? { kind, arenaId: valueIn(ladder, '.se-arena') } : { kind },
       rewards: [...ladder.querySelectorAll<HTMLElement>('.se-reward')].map(reward => ({
         toRank: Number(valueIn(reward, '.se-rank')),
         cosmeticIds: [...reward.querySelectorAll<HTMLSelectElement>('.se-prize')].map(select => select.value).filter(Boolean),

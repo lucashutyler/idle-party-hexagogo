@@ -146,6 +146,10 @@ function chatRefusal(message: string): ServerErrorMessage {
     : { type: 'error', message, code: 'chat_refused' };
 }
 
+function arenaRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'arena_refused' };
+}
+
 function guildRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'guild_refused' };
 }
@@ -1724,6 +1728,27 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'request_season') {
         const reply = playerManager.buildSeason(username);
         ws.send(JSON.stringify(typeof reply === 'string' ? { type: 'error', message: reply, code: 'season_refused' } : reply));
+        return;
+      }
+
+      if (msg.type === 'request_arenas') {
+        const reply = playerManager.buildArenas(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? arenaRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'arena_propose' || msg.type === 'arena_answer' || msg.type === 'arena_withdraw' || msg.type === 'arena_use_positions' || msg.type === 'arena_enter_tournament') {
+        const refusal = playerManager.changeArenaTeam(username, msg);
+        if (refusal) ws.send(JSON.stringify(arenaRefusal(refusal)));
+        const reply = playerManager.buildArenas(username, { answering: !refusal });
+        if (typeof reply !== 'string') ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'request_arena_match') {
+        playerManager.readArenaMatch(username, msg.matchId)
+          .then(reply => ws.send(JSON.stringify(typeof reply === 'string' ? arenaRefusal(reply) : reply)))
+          .catch(err => console.error('[Arenas] Could not read a match:', err));
         return;
       }
 

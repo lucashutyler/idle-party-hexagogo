@@ -3,7 +3,7 @@ import type { SeasonLadderView, SeasonRow, ServerSeasonMessage } from '@idle-par
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
 import { LeaderboardModal } from '../src/ui/LeaderboardModal';
-import { SeasonPanel, boardAbout, seasonTimeText } from '../src/ui/SeasonPanel';
+import { SeasonPanel, boardAbout, runningSeasonHtml, seasonTimeText } from '../src/ui/SeasonPanel';
 
 const NOW = Date.UTC(2027, 0, 10);
 const HOUR = 3_600_000;
@@ -221,5 +221,25 @@ describe('the Season tab of the leaderboard', () => {
     reply(message());
     expect(document.querySelector('.season-title')!.textContent).toBe('Thaw');
     modal.close();
+  });
+});
+
+describe('a ladder of an arena', () => {
+  const teams: SeasonLadderView = {
+    id: 'teams', name: 'Teams', board: { kind: 'arena', arenaId: 'pit' }, entrants: 2, counts: true, rewards: heroes.rewards,
+    rows: [row(1, 'Ann, Bo', 1_240), row(2, 'Cy, a former player', 1_010, true)], own: row(2, 'Cy, a former player', 1_010, true),
+  };
+  const text = (over: Partial<SeasonLadderView> = {}): string => {
+    const el = document.createElement('div');
+    el.innerHTML = runningSeasonHtml(message().current!, { ...teams, ...over });
+    expect(el.querySelector('[data-username]')).toBeNull();
+    return el.textContent!.replace(/\s+/g, ' ');
+  };
+
+  it('speaks of teams and ratings, and opens no player for a team', () => {
+    for (const words of ['Your team: #2 of 2', 'Rating 1,240', 'every player in the team', 'start again with the season']) expect(text()).toContain(words);
+    expect(text()).not.toContain('XP');
+    expect(text({ own: undefined, counts: undefined })).toContain('Sign up for this arena');
+    expect(text({ own: undefined })).toContain('Your team has no place here yet');
   });
 });

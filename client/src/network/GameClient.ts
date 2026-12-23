@@ -4,7 +4,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
   SellLine, ServerLoadoutAppliedMessage, ClientSetCosmeticsMessage, DiceBet, ServerDiceResultMessage } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerSeasonMessage, ServerThemeSubmissionsMessage, ThemeDesign,
+  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerSeasonMessage, ServerArenaMatchMessage, ServerArenasMessage, ServerThemeSubmissionsMessage, ThemeDesign,
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage, MarketQuery, MarketRules, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
 } from '@idle-party-rpg/shared';
 import type {
@@ -40,6 +40,8 @@ type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
 type SeasonListener = (message: ServerSeasonMessage) => void;
+type ArenasListener = (message: ServerArenasMessage) => void;
+type ArenaMatchListener = (message: ServerArenaMatchMessage) => void;
 type ThemeSubmissionsListener = (message: ServerThemeSubmissionsMessage) => void;
 type FriendInvitesListener = (message: ServerFriendInvitesMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
@@ -128,6 +130,8 @@ export class GameClient {
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
   private seasonListeners = new Set<SeasonListener>();
+  private arenasListeners = new Set<ArenasListener>();
+  private arenaMatchListeners = new Set<ArenaMatchListener>();
   private themeSubmissionsListeners = new Set<ThemeSubmissionsListener>();
   private friendInvitesListeners = new Set<FriendInvitesListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
@@ -563,6 +567,10 @@ export class GameClient {
         for (const listener of this.dungeonRecordsListeners) listener(msg);
       } else if (msg.type === 'season') {
         for (const listener of this.seasonListeners) listener(msg);
+      } else if (msg.type === 'arenas') {
+        for (const listener of this.arenasListeners) listener(msg);
+      } else if (msg.type === 'arena_match') {
+        for (const listener of this.arenaMatchListeners) listener(msg);
       } else if (msg.type === 'friend_invites') {
         for (const listener of this.friendInvitesListeners) listener(msg);
       } else if (msg.type === 'loadout_applied') {
@@ -1546,6 +1554,46 @@ export class GameClient {
   onSeason(listener: SeasonListener): () => void {
     this.seasonListeners.add(listener);
     return () => { this.seasonListeners.delete(listener); };
+  }
+
+  sendRequestArenas(): boolean {
+    return this.sendRaw({ type: 'request_arenas' });
+  }
+
+  /** Asks the player's party to sign up as a team. */
+  sendArenaPropose(arenaId: string): boolean {
+    return this.sendRaw({ type: 'arena_propose', arenaId });
+  }
+
+  sendArenaAnswer(teamId: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'arena_answer', teamId, accept });
+  }
+
+  sendArenaWithdraw(teamId: string): boolean {
+    return this.sendRaw({ type: 'arena_withdraw', teamId });
+  }
+
+  /** Gives the team the places its players have in the party now. */
+  sendArenaUsePositions(teamId: string): boolean {
+    return this.sendRaw({ type: 'arena_use_positions', teamId });
+  }
+
+  sendArenaEnterTournament(arenaId: string, tournamentId: string, teamId: string): boolean {
+    return this.sendRaw({ type: 'arena_enter_tournament', arenaId, tournamentId, teamId });
+  }
+
+  sendRequestArenaMatch(matchId: string): boolean {
+    return this.sendRaw({ type: 'request_arena_match', matchId });
+  }
+
+  onArenas(listener: ArenasListener): () => void {
+    this.arenasListeners.add(listener);
+    return () => { this.arenasListeners.delete(listener); };
+  }
+
+  onArenaMatch(listener: ArenaMatchListener): () => void {
+    this.arenaMatchListeners.add(listener);
+    return () => { this.arenaMatchListeners.delete(listener); };
   }
 
   sendApplyGuild(guildId: string): boolean {

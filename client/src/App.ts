@@ -647,6 +647,7 @@ export class App {
         case 'season':
           socialScreen.openSeason(target.part, target.occurrence);
           break;
+        case 'arena':
         case 'none':
           break;
       }

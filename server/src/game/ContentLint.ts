@@ -25,6 +25,7 @@ import {
   isSoldCosmetic,
   themeProblems,
   seasonProblems,
+  arenaProblems,
   activeEconomy,
   itemSellValue,
   salePercent,
@@ -37,6 +38,8 @@ import { bossesWithBigXp, shortBosses } from './BossContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { givesNothing, isPastSeason, leavesLevelsOut, prizesLost } from './SeasonContent.js';
 import type { PrizesInPlay } from './SeasonContent.js';
+import { arenaPrizesLost, hasPastTournament } from './ArenaContent.js';
+import type { ArenaPrizesInPlay } from './ArenaContent.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -56,6 +59,7 @@ const LOOKALIKE_STEP = 10;
 /** What is live and a deploy could lose. */
 export interface LiveLooks {
   prizesInPlay: PrizesInPlay;
+  arenaPrizesInPlay: ArenaPrizesInPlay;
   getAllTileTypes(): Readonly<Record<string, TileTypeDefinition>>;
   getAllSets(): Readonly<Record<string, SetDefinition>>;
 }
@@ -156,6 +160,9 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   add('season-no-prizes', 'seasons', 'Seasons that give no titles or badges', seasons.filter(givesNothing));
   add('season-level-gap', 'seasons', 'Seasons with levels in none of their player ladders, so XP earned at those levels counts on none', seasons.filter(leavesLevelsOut));
   if (live) add('season-prize-lost', 'cosmetics', 'Prizes of the season under way that this version lacks or sells, so once it is live the winners get nothing they can wear', prizesLost(snapshot, live.prizesInPlay));
+  const arenas = (snapshot.arenas ?? []).filter(arena => arenaProblems(arena).length === 0);
+  add('arena-tournament-over', 'arenas', 'Arenas with a tournament whose dates have passed, so it never runs again', arenas.filter(arena => hasPastTournament(arena, Date.now())));
+  if (live) add('arena-prize-lost', 'cosmetics', 'Prizes of arena tournaments under way that this version lacks or sells, so once it is live the winners get nothing they can wear', arenaPrizesLost(snapshot, live.arenaPrizesInPlay));
 
   const liveSets = live?.getAllSets();
   add('set-look-faint', 'sets', 'Sets with a look whose colour is too dark to show on a card', sets.filter(s => looksOf(s).some(isFaintSetLook)));

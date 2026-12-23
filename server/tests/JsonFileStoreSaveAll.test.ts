@@ -107,6 +107,7 @@ describe('GameLoop.saveAll', () => {
       guildScores: { snapshot: () => ({ weekStart: 0, scores: [] }) },
       dungeonRecords: { snapshot: () => [] },
       seasons: { flush: async () => {} },
+      arenas: { flush: async () => {}, stop: async () => {} },
       tickAllCrafting: () => {},
       guildWar: { stop: async () => {} },
       notify: { stopDigests: async () => {} },

@@ -8,6 +8,7 @@ const QUARTERLY: SeasonDefinition = {
   ladders: [
     { id: 'low', name: 'Low', board: { kind: 'player_xp', minLevel: 1, maxLevel: 20 }, rewards: [{ toRank: 1, cosmeticIds: ['early', 'medal'] }, { toRank: 5, cosmeticIds: ['gone'] }] },
     { id: 'guilds', name: 'Guilds', board: { kind: 'guild_xp' }, rewards: [] },
+    { id: 'teams', name: 'Teams', board: { kind: 'arena', arenaId: 'pit' }, rewards: [] },
   ],
 };
 const ONCE: SeasonDefinition = {
@@ -28,6 +29,7 @@ function context(seasons: SeasonDefinition[], { readOnly = false, isSuperAdmin =
     me: { isSuperAdmin },
     getDisplayContent: () => ({
       seasons: Object.fromEntries(seasons.map(s => [s.id, s])),
+      arenas: { cave: { id: 'cave', name: 'Cave' } },
       cosmetics: { early: { id: 'early', kind: 'title', name: 'the Early' }, medal: { id: 'medal', kind: 'badge', name: 'Medal' }, moss: { id: 'moss', kind: 'dye', name: 'Moss' } },
     }),
     isReadOnly: () => readOnly, versionQueryParam: () => '?versionId=v1', patchVersionContent: vi.fn(), rerenderTab: vi.fn(),
@@ -113,16 +115,18 @@ describe('SeasonsTab', () => {
     click('.se-add-reward');
     click('#sef-add-ladder');
     const { ladders } = readSeasonForm(document, 'q');
-    expect(ladders.map(l => l.rewards.length)).toEqual([1, 0, 0]);
-    expect(new Set(ladders.map(l => l.id)).size).toBe(3);
+    expect(ladders.map(l => l.rewards.length)).toEqual([1, 0, 0, 0]);
+    expect(new Set(ladders.map(l => l.id)).size).toBe(4);
     click('.se-remove-ladder');
-    expect(readSeasonForm(document, 'q').ladders).toHaveLength(2);
+    expect(readSeasonForm(document, 'q').ladders).toHaveLength(3);
   });
 
   it('hides fields the choice doesn\'t use, and shows the times on the reader\'s clock', () => {
     open(ONCE);
     expect(document.querySelector<HTMLElement>('#sef-once')!.hidden).toBe(false);
     expect(document.querySelector<HTMLElement>('.se-levels')!.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>('.se-arena-field')!.hidden).toBe(true);
+    expect(document.querySelector('.se-arena')!.textContent).toContain('Cave');
     expect(document.querySelector('#sef-times')!.textContent).toContain(new Date('2031-01-01T00:00:00Z').toLocaleString());
   });
 });
