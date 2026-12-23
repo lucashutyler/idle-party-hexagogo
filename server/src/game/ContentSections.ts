@@ -24,6 +24,7 @@ export const CONTENT_SECTION_LABELS: Record<ContentSection, string> = {
   skills: 'Skills',
   skillSlotSchedules: 'Skill slots',
   worldEvents: 'World events',
+  bossSchedules: 'Timed bosses',
   mapScenery: 'Map scenery',
   cutscenes: 'Cutscenes',
   lore: 'Lore',

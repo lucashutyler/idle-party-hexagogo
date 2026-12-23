@@ -380,6 +380,11 @@ export {
   describeEventModifiers,
 } from './systems/WorldEventTypes.js';
 export type { WorldEventDefinition, WorldEventSchedule, EventOccurrence, ActiveWorldEvent } from './systems/WorldEventTypes.js';
+export {
+  DEFAULT_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ICON, MAX_BOSS_NAME, MAX_BOSS_REWARDS, MAX_BOSS_REWARD_XP, MAX_BOSS_SCHEDULES, MAX_BOSS_TEXT,
+  announceMinutesOf, bossCountProblem, bossRisesText, bossScheduleProblems, isBossEncounter, schedulesOverlap, shownAppearance,
+} from './systems/BossScheduleTypes.js';
+export type { BossSchedule, ClientBoss } from './systems/BossScheduleTypes.js';
 export { sceneryStyleIndexes, withFeatureIds } from './systems/MapSceneryTypes.js';
 export type {
   MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, RoomPainter, RoomSelector,

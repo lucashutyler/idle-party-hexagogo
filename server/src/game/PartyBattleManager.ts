@@ -15,6 +15,7 @@ import {
   getZone,
   rollDrops,
   validateDungeonEntry,
+  occurrenceId,
   rollDungeonRewards,
   rewardAppliesToClass,
   validateRoomEntry,
@@ -77,6 +78,7 @@ import type {
   DungeonLoot,
   DungeonRunState,
   DungeonEntryMemberInfo,
+  BossSchedule,
   DungeonReward,
   AwayDungeonOutcome,
   AwayRetreatEntry,
@@ -119,6 +121,7 @@ import { routeIndexOf } from './RouteIndexCache.js';
 import { waypointsOf } from './Waypoints.js';
 import { ServerBattleTimer } from './ServerBattleTimer.js';
 import type { CombatFlush } from './ServerBattleTimer.js';
+import type { BossAppearance } from './BossSchedules.js';
 import { dungeonForecastKey, liveForecastKey, roomForecastKey } from './ForecastService.js';
 import type { ForecastService, ForecastWork } from './ForecastService.js';
 import { AUTO_RETREAT_SKIP_WINDOW, decideAutoRetreat, doorRetreatDelayMs, isKnownSafe, pickRetreatTarget, stratumUpperPct } from './AutoRetreat.js';
@@ -129,7 +132,7 @@ import type { FullClear } from './DungeonRecords.js';
 import type { CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
-import { renameFields, renameInSet, renameMapKey } from './UsernameKeyed.js';
+import { renameFields, renameInList, renameInSet, renameMapKey } from './UsernameKeyed.js';
 
 export type { DungeonRunState } from '@idle-party-rpg/shared';
 
@@ -293,6 +296,10 @@ interface PartyBattleEntry {
   dungeonRun?: DungeonRunState;
   /** The current fight, when it is in the overworld. */
   battle?: OverworldBattle;
+  /** The current fight, when it is against a timed boss. `unpaid` had no reward for this appearance when it began. */
+  boss?: BossAppearance & { unpaid: string[] };
+  /** The appearance the party lost to or ran from. It fights the room's usual monsters until told otherwise. */
+  bossStoodDown?: string;
   /** What the current fight pays by, in a dungeon too. */
   fightConditions?: FightConditions;
   /** No auto-retreat while the party stays in this room. */
@@ -313,6 +320,8 @@ interface PartyBattleEntry {
   runGauge?: RunGauge;
   partyFog?: PartyFogCache;
 }
+
+const appearanceId = ({ schedule, startsAt }: BossAppearance): string => occurrenceId({ id: schedule.id, startsAt });
 
 interface PartyFogCache {
   key: string;
@@ -366,6 +375,7 @@ export class PartyBattleManager {
   private onMonstersKilled: (members: readonly string[], tiers: readonly MonsterTier[]) => void = () => {};
   private outcomes?: GameOutcomeSink;
   private conditions: () => FightConditions = () => NO_CONDITIONS;
+  private bossAt: (tileId: string) => BossAppearance | null = () => null;
   private keyingParty = false;
   private gaugeRooms = new Map<string, GaugeRoom>();
   private gaugeRoomsEpoch = -1;
@@ -448,6 +458,11 @@ export class PartyBattleManager {
   /** Wire what the world does to fights right now. Unwired, it does nothing. */
   setFightConditions(conditions: () => FightConditions): void {
     this.conditions = conditions;
+  }
+
+  /** Wire which timed boss is up in a room. Unwired, none ever is. */
+  setBossLookup(bossAt: (tileId: string) => BossAppearance | null): void {
+    this.bossAt = bossAt;
   }
 
   /** Wire who decides a party's auto-retreat threshold (its owner). Unwired, auto-retreat is off. */
@@ -694,6 +709,7 @@ export class PartyBattleManager {
     if (!entry?.members.has(oldUsername)) return;
     const wasFighting = this.isInUndecidedFight(entry, oldUsername);
     renameInSet(entry.members, oldUsername, newUsername);
+    if (entry.boss) renameInList(entry.boss.unpaid, oldUsername, newUsername);
     const { runGauge, battle } = entry;
     if (runGauge) {
       for (const tally of [runGauge.xp, runGauge.loot, runGauge.damage.dealt, runGauge.damage.taken]) renameMapKey<unknown>(tally, oldUsername, newUsername);
@@ -764,12 +780,29 @@ export class PartyBattleManager {
     // Before leaving: a party that stays starts its next fight, and that fight's forecast, at once.
     this.cancelLiveForecast(entry);
     this.noteFightOutcome(entry, 'run');
+    this.standDown(entry);
     entry.battleTimer.escapeBattle();
 
     for (const m of entry.members) {
       this.broadcastToMember(m);
     }
     return true;
+  }
+
+  /** The appearance this party lost to and waits out, as `occurrenceId` names it. */
+  bossStoodDown(partyId: string): string | undefined {
+    return this.entries.get(partyId)?.bossStoodDown;
+  }
+
+  /** Sends the party back at the boss in its room, from its next fight. Returns why it can't. */
+  challengeBoss(partyId: string): string | null {
+    const entry = this.entries.get(partyId);
+    if (!entry || entry.dungeonRun) return 'Leave the dungeon first.';
+    const boss = this.bossAt(entry.serverParty.tile.id);
+    if (!boss) return 'No boss is up in this room.';
+    if (this.unpaidFor(entry, boss).length === 0) return `Everyone in your party has had their reward for ${boss.schedule.name}.`;
+    entry.bossStoodDown = undefined;
+    return null;
   }
 
   /** Destroy a party battle entry and stop its timers. A won-but-unshown fight is paid out first. */
@@ -1661,6 +1694,7 @@ export class PartyBattleManager {
     const players = entry.dungeonRun ? roster.filter(p => !p.isHenchman) : roster;
     const zone = entry.serverParty.tile.zone;
     entry.battle = undefined;
+    entry.boss = undefined;
     const conditions = this.conditions();
     entry.fightConditions = conditions;
 
@@ -1682,12 +1716,62 @@ export class PartyBattleManager {
     }
     this.logSidelinedHires(entry, highestLevel(roster.filter(p => !p.isHenchman)));
     const { table, tile } = this.encounterSource(tileId, zone);
-    const rolled = rollEncounter(zone, allMonsters, allZones, allEncounters, table);
+    entry.boss = this.bossToFight(entry);
+    const rolled = rollEncounter(zone, allMonsters, allZones, allEncounters, entry.boss ? [{ encounterId: entry.boss.schedule.encounterId, weight: 1 }] : table);
     this.noteCodexFight(players, rolled.monsters, { kind: 'room', encounterId: rolled.entryId || undefined, shopId: tile?.shopId || undefined });
-    entry.battle = { battleId: entry.battleTimer.battleId, tileId, entryId: rolled.entryId, players, conditions };
-    entry.recentSkips = [...entry.recentSkips, false].slice(-AUTO_RETREAT_SKIP_WINDOW);
+    // Without `entry.battle` a boss fight has no auto-retreat and leaves the room's XP gauge alone.
+    if (!entry.boss) {
+      entry.battle = { battleId: entry.battleTimer.battleId, tileId, entryId: rolled.entryId, players, conditions };
+      entry.recentSkips = [...entry.recentSkips, false].slice(-AUTO_RETREAT_SKIP_WINDOW);
+    }
 
     return createPartyCombatState(players, rolled.monsters, { pace: COMBAT_PACE, monsterGrid: rolled.monsterGrid, modifiers: this.roomModifiers(tileId, conditions) });
+  }
+
+  /** The boss a party staying in this room fights next. One only passing through, stood down or all paid gets the usual fight. */
+  private bossToFight(entry: PartyBattleEntry): PartyBattleEntry['boss'] {
+    if (entry.serverParty.hasDestination) return undefined;
+    const boss = this.bossAt(entry.serverParty.tile.id);
+    if (!boss || entry.bossStoodDown === appearanceId(boss)) return undefined;
+    const unpaid = this.unpaidFor(entry, boss);
+    return unpaid.length > 0 ? { ...boss, unpaid } : undefined;
+  }
+
+  private unpaidFor(entry: PartyBattleEntry, { schedule, startsAt }: BossAppearance): string[] {
+    return [...entry.members].filter(username => this.getSession(username)?.hasClaimedBoss(schedule.id, startsAt) === false);
+  }
+
+  private standDown(entry: PartyBattleEntry): void {
+    if (!entry.boss) return;
+    entry.bossStoodDown = appearanceId(entry.boss);
+    for (const username of entry.members) {
+      this.getSession(username)?.addLogEntry(`${entry.boss.schedule.name} still stands. You fight the usual monsters here until your party's owner or a leader tries again.`, 'battle');
+    }
+  }
+
+  private grantBossReward(session: PlayerSession, { name, rewardGold = 0, rewardXp = 0, rewards = [] }: BossSchedule): void {
+    session.addLogEntry(`Defeated ${name}!`, 'victory');
+    if (rewardGold > 0) {
+      session.grantRewardGold(rewardGold, 'gold_bosses');
+      session.addLogEntry(`${name}: +${rewardGold} Gold!`, 'loot');
+    }
+    if (rewardXp > 0) session.grantRewardXp(rewardXp, name, 'boss');
+    this.grantRolledRewards(session, rewards, name);
+  }
+
+  /** Rolls the lines this player's class may have, and returns what reached their bags. */
+  private grantRolledRewards(session: PlayerSession, rewards: readonly DungeonReward[], label: string): string[] {
+    const stored: string[] = [];
+    for (const { itemId, quantity } of rollDungeonRewards(rewards.filter(reward => rewardAppliesToClass(reward, session.getClassName())))) {
+      const itemDef = this.content.getItem(itemId);
+      if (!itemDef) continue;
+      for (let i = 0; i < quantity; i++) {
+        if (!session.grantRewardItem(itemId)) continue;
+        session.addLogEntry(`${label}: ${itemDef.name}!`, 'loot');
+        stored.push(itemId);
+      }
+    }
+    return stored;
   }
 
   private roomModifiers(tileId: string, conditions: FightConditions): FightModifiers | undefined {
@@ -1730,6 +1814,7 @@ export class PartyBattleManager {
       session.addLogEntry('Defeat...', 'defeat');
       session.recordAway(l => recordAwayBattle(l, { won: false }));
     }
+    this.standDown(entry);
     if (entry.dungeonRun) this.handleDungeonDefeat(entry);
   }
 
@@ -1747,7 +1832,7 @@ export class PartyBattleManager {
       hires: combat.players.length - fighters.length,
       place: run
         ? { dungeonId: run.dungeonId, floor: run.currentFloorIndex + 1 }
-        : { tileId: tile.id, zoneId: tile.zone, encounterId: entry.battle?.entryId ?? '' },
+        : { tileId: tile.id, zoneId: tile.zone, encounterId: entry.battle?.entryId ?? entry.boss?.schedule.encounterId ?? '' },
     });
   }
 
@@ -1788,6 +1873,10 @@ export class PartyBattleManager {
   /** Everything here reads the fight's own roster: a joiner waits for the next fight. See docs/architecture/combat.md → XP pay. */
   private payVictory(entry: PartyBattleEntry, combat: PartyCombatState): void {
     const humans = humansIn(combat);
+    const { boss } = entry;
+    const earners = boss
+      ? humans.filter(({ username }) => boss.unpaid.includes(username) && !this.getSession(username)?.hasClaimedBoss(boss.schedule.id, boss.startsAt))
+      : humans;
     const hires = combat.players.filter(p => p.isHenchman);
     const bodies = Math.max(1, humans.length + hires.length);
     const floor = entry.dungeonRun ? this.floorOfRun(entry.dungeonRun) : undefined;
@@ -1812,7 +1901,7 @@ export class PartyBattleManager {
       memberSources.set(username, []);
     }
     const shares: { username: string | null; className: string }[] = [
-      ...humans.map(p => ({ username: p.username, className: p.className })),
+      ...earners.map(p => ({ username: p.username, className: p.className })),
       ...hires.map(p => ({ username: null, className: p.className })),
     ];
 
@@ -1828,7 +1917,7 @@ export class PartyBattleManager {
             if (matching.length > 0) eligible = matching;
           }
           const recipient = eligible[Math.floor(Math.random() * eligible.length)];
-          if (recipient.username) {
+          if (recipient?.username) {
             memberItems.get(recipient.username)!.push(itemId);
             memberSources.get(recipient.username)!.push(m.id);
           }
@@ -1847,6 +1936,12 @@ export class PartyBattleManager {
     for (const fighter of humans) {
       const session = this.getSession(fighter.username);
       if (!session) continue;
+      if (boss && !earners.includes(fighter)) {
+        session.handleVictory({ xp: 0, gold: 0, items: [] }, entry.serverParty.tile);
+        session.addLogEntry(`You've had your reward for ${boss.schedule.name}, so helping pays nothing.`, 'battle');
+        continue;
+      }
+      if (boss) session.claimBoss(boss.schedule.id, boss.startsAt);
       paid.push(fighter.username);
       const xp = fightXp({
         monsters: combat.monsters,
@@ -1857,7 +1952,7 @@ export class PartyBattleManager {
         floorXpFactor: floor?.xpFactor,
         xpBonus,
         rewardMultiplier: COMBAT_PACE.rewardMultiplier,
-        boost: rewardFactor('xpPercent', events, fighter.rewards, this.mentorPercent(fighter, humans, combat.monsters)),
+        boost: rewardFactor('xpPercent', events, fighter.rewards, this.mentorPercent(fighter, earners, combat.monsters)),
       });
       const gold = boostedCoins(goldShare, rewardFactor('goldPercent', events, fighter.rewards));
       const kept = session.handleVictory(
@@ -1884,9 +1979,12 @@ export class PartyBattleManager {
     const zoneId = entry.dungeonRun ? undefined : entry.serverParty.tile.zone;
     for (const m of combat.monsters) {
       const kill: QuestKill = { monsterId: m.id, tier: m.tier ?? 'trash', passive: m.passive, zoneId, players: humans.length, hires: hires.length };
-      for (const { username } of humans) {
+      for (const { username } of earners) {
         this.getSession(username)?.quests.applyKill(kill, allQuests);
       }
+    }
+    if (boss) {
+      for (const username of paid) this.grantBossReward(this.getSession(username)!, boss.schedule);
     }
 
     // Dungeon: grant floor rewards, then advance to the next floor or complete the run.
@@ -2824,18 +2922,7 @@ export class PartyBattleManager {
           if (dungeon.firstClearXp && dungeon.firstClearXp > 0) {
             firstClear.xp = session.grantRewardXp(dungeon.firstClearXp, 'First-clear bonus');
           }
-          const eligibleFirstClear = (dungeon.firstClearRewards ?? []).filter(r => rewardAppliesToClass(r, session.getClassName()));
-          const drops = rollDungeonRewards(eligibleFirstClear);
-          for (const { itemId, quantity } of drops) {
-            const itemDef = this.content.getItem(itemId);
-            if (!itemDef) continue;
-            for (let i = 0; i < quantity; i++) {
-              if (session.grantRewardItem(itemId)) {
-                session.addLogEntry(`First-clear reward: ${itemDef.name}!`, 'loot');
-                addItem(firstClear.items, itemId);
-              }
-            }
-          }
+          for (const itemId of this.grantRolledRewards(session, dungeon.firstClearRewards ?? [], 'First-clear reward')) addItem(firstClear.items, itemId);
         }
         session.cutsceneMoment('dungeon_cleared', dungeon.id, () => isFirstClear);
       }

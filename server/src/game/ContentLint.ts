@@ -4,6 +4,7 @@ import {
   HIGH_ITEM_ELEMENT_RESIST_PERCENT,
   areasReachedFrom,
   buildRouteIndex,
+  bossScheduleProblems,
   cutsceneProblems,
   ignoresResistances,
   indexItemSources,
@@ -29,6 +30,7 @@ import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffec
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
+import { bossesWithBigXp, shortBosses } from './BossContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -73,11 +75,16 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
   add('shop-price-below-value', 'shops', 'Shops that sell something for less than it sells back for, so players can make gold from nothing',
     shops.filter(s => s.inventory.some(line => typeof line.price === 'number' && line.price < (resaleGold.get(line.itemId) ?? 0))));
 
+  const bosses = (snapshot.bossSchedules ?? []).filter(boss => bossScheduleProblems(boss).length === 0);
+  add('boss-short-window', 'bossSchedules', 'Timed bosses that are up for less than 30 minutes, so few players can catch them', shortBosses(bosses));
+  add('boss-xp-high', 'bossSchedules', 'Timed bosses whose reward XP is worth more than a level at the boss\'s level', bossesWithBigXp(bosses, monsters, encounters));
+
   const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items, tileTypes: snapshot.tileTypes ?? [], rooms: world.tiles });
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
-  add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id) && !guildRewards.has(i.id)));
+  const bossRewards = new Set(bosses.flatMap(boss => (boss.rewards ?? []).map(entry => entry.itemId)));
+  add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id) && !guildRewards.has(i.id) && !bossRewards.has(i.id)));
 
-  const givenBlank = (id: string) => guildRewards.has(id) || (sources.get(id) ?? []).some(source => source.kind !== 'recipe');
+  const givenBlank = (id: string) => guildRewards.has(id) || bossRewards.has(id) || (sources.get(id) ?? []).some(source => source.kind !== 'recipe');
   add('rune-given-blank', 'items', 'Teleport runes given by something other than a recipe, so those copies lead nowhere', items.filter(i => i.rune && givenBlank(i.id)));
 
   const tables: (EncounterTableEntry[] | undefined)[] = [
@@ -85,8 +92,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
     ...world.tiles.map(t => t.encounterTable),
     ...dungeons.flatMap(d => d.floors.map(f => f.encounterTable)),
   ];
-  const foughtIds = new Set(tables.flatMap(table => (table ?? []).map(entry => entry.encounterId)));
-  add('encounter-unused', 'encounters', 'Encounters no zone, room or dungeon uses', encounters.filter(e => !foughtIds.has(e.id)));
+  const foughtIds = new Set([...tables.flatMap(table => (table ?? []).map(entry => entry.encounterId)), ...bosses.map(boss => boss.encounterId)]);
+  add('encounter-unused', 'encounters', 'Encounters no zone, room, dungeon or timed boss uses', encounters.filter(e => !foughtIds.has(e.id)));
 
   add('encounter-count-unusable', 'encounters', 'Encounters with monster counts no fight can use, so the game cuts them down', encounters.filter(e => encounterCountProblems(e).length > 0));
 
@@ -157,7 +164,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
     switch (trigger.kind) {
       case 'room': return foundRooms.has(trigger.roomId);
       case 'monster': return foughtMonsters.has(trigger.monsterId);
-      case 'item': return obtainable.has(trigger.itemId);
+      case 'item': return obtainable.has(trigger.itemId) || bossRewards.has(trigger.itemId);
       case 'quest': return offered.has(trigger.questId);
       case 'dungeon': return placedDungeons.has(trigger.dungeonId);
     }

@@ -19,6 +19,7 @@ import type {
   SkillDefinition,
   SkillSlot,
   DesignNote,
+  BossSchedule,
   WorldEventDefinition,
   MapSceneryDefinition,
   SceneryFeature,
@@ -35,17 +36,18 @@ import type {
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
 import { cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems } from '@idle-party-rpg/shared';
-import { runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { bossCountProblem, bossScheduleProblems, runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { deletedCosmeticProblem, soldCosmeticProblem } from './CosmeticShops.js';
-import { cutscenesOf, liveContentOf, loreOf, mapSceneryOf } from './LiveContent.js';
+import { bossSchedulesOf, cutscenesOf, liveContentOf, loreOf, mapSceneryOf } from './LiveContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
 import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
 import type { FeatureChange } from './SceneryEdits.js';
+import { bossInRoom, bossRewarding, bossWithEncounter } from './BossContent.js';
 import { findHarvestOf } from './HarvestContent.js';
 import { sceneryNeedsType, sceneryOfMaps } from './SceneryLinks.js';
 import { lookNeedsType } from './TileLookLinks.js';
@@ -57,7 +59,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents', 'mapScenery', 'cutscenes', 'lore', 'themes', 'cosmetics',
+  'skills', 'designNotes', 'worldEvents', 'bossSchedules', 'mapScenery', 'cutscenes', 'lore', 'themes', 'cosmetics',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -291,6 +293,8 @@ export class DraftEditor {
     if (harvestedFrom) return `Cannot delete: item is harvested from ${harvestedFrom}.`;
     const rewarding = roomRewarding(snapshot.world, id);
     if (rewarding) return `Cannot delete: item is a guild reward of room ${rewarding.name}.`;
+    const boss = bossRewarding(this.bossesFor(snapshot), id);
+    if (boss) return `Cannot delete: item is a reward of the timed boss "${boss.name}".`;
     snapshot.items.splice(idx, 1);
     return null;
   }
@@ -659,6 +663,8 @@ export class DraftEditor {
         return `Cannot delete: encounter is referenced by tile "${tile.name}" at (${tile.col}, ${tile.row}).`;
       }
     }
+    const boss = bossWithEncounter(this.bossesFor(snapshot), id);
+    if (boss) return `Cannot delete: encounter is fought by the timed boss "${boss.name}".`;
     snapshot.encounters = snapshot.encounters.filter(e => e.id !== id);
     return null;
   }
@@ -853,6 +859,44 @@ export class DraftEditor {
       events.splice(idx, 1);
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: events };
+    });
+  }
+
+  // --- Timed boss CRUD ---
+
+  /** What the draft would deploy with, without adding the key to it. */
+  private bossesFor(snapshot: ContentSnapshot): BossSchedule[] {
+    return snapshot.bossSchedules ?? bossSchedulesOf(snapshot, liveContentOf(this.liveContent())) ?? [];
+  }
+
+  private upsertBossScheduleCore(snapshot: ContentSnapshot, boss: BossSchedule): string | null {
+    const problems = bossScheduleProblems(boss);
+    if (problems.length > 0) return `Timed boss '${boss.id}': ${problems.join(' ')}`;
+    const bosses = snapshot.bossSchedules ??= this.bossesFor(snapshot);
+    const idx = bosses.findIndex(b => b.id === boss.id);
+    const tooMany = idx < 0 ? bossCountProblem(bosses.length + 1) : null;
+    if (tooMany) return tooMany;
+    if (idx >= 0) bosses[idx] = boss; else bosses.push(boss);
+    return null;
+  }
+
+  upsertBossSchedule(versionId: string, boss: BossSchedule): Promise<DraftResult<BossSchedule>> {
+    return this.editDraft<DraftResult<BossSchedule>>(versionId, async snapshot => {
+      const err = this.upsertBossScheduleCore(snapshot, boss);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.bossSchedules ?? [] };
+    });
+  }
+
+  deleteBossSchedule(versionId: string, id: string): Promise<DraftResult<BossSchedule>> {
+    return this.editDraft<DraftResult<BossSchedule>>(versionId, async snapshot => {
+      const bosses = this.bossesFor(snapshot);
+      const kept = bosses.filter(b => b.id !== id);
+      if (kept.length === bosses.length) return { success: false, status: 400, error: 'Timed boss not found.' };
+      snapshot.bossSchedules = kept;
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: kept };
     });
   }
 
@@ -1246,6 +1290,8 @@ export class DraftEditor {
     if (idx < 0) return 'Tile not found.';
     const inbound = snapshot.world.tiles.find(t => t.transitions?.some(tr => tr.tileId === snapshot.world.tiles[idx].id));
     if (inbound) return `A transition in "${inbound.name}" links to this room. Remove it first.`;
+    const boss = bossInRoom(this.bossesFor(snapshot), snapshot.world.tiles[idx].id);
+    if (boss) return `The timed boss "${boss.name}" rises in this room. Move or delete it first.`;
     snapshot.world.tiles.splice(idx, 1);
     return null;
   }
@@ -1278,12 +1324,17 @@ export class DraftEditor {
   applyWorldEdit(versionId: string, edit: WorldEdit, force = false): Promise<DraftWorldEditResult> {
     return this.editDraft<DraftWorldEditResult>(versionId, async snapshot => {
       const { world } = snapshot;
+      const before = world.tiles.map(tile => tile.id);
       const outcome = applyWorldEdit(world, edit, { newId: () => crypto.randomUUID(), force });
       if (!outcome.ok) {
         return 'conflicts' in outcome
           ? { success: false, status: 409, error: 'These rooms were changed by someone else.', conflicts: outcome.conflicts, world }
           : { success: false, status: 400, error: outcome.error };
       }
+      const rooms = new Set(world.tiles.map(tile => tile.id));
+      const deleted = new Set(before.filter(id => !rooms.has(id)));
+      const boss = deleted.size > 0 ? this.bossesFor(snapshot).find(({ tileId }) => deleted.has(tileId)) : undefined;
+      if (boss) return { success: false, status: 400, error: `The timed boss "${boss.name}" rises in a room this edit deletes. Move or delete it first.` };
       if (!isEmptyWorldEdit(outcome.applied)) await this.persist(versionId, snapshot);
       return { success: true, world, applied: outcome.applied, skipped: outcome.skipped };
     });
@@ -1364,11 +1415,12 @@ export class DraftEditor {
         return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
       }
       if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
-      const borrowed = (['cutscenes', 'lore', 'themes', 'cosmetics'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
+      const borrowed = (['cutscenes', 'lore', 'themes', 'cosmetics', 'bossSchedules'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
       if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
       if (borrowed.includes('lore')) this.loreOf(snapshot);
       if (borrowed.includes('themes')) snapshot.themes = structuredClone(this.themesOf(snapshot));
       if (borrowed.includes('cosmetics')) snapshot.cosmetics = structuredClone(this.cosmeticsOf(snapshot));
+      if (borrowed.includes('bossSchedules')) snapshot.bossSchedules = this.bossesFor(snapshot);
       const borrowsPerks = types.includes('guildPerks') && snapshot.gameRules?.guildLevels === undefined;
       if (borrowsPerks) snapshot.gameRules = { ...snapshot.gameRules, guildLevels: structuredClone(this.gameRulesOf(snapshot).guildLevels) };
       const plan = planTextReplace(snapshot, find, replace, types);
@@ -1380,7 +1432,7 @@ export class DraftEditor {
       plan.apply();
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
-        ?? this.changedCosmeticProblems(snapshot, plan.changes)
+        ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes)
         ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
@@ -1446,6 +1498,15 @@ export class DraftEditor {
     return null;
   }
 
+  private changedBossProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'bossSchedules').map(c => c.id));
+    for (const boss of snapshot.bossSchedules ?? []) {
+      const problems = changedIds.has(boss.id) ? bossScheduleProblems(boss) : [];
+      if (problems.length > 0) return `Timed boss '${boss.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
   private changedThemeProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
     const changedIds = new Set(changes.filter(c => c.type === 'themes').map(c => c.id));
     for (const theme of snapshot.themes ?? []) {
@@ -1457,7 +1518,7 @@ export class DraftEditor {
 
   // --- Generic dispatch (MCP write tools) ---
 
-  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics and scenery to what is live). */
+  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics, timed bosses and scenery to what is live). */
   getContentArray(type: DraftContentType, snapshot: ContentSnapshot): unknown[] {
     switch (type) {
       case 'monsters': return snapshot.monsters;
@@ -1475,6 +1536,7 @@ export class DraftEditor {
       case 'skills': return snapshot.skills ?? [];
       case 'designNotes': return snapshot.designNotes ?? [];
       case 'worldEvents': return snapshot.worldEvents ?? [];
+      case 'bossSchedules': return this.bossesFor(snapshot);
       case 'mapScenery': return this.mapSceneryOf(snapshot);
       case 'cutscenes': return cutscenesOf(snapshot, liveContentOf(this.liveContent())) ?? [];
       case 'lore': return loreOf(snapshot, liveContentOf(this.liveContent())) ?? [];
@@ -1505,6 +1567,7 @@ export class DraftEditor {
       case 'skills': return this.upsertSkillCore(snapshot, entry as SkillDefinition);
       case 'designNotes': return this.upsertDesignNoteCore(snapshot, entry as DesignNote);
       case 'worldEvents': return this.upsertWorldEventCore(snapshot, entry as WorldEventDefinition);
+      case 'bossSchedules': return this.upsertBossScheduleCore(snapshot, entry as BossSchedule);
       case 'mapScenery': return this.upsertMapSceneryCore(snapshot, entry as MapSceneryDefinition);
       case 'cutscenes': return this.upsertCutsceneCore(snapshot, entry as CutsceneDefinition);
       case 'lore': return this.upsertLoreCore(snapshot, entry as LoreDefinition);
@@ -1558,6 +1621,7 @@ export class DraftEditor {
       case 'skills': return this.deleteSkill(versionId, id);
       case 'designNotes': return this.deleteDesignNote(versionId, id);
       case 'worldEvents': return this.deleteWorldEvent(versionId, id);
+      case 'bossSchedules': return this.deleteBossSchedule(versionId, id);
       case 'mapScenery': return this.deleteMapScenery(versionId, id);
       case 'cutscenes': return this.deleteCutscene(versionId, id);
       case 'lore': return this.deleteLore(versionId, id);

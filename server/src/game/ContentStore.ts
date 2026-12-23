@@ -12,8 +12,9 @@ import type { DungeonDefinition } from '@idle-party-rpg/shared';
 import type { SkillDefinition, SkillSlot } from '@idle-party-rpg/shared';
 import { changeGameRules, everyGameRule } from '@idle-party-rpg/shared';
 import type { GameRules } from '@idle-party-rpg/shared';
+import { bossInRoom, bossRewarding, bossWithEncounter } from './BossContent.js';
 import { deletedCosmeticProblem, soldCosmeticProblem } from './CosmeticShops.js';
-import type { CosmeticDefinition, CutsceneDefinition, DesignNote, LoreDefinition, MapSceneryDefinition, ThemeDefinition, WorldEventDefinition } from '@idle-party-rpg/shared';
+import type { BossSchedule, CosmeticDefinition, CutsceneDefinition, DesignNote, LoreDefinition, MapSceneryDefinition, ThemeDefinition, WorldEventDefinition } from '@idle-party-rpg/shared';
 import { SEED_MONSTERS, SEED_ITEMS, SEED_ZONES, SEED_ENCOUNTERS, SEED_TILE_TYPES, SEED_RECIPES, SEED_NPCS, SEED_HENCHMEN, SEED_DUNGEONS, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, migrateLegacySet, migrateLegacySkill, findSetConflicts, DEFAULT_MAP_ID, migrateWorldData } from '@idle-party-rpg/shared';
 import { TileType } from '@idle-party-rpg/shared';
 import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
@@ -59,6 +60,7 @@ const SKILLS_FILE = path.join(DATA_DIR, 'skills.json');
 const SKILL_SLOTS_FILE = path.join(DATA_DIR, 'skill-slots.json');
 const DESIGN_NOTES_FILE = path.join(DATA_DIR, 'design-notes.json');
 const WORLD_EVENTS_FILE = path.join(DATA_DIR, 'world-events.json');
+const BOSS_SCHEDULES_FILE = path.join(DATA_DIR, 'boss-schedules', 'schedules.json');
 const MAP_SCENERY_FILE = path.join(DATA_DIR, 'map-scenery.json');
 const CUTSCENES_FILE = path.join(DATA_DIR, 'cutscenes.json');
 const LORE_FILE = path.join(DATA_DIR, 'lore', 'pages.json');
@@ -67,7 +69,7 @@ const COSMETICS_FILE = path.join(DATA_DIR, 'cosmetics', 'cosmetics.json');
 const GAME_RULES_FILE = path.join(DATA_DIR, 'game-rules.json');
 const OPTIONAL_CONTENT_FILES = [
   ENCOUNTERS_FILE, SETS_FILE, SHOPS_FILE, HENCHMEN_FILE, TILE_TYPES_FILE, RECIPES_FILE, NPCS_FILE, QUESTS_FILE,
-  DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE, MAP_SCENERY_FILE, CUTSCENES_FILE, LORE_FILE, THEMES_FILE, COSMETICS_FILE, GAME_RULES_FILE,
+  DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE, MAP_SCENERY_FILE, CUTSCENES_FILE, LORE_FILE, THEMES_FILE, COSMETICS_FILE, GAME_RULES_FILE, BOSS_SCHEDULES_FILE,
 ];
 const CONTENT_FILES = [MONSTERS_FILE, ITEMS_FILE, ZONES_FILE, WORLD_FILE, ...OPTIONAL_CONTENT_FILES];
 
@@ -95,6 +97,7 @@ export class ContentStore {
   private skillSlotSchedules = new Map<string, SkillSlot[]>();
   private designNotes = new Map<string, DesignNote>();
   private worldEvents = new Map<string, WorldEventDefinition>();
+  private bossSchedules = new Map<string, BossSchedule>();
   /** By map id. */
   private mapScenery = new Map<string, MapSceneryDefinition>();
   private cutscenes = new Map<string, CutsceneDefinition>();
@@ -299,6 +302,10 @@ export class ContentStore {
     return this.cosmetics.size > 0;
   }
 
+  getAllBossSchedules(): Record<string, BossSchedule> {
+    return Object.fromEntries(this.bossSchedules);
+  }
+
   getAllWorldEvents(): Record<string, WorldEventDefinition> {
     const result: Record<string, WorldEventDefinition> = {};
     for (const [id, def] of this.worldEvents) result[id] = def;
@@ -446,6 +453,8 @@ export class ContentStore {
     if (inbound) {
       return { success: false, error: `A transition in "${inbound.name}" links to this room. Remove it first.` };
     }
+    const boss = bossInRoom(this.bossSchedules.values(), victim.id);
+    if (boss) return { success: false, error: `The timed boss "${boss.name}" rises in this room. Move or delete it first.` };
 
     this.world.tiles.splice(idx, 1);
     await this.save();
@@ -572,6 +581,8 @@ export class ContentStore {
     if (harvestedFrom) return { success: false, error: `Cannot delete: item is harvested from ${harvestedFrom}.` };
     const rewarding = roomRewarding(this.world, id);
     if (rewarding) return { success: false, error: `Cannot delete: item is a guild reward of room ${rewarding.name}.` };
+    const boss = bossRewarding(this.bossSchedules.values(), id);
+    if (boss) return { success: false, error: `Cannot delete: item is a reward of the timed boss "${boss.name}".` };
     this.items.delete(id);
     await this.save();
     return { success: true };
@@ -668,6 +679,8 @@ export class ContentStore {
         return { success: false, error: `Cannot delete: encounter is referenced by tile "${tile.name}" at (${tile.col}, ${tile.row}).` };
       }
     }
+    const boss = bossWithEncounter(this.bossSchedules.values(), id);
+    if (boss) return { success: false, error: `Cannot delete: encounter is fought by the timed boss "${boss.name}".` };
     this.encounters.delete(id);
     await this.save();
     return { success: true };
@@ -835,6 +848,19 @@ export class ContentStore {
       return { success: false, error: 'World event not found.' };
     }
     this.worldEvents.delete(id);
+    await this.save();
+    return { success: true };
+  }
+
+  // --- Timed boss CRUD ---
+
+  async addOrUpdateBossSchedule(boss: BossSchedule): Promise<void> {
+    this.bossSchedules.set(boss.id, boss);
+    await this.save();
+  }
+
+  async deleteBossSchedule(id: string): Promise<{ success: boolean; error?: string }> {
+    if (!this.bossSchedules.delete(id)) return { success: false, error: 'Timed boss not found.' };
     await this.save();
     return { success: true };
   }
@@ -1012,7 +1038,7 @@ export class ContentStore {
   // --- Snapshot ---
 
   /** Export current live state as a ContentSnapshot. */
-  toSnapshot(): { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters: EncounterDefinition[]; sets: SetDefinition[]; shops: ShopDefinition[]; henchmen: HenchmanDefinition[]; tileTypes: TileTypeDefinition[]; recipes: RecipeDefinition[]; npcs: NpcDefinition[]; quests: QuestDefinition[]; dungeons: DungeonDefinition[]; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[]; designNotes: DesignNote[]; worldEvents: WorldEventDefinition[]; mapScenery: MapSceneryDefinition[]; cutscenes: CutsceneDefinition[]; lore: LoreDefinition[]; themes: ThemeDefinition[]; cosmetics: CosmeticDefinition[]; gameRules: GameRules; world: WorldData } {
+  toSnapshot(): { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters: EncounterDefinition[]; sets: SetDefinition[]; shops: ShopDefinition[]; henchmen: HenchmanDefinition[]; tileTypes: TileTypeDefinition[]; recipes: RecipeDefinition[]; npcs: NpcDefinition[]; quests: QuestDefinition[]; dungeons: DungeonDefinition[]; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[]; designNotes: DesignNote[]; worldEvents: WorldEventDefinition[]; bossSchedules: BossSchedule[]; mapScenery: MapSceneryDefinition[]; cutscenes: CutsceneDefinition[]; lore: LoreDefinition[]; themes: ThemeDefinition[]; cosmetics: CosmeticDefinition[]; gameRules: GameRules; world: WorldData } {
     return {
       monsters: Array.from(this.monsters.values()),
       items: Array.from(this.items.values()),
@@ -1030,6 +1056,7 @@ export class ContentStore {
       skillSlotSchedules: this.skillSlotSchedulesToArray(),
       designNotes: Array.from(this.designNotes.values()),
       worldEvents: Array.from(this.worldEvents.values()),
+      bossSchedules: Array.from(this.bossSchedules.values()),
       mapScenery: Array.from(this.mapScenery.values()),
       cutscenes: Array.from(this.cutscenes.values()),
       lore: Array.from(this.lore.values()),
@@ -1041,7 +1068,7 @@ export class ContentStore {
   }
 
   /** Bulk-replace all content from a snapshot (used for deploy). */
-  async replaceAll(snapshot: { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters?: EncounterDefinition[]; sets?: SetDefinition[]; shops?: ShopDefinition[]; henchmen?: HenchmanDefinition[]; tileTypes?: TileTypeDefinition[]; recipes?: RecipeDefinition[]; npcs?: NpcDefinition[]; quests?: QuestDefinition[]; dungeons?: DungeonDefinition[]; skills?: SkillDefinition[]; skillSlotSchedules?: { className: string; slots: SkillSlot[] }[]; designNotes?: DesignNote[]; worldEvents?: WorldEventDefinition[]; mapScenery?: MapSceneryDefinition[]; cutscenes?: CutsceneDefinition[]; lore?: LoreDefinition[]; themes?: ThemeDefinition[]; cosmetics?: CosmeticDefinition[]; gameRules?: GameRules; world: WorldData }): Promise<void> {
+  async replaceAll(snapshot: { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters?: EncounterDefinition[]; sets?: SetDefinition[]; shops?: ShopDefinition[]; henchmen?: HenchmanDefinition[]; tileTypes?: TileTypeDefinition[]; recipes?: RecipeDefinition[]; npcs?: NpcDefinition[]; quests?: QuestDefinition[]; dungeons?: DungeonDefinition[]; skills?: SkillDefinition[]; skillSlotSchedules?: { className: string; slots: SkillSlot[] }[]; designNotes?: DesignNote[]; worldEvents?: WorldEventDefinition[]; bossSchedules?: BossSchedule[]; mapScenery?: MapSceneryDefinition[]; cutscenes?: CutsceneDefinition[]; lore?: LoreDefinition[]; themes?: ThemeDefinition[]; cosmetics?: CosmeticDefinition[]; gameRules?: GameRules; world: WorldData }): Promise<void> {
     this.epoch++;
     this.monsters.clear();
     for (const m of snapshot.monsters) this.monsters.set(m.id, m);
@@ -1125,6 +1152,8 @@ export class ContentStore {
       for (const e of snapshot.worldEvents) this.worldEvents.set(e.id, e);
     }
     // keep-when-absent: an absent `worldEvents` key keeps live events; `[]` clears them.
+    if (snapshot.bossSchedules) this.bossSchedules = new Map(snapshot.bossSchedules.map(boss => [boss.id, boss]));
+    // keep-when-absent: an absent `bossSchedules` key keeps live timed bosses; `[]` clears them.
 
     if (snapshot.cutscenes) {
       this.cutscenes.clear();
@@ -1204,6 +1233,7 @@ export class ContentStore {
       [SKILL_SLOTS_FILE, json(this.skillSlotSchedulesToArray())],
       [DESIGN_NOTES_FILE, json(Array.from(this.designNotes.values()))],
       [WORLD_EVENTS_FILE, json(Array.from(this.worldEvents.values()))],
+      [BOSS_SCHEDULES_FILE, json(Array.from(this.bossSchedules.values()))],
       [MAP_SCENERY_FILE, json(Array.from(this.mapScenery.values()))],
       [CUTSCENES_FILE, json(Array.from(this.cutscenes.values()))],
       [LORE_FILE, json(Array.from(this.lore.values()))],
@@ -1263,7 +1293,7 @@ export class ContentStore {
     for (const z of zonesArr) this.zones.set(z.id, z);
     this.world = world;
 
-    const [encountersArr, setsArr, shopsArr, henchmenArr, tileTypesArr, recipesArr, npcsArr, questsArr, dungeonsArr, designNotesArr, skillsArr, slotsArr, worldEventsArr, mapSceneryArr, cutscenesArr, loreArr, themesArr, cosmeticsArr, gameRules] = await Promise.all([
+    const [encountersArr, setsArr, shopsArr, henchmenArr, tileTypesArr, recipesArr, npcsArr, questsArr, dungeonsArr, designNotesArr, skillsArr, slotsArr, worldEventsArr, mapSceneryArr, cutscenesArr, loreArr, themesArr, cosmeticsArr, gameRules, bossSchedulesArr] = await Promise.all([
       readContentList<EncounterDefinition>(ENCOUNTERS_FILE),
       readContentList<SetDefinition>(SETS_FILE),
       readContentList<ShopDefinition>(SHOPS_FILE),
@@ -1283,6 +1313,7 @@ export class ContentStore {
       readContentList<ThemeDefinition>(THEMES_FILE),
       readContentList<CosmeticDefinition>(COSMETICS_FILE),
       readGameRules(GAME_RULES_FILE),
+      readContentList<BossSchedule>(BOSS_SCHEDULES_FILE),
     ]);
 
     for (const e of encountersArr ?? []) this.encounters.set(e.id, e);
@@ -1308,6 +1339,7 @@ export class ContentStore {
     for (const d of dungeonsArr ?? []) this.dungeons.set(d.id, d);
     for (const n of designNotesArr ?? []) this.designNotes.set(n.id, n);
     for (const e of worldEventsArr ?? []) this.worldEvents.set(e.id, e);
+    for (const b of bossSchedulesArr ?? []) this.bossSchedules.set(b.id, b);
     for (const s of mapSceneryArr ?? []) this.mapScenery.set(s.id, s);
     for (const c of cutscenesArr ?? []) this.cutscenes.set(c.id, c);
     for (const page of loreArr ?? []) this.lore.set(page.id, page);

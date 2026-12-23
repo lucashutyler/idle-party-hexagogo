@@ -1056,6 +1056,11 @@ export class GameClient {
     return this.sendRaw({ type: 'harvest' });
   }
 
+  /** Fight the timed boss in this room again after losing to it. Owners and leaders only. */
+  sendChallengeBoss(): boolean {
+    return this.sendRaw({ type: 'challenge_boss' });
+  }
+
   // --- Loadouts ---
 
   sendSaveLoadout(name: string): boolean {

@@ -5,7 +5,7 @@ import {
 import type { ClassName, DungeonReward, HarvestNode, ItemDefinition } from '@idle-party-rpg/shared';
 import { escapeHtml } from '../api';
 
-type NamedItem = Pick<ItemDefinition, 'id' | 'name'>;
+export type NamedItem = Pick<ItemDefinition, 'id' | 'name'>;
 
 export interface HarvestNodeResult {
   /** Undefined when there is none, or when it can't be saved yet. */
@@ -75,7 +75,7 @@ export function mountHarvestNode(host: HTMLElement, { harvest, items, readOnly, 
   return { read };
 }
 
-function lootRowHtml({ itemId, chance, minQty = 1, maxQty = minQty, classRestriction }: DungeonReward, items: readonly NamedItem[], disabled: string): string {
+export function lootRowHtml({ itemId, chance, minQty = 1, maxQty = minQty, classRestriction }: DungeonReward, items: readonly NamedItem[], disabled: string): string {
   const missing = itemId && !items.some(({ id }) => id === itemId) ? [{ id: itemId, name: `(missing) ${itemId}` }] : [];
   const options = [...missing, ...items].map(({ id, name }) =>
     `<option value="${escapeHtml(id)}"${id === itemId ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('');
@@ -104,7 +104,7 @@ function readNode(box: HTMLElement, rows: readonly HTMLElement[]): HarvestNode {
   };
 }
 
-function readLoot(row: HTMLElement): DungeonReward {
+export function readLoot(row: HTMLElement): DungeonReward {
   const value = (selector: string): string => row.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!.value;
   const classRestriction = [...row.querySelectorAll<HTMLInputElement>('.hn-class')].filter(box => box.checked).map(box => box.value as ClassName);
   return {

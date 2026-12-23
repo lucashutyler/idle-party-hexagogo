@@ -31,7 +31,7 @@ const VISIBLE_STATE = [
   'party', 'battle', 'unlocked', 'mapSize', 'currentMapId', 'otherPlayers', 'combatLog', 'battleCount', 'character', 'zone', 'zoneName',
   'itemDefinitions', 'setDefinitions', 'shopDefinition', 'cosmetics', 'sellPercent', 'bagSellPercent', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
-  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'xpGauge', 'guildWarRooms',
+  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'bosses', 'xpGauge', 'guildWarRooms',
   'dungeonFinder', 'dungeonFinderNote',
 ] as const satisfies readonly (keyof ServerStateMessage)[];
 

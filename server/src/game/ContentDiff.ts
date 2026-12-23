@@ -2,7 +2,7 @@ import { GAME_RULES_KEYS, GAME_RULES_SECTIONS, migrateLegacySet, sameRoomValue }
 import type { WorldTileDefinition } from '@idle-party-rpg/shared';
 import { CONTENT_SECTIONS, CONTENT_SECTION_LABELS } from './ContentSections.js';
 import type { ContentSection } from './ContentSections.js';
-import { cutscenesOf, loreOf, mapSceneryOf } from './LiveContent.js';
+import { bossSchedulesOf, cutscenesOf, loreOf, mapSceneryOf } from './LiveContent.js';
 import { sceneryOfMaps } from './SceneryLinks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -47,6 +47,7 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
     worldEvents: snapshot.worldEvents ?? worldEvents,
     cutscenes: cutscenesOf(snapshot, live),
     lore: loreOf(snapshot, live),
+    bossSchedules: bossSchedulesOf(snapshot, live),
     themes: snapshot.themes ?? themes,
     cosmetics: snapshot.cosmetics ?? cosmetics,
     gameRules: { ...live.gameRules, ...snapshot.gameRules },
@@ -59,7 +60,7 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
 export function diffSnapshots(before: ContentSnapshot, after: ContentSnapshot): SectionDiff[] {
   const next = structuredClone(after);
   // A deploy carries room ids over by position, so ids alone never count as a change.
-  preserveTileGuids(before.world.tiles, next.world.tiles, next.quests, next.cutscenes, next.lore);
+  preserveTileGuids(before.world.tiles, next.world.tiles, next.quests, next.cutscenes, next.lore, next.bossSchedules);
 
   const diffs: SectionDiff[] = [];
   for (const type of CONTENT_SECTIONS) {

@@ -3,7 +3,7 @@ import express from 'express';
 import type { RequestHandler } from 'express';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { WorldData, WorldEdit, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { BossSchedule, WorldData, WorldEdit, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { createAdminRoutes } from '../src/admin/adminRoutes.js';
 import type { AdminAuth } from '../src/admin/adminMiddleware.js';
 import type { ContentStore } from '../src/game/ContentStore.js';
@@ -34,7 +34,7 @@ describe('POST /world/edits', () => {
     };
     const versions = {
       get: (id: string) => (id === 'draft' || id === 'done' ? { id, status: id === 'draft' ? 'draft' : 'published' } : undefined),
-      loadSnapshot: async () => ({ world: structuredClone(world) }) as ContentSnapshot,
+      loadSnapshot: async () => ({ world: structuredClone(world), bossSchedules: [] as BossSchedule[] }) as ContentSnapshot,
       saveSnapshot: async (_id: string, snapshot: ContentSnapshot) => { saves++; world = structuredClone(snapshot.world); },
     } as unknown as VersionStore;
     const allow: RequestHandler = (_req, _res, next) => next();

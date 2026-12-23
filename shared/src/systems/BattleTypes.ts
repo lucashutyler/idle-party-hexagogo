@@ -289,6 +289,8 @@ export interface ServerStateMessage {
   chatSeenAt?: number;
   /** World events running now. Absent when there are none. */
   worldEvents?: import('./WorldEventTypes.js').ActiveWorldEvent[];
+  /** Timed bosses that are up or announced. Absent when there are none. */
+  bosses?: import('./BossScheduleTypes.js').ClientBoss[];
   /** The guild rooms this player has found, on every map. Absent in a world with none. */
   guildWarRooms?: import('./GuildWarTypes.js').GuildWarRoomMark[];
   /** Set while the player looks for a dungeon group or has one. Its time left changes on every push, so it must stay out of `social`. */
@@ -519,7 +521,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'harvest_refused' | 'sale_repriced' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -702,6 +704,11 @@ export interface ClientHarvestMessage {
   type: 'harvest';
 }
 
+/** Owners and leaders send the party back at the timed boss in its room that it lost to, from its next fight. */
+export interface ClientChallengeBossMessage {
+  type: 'challenge_boss';
+}
+
 export const RECALL_COOLDOWN_MS = 30 * 60 * 1000;
 
 /** Save what is worn and equipped now as a new loadout. */
@@ -876,6 +883,7 @@ export type ClientMessage =
   | ClientUseWaypointMessage
   | ClientRecallMessage
   | ClientHarvestMessage
+  | ClientChallengeBossMessage
   | ClientSaveLoadoutMessage
   | ClientUpdateLoadoutMessage
   | ClientRenameLoadoutMessage

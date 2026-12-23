@@ -32,6 +32,7 @@ import { DeployScheduler } from './DeployScheduler.js';
 import type { DeployResult } from './DeployScheduler.js';
 import { createDeployScheduleStore } from './DeployScheduleStore.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
+import { findBossIssues } from './BossContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { needsProblem } from './ContentNeeds.js';
 import { diffSnapshots } from './ContentDiff.js';
@@ -200,6 +201,7 @@ export class GameLoop {
 
     this.playerManager.tickGuilds();
     this.playerManager.tickWorldEvents();
+    this.playerManager.tickBosses();
 
     t = performance.now();
     const savedTrades = await this.tradeStore.load();
@@ -263,6 +265,8 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] Weekly quest tick failed:', err); }
       try { this.playerManager.tickWorldEvents(); }
       catch (err) { console.error('[GameLoop] World event tick failed:', err); }
+      try { this.playerManager.tickBosses(); }
+      catch (err) { console.error('[GameLoop] Timed boss tick failed:', err); }
       try { this.playerManager.tickGuilds(); }
       catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
       this.tickGuildWar().catch(err => console.error('[GameLoop] Guild room battles failed:', err));
@@ -347,10 +351,10 @@ export class GameLoop {
     await checkSceneryAhead(snapshot.mapScenery);
     const backup = await this.keepUnsavedLive(version.name);
     const liveWorld = this.contentStore.getWorld();
-    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore);
+    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore, snapshot.bossSchedules);
     await this.contentStore.replaceAll(snapshot);
     const deployed = this.contentStore.toSnapshot();
-    const warnings = [...findCutsceneIssues(deployed), ...findLoreIssues(deployed)].map(issue => issue.message);
+    const warnings = [...findCutsceneIssues(deployed), ...findLoreIssues(deployed), ...findBossIssues(deployed)].map(issue => issue.message);
     for (const warning of warnings) console.warn(`[GameLoop] Deployed with a problem: ${warning}`);
 
     // 2. Rebuild grid, refresh party tiles, relocate displaced parties

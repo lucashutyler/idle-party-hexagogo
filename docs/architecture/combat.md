@@ -423,6 +423,8 @@ The upward side reads the highest human, so a carried friend is paid as the carr
 
 **Rounding.** The sum keeps fractions, so monster `xp` may be fractional, and the result rounds up per member. A guard of `1e-9` stops float noise rounding a whole result up by 1.
 
+**Timed bosses** pay only members who had nothing for this appearance yet; a paid helper counts as a body and gets nothing. See `content.md` → Timed bosses.
+
 ## Kill mastery
 
 `shared/src/systems/Mastery.ts`. Per-player `monsterKills: Record<monsterDefId, number>` is credited on **victory**, to the humans in the fight, for monsters actually dead and not passive (one `killed` list in `PartyBattleManager`; XP, gold, drops and quest credit still loop over every monster — the pre-existing "standing walls still pay rewards" bug is unchanged). Ranks by tier (`MASTERY_THRESHOLDS`, kills needed for ranks 1–5):

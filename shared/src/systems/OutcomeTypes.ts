@@ -47,6 +47,7 @@ export const GAME_EVENTS = {
   gold_fights: 'Gold from fights',
   gold_quests: 'Gold from quests',
   gold_dungeons: 'Gold from dungeon rewards',
+  gold_bosses: 'Gold from timed bosses',
   gold_sold: 'Gold from selling items',
   gold_gifts: 'Gold from staff gifts',
   gold_guild_rooms: 'Gold from guild rooms, by mail',
@@ -77,6 +78,7 @@ export const GOLD_FLOWS = {
   gold_fights: 'in',
   gold_quests: 'in',
   gold_dungeons: 'in',
+  gold_bosses: 'in',
   gold_sold: 'in',
   gold_gifts: 'in',
   gold_guild_rooms: 'in',
@@ -142,6 +144,7 @@ export interface OutcomeXpSources {
   fights: number;
   quests: number;
   dungeons: number;
+  bosses: number;
 }
 
 export interface OutcomeFightRow {

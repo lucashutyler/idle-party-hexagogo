@@ -197,6 +197,7 @@ import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
 import { addItemWithParts } from './ItemDefinitions.js';
 import type { PlayerSaveData } from './GameStateStore.js';
 import type { ContentStore } from './ContentStore.js';
+import { restoreBossClaims } from './BossContent.js';
 import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
@@ -226,7 +227,7 @@ import type { LoreFacts } from './codex/LoreIndex.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ClientCutscenes, CutsceneScript, CutsceneTriggerKind, LorePage, LoreTriggerKind } from '@idle-party-rpg/shared';
 import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
-import type { ActiveWorldEvent, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
+import type { ActiveWorldEvent, ClientBoss, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
   chatBucket,
@@ -321,6 +322,8 @@ export class PlayerSession {
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
   private harvestReadyAt = new Map<string, number>();
+  /** Timed boss id → the start of the last appearance that paid this player. Kept through a master reset. */
+  private bossClaims = new Map<string, number>();
   private foundWaypoints = new Set<string>();
   outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number) => void;
@@ -384,6 +387,7 @@ export class PlayerSession {
   /** Callback to get the rooms this member has explored and the rest of the party hasn't — set by PlayerManager. */
   getPartyFog?: () => string[] | null;
   getWorldEvents?: () => ActiveWorldEvent[];
+  getBosses?: () => readonly ClientBoss[];
   getWaypoints?: () => ClientWaypoint[] | null;
 
   constructor(username: string, grids: WorldGrids, content: ContentStore, onQuestEvent?: (event: QuestEvent) => void) {
@@ -1570,12 +1574,19 @@ export class PlayerSession {
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
       chatSeenAt: this.chatSeenAt,
       worldEvents: this.worldEventsNow(),
+      bosses: this.bossesNow(),
     };
   }
 
   private worldEventsNow(): ActiveWorldEvent[] | undefined {
     const active = this.getWorldEvents?.() ?? [];
     return active.length > 0 ? active : undefined;
+  }
+
+  private bossesNow(): ClientBoss[] | undefined {
+    const bosses = this.getBosses?.() ?? [];
+    if (bosses.length === 0) return undefined;
+    return bosses.map(boss => (this.hasClaimedBoss(boss.id, boss.startsAt) ? { ...boss, paid: true as const } : boss));
   }
 
   private recapBlock(recap: AwayLedger): Pick<ServerStateMessage, 'awayRecap' | 'awayRecapItemDefinitions'> {
@@ -2102,11 +2113,11 @@ export class PlayerSession {
     this.announceLevelUps(levelsGained);
   }
 
-  /** XP from a dungeon reward, counted in the away recap. Logs "{label}: +N XP!" and returns what was kept. */
-  grantRewardXp(amount: number, label?: string): number {
+  /** XP from a dungeon or timed boss reward, counted in the away recap. Logs "{label}: +N XP!" and returns what was kept. */
+  grantRewardXp(amount: number, label?: string, source: 'dungeon' | 'boss' = 'dungeon'): number {
     if (!this.character || amount <= 0) return 0;
     const { gained, levelsGained } = this.gainXp(amount);
-    this.outcomes?.rewardXp(this.username, this.character.className, 'dungeon', gained);
+    this.outcomes?.rewardXp(this.username, this.character.className, source, gained);
     if (label) this.addLogEntry(gained > 0 ? `${label}: +${gained} XP!` : `${label}: no XP while XP is paused`, 'victory');
     this.announceLevelUps(levelsGained);
     this.updateAway(l => ({ ...l, xp: l.xp + gained }));
@@ -2114,9 +2125,9 @@ export class PlayerSession {
   }
 
   /** Gold from combat and dungeon rewards; the recap counts what was actually added (capped at MAX_GOLD). */
-  grantRewardGold(amount: number): void {
+  grantRewardGold(amount: number, reason: 'gold_dungeons' | 'gold_bosses' = 'gold_dungeons'): void {
     if (!this.character || amount <= 0) return;
-    const added = this.grantGold(amount, 'gold_dungeons');
+    const added = this.grantGold(amount, reason);
     this.updateAway(l => ({ ...l, gold: l.gold + added }));
   }
 
@@ -2161,6 +2172,17 @@ export class PlayerSession {
 
   /** All dungeon IDs this player has cleared (for persistence). */
   getClearedDungeons(): string[] { return [...this.clearedDungeons]; }
+
+  // ── Timed bosses ──────────────────────────────────────
+
+  /** Whether this player was paid for this appearance. A start moved to an earlier time doesn't open it again. */
+  hasClaimedBoss(scheduleId: string, startsAt: number): boolean {
+    return (this.bossClaims.get(scheduleId) ?? -Infinity) >= startsAt;
+  }
+
+  claimBoss(scheduleId: string, startsAt: number): void {
+    this.bossClaims.set(scheduleId, startsAt);
+  }
 
   // ── Kill mastery ──────────────────────────────────────
 
@@ -2856,6 +2878,7 @@ export class PlayerSession {
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
+      bossClaims: this.bossClaims.size > 0 ? Object.fromEntries(this.bossClaims) : undefined,
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -3031,6 +3054,7 @@ export class PlayerSession {
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
       : 0;
     session['harvestReadyAt'] = restoreHarvestWaits(data.harvestReadyAt, content, Date.now());
+    session['bossClaims'] = restoreBossClaims(data.bossClaims, content.getAllBossSchedules(), Date.now());
     session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time

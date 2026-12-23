@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, MAX_BOSS_SCHEDULES, bossScheduleProblems, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems, GAME_RULES_SECTIONS,
   tileLookProblems,
@@ -309,6 +309,7 @@ const selfChecked = (problemsOf: (entry: unknown) => string[], idField: RegExp) 
 });
 const cutscene = selfChecked(cutsceneProblems, /id$/i);
 const lore = selfChecked(loreProblems, /id$/i);
+const bossSchedule = selfChecked(bossScheduleProblems, /id$/i);
 const theme = selfChecked(themeProblems, /^id$/);
 const cosmetic = selfChecked(cosmeticProblems, /^id$/);
 export const gameRulesShape = (section: GameRulesSection): z.ZodType => selfChecked(GAME_RULES_SECTIONS[section].problemsOf, /id$/i);
@@ -354,6 +355,7 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   skillSlotSchedules: { entry: skillSlotSchedule, max: 100, keptWhenAbsent: true },
   designNotes: { entry: designNote, max: 10_000, keptWhenAbsent: true },
   worldEvents: { entry: worldEvent, max: 1_000, keptWhenAbsent: true },
+  bossSchedules: { entry: bossSchedule, max: MAX_BOSS_SCHEDULES, keptWhenAbsent: true },
   mapScenery: { entry: mapScenery, max: MAX_MAPS, keptWhenAbsent: true },
   cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
   lore: { entry: lore, max: MAX_LORE_PAGES, keptWhenAbsent: true },

@@ -47,7 +47,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendEquipItem('sword'), c => c.sendUnequipItem('mainhand'), c => c.sendDestroyItems('sword', 2), c => c.sendEquipItemForceDestroy('sword'),
   c => c.resetXpRate(),
   c => c.sendShopBuy('herb', 2.5), c => c.sendBuyCosmetic('moss', 40), c => c.sendSetCosmetics({ dye: 'moss', title: null }), c => c.sendShopSell('herb', 99, 40), c => c.sendShopSellMany(offer, 40), c => c.sendSalvageItems('sword', 1),
-  c => c.sendLearnRecipe('scroll'), c => c.sendBindTown(), c => c.sendUsePortal('portal'), c => c.sendUsePortal('rune~troom-1'), c => c.sendCraftRune('carve', 'room-1'), c => c.sendUseWaypoint('room-1'), c => c.sendRecall(), c => c.sendHarvest(),
+  c => c.sendLearnRecipe('scroll'), c => c.sendBindTown(), c => c.sendUsePortal('portal'), c => c.sendUsePortal('rune~troom-1'), c => c.sendCraftRune('carve', 'room-1'), c => c.sendUseWaypoint('room-1'), c => c.sendRecall(), c => c.sendHarvest(), c => c.sendChallengeBoss(),
   c => c.sendSaveLoadout('Tank'), c => c.sendUpdateLoadout('l1'), c => c.sendRenameLoadout('l1', LONG_NAME), c => c.sendDeleteLoadout('l1'),
   c => c.sendApplyLoadout('l1'),
   c => c.sendCraftQueue('potion'), c => c.sendCraftQueue('socket', choice), c => c.sendCraftQueue('sharpen', { targetKey: 'sword' }),
@@ -149,10 +149,11 @@ describe('every message the client sends', () => {
   });
 
   it('fits several times over within the limits', () => {
-    const now = 0;
+    let now = 0;
     const intake = new MessageIntake(() => now, () => {});
     const messages = everyMessage();
     for (let tab = 0; tab < 3; tab++) {
+      now += 5_000;
       const socket = intake.connect('Mira');
       for (const msg of messages) expect(socket.receive(JSON.stringify(msg)), msg.type).toMatchObject({ ok: true });
     }

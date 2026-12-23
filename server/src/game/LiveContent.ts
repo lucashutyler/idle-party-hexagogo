@@ -1,13 +1,14 @@
 import { cutsceneTriggers, loreTriggers } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, LoreDefinition, MapSceneryDefinition, TileTypeDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { BossSchedule, CutsceneDefinition, LoreDefinition, MapSceneryDefinition, TileTypeDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
 import { sceneryToKeep } from './SceneryLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
-/** The part of live content an older version, saved before cutscenes, lore or map scenery existed, borrows from. */
+/** The part of live content an older version, saved before cutscenes, lore, timed bosses or map scenery existed, borrows from. */
 export interface LiveContent {
   cutscenes?: CutsceneDefinition[];
   lore?: LoreDefinition[];
+  bossSchedules?: BossSchedule[];
   mapScenery?: MapSceneryDefinition[];
   tileTypes?: TileTypeDefinition[];
   world: { tiles: readonly WorldTileDefinition[] };
@@ -17,6 +18,7 @@ export function liveContentOf(content: ContentStore): LiveContent {
   return {
     cutscenes: Object.values(content.getAllCutscenes()),
     lore: Object.values(content.getAllLore()),
+    bossSchedules: Object.values(content.getAllBossSchedules()),
     mapScenery: Object.values(content.getAllMapScenery()),
     tileTypes: Object.values(content.getAllTileTypes()),
     world: content.getWorld(),
@@ -43,6 +45,13 @@ export function loreOf(snapshot: ContentSnapshot, live: LiveContent): LoreDefini
     if (trigger.kind === 'room') trigger.roomId = roomIdOf(trigger.roomId);
   }
   return pages;
+}
+
+/** Like `cutscenesOf`, for timed bosses. */
+export function bossSchedulesOf(snapshot: ContentSnapshot, live: LiveContent): BossSchedule[] | undefined {
+  if (snapshot.bossSchedules || !live.bossSchedules) return snapshot.bossSchedules;
+  const roomIdOf = roomIdsIn(snapshot, live);
+  return structuredClone(live.bossSchedules).map(boss => ({ ...boss, tileId: roomIdOf(boss.tileId) }));
 }
 
 /** Like `cutscenesOf`, for map scenery. The live entries themselves, so don't edit them in place. */

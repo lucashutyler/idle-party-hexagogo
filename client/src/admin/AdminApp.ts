@@ -42,6 +42,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   skills: 'skills',
   skillSlotSchedules: 'skills',
   worldEvents: 'world-events',
+  bossSchedules: 'boss-schedules',
   mapScenery: 'maps',
   cutscenes: 'cutscenes',
   lore: 'lore',
@@ -69,6 +70,7 @@ import { ZonesTab } from './tabs/ZonesTab';
 import { EncountersTab } from './tabs/EncountersTab';
 import { TileTypesTab } from './tabs/TileTypesTab';
 import { DungeonsTab } from './tabs/DungeonsTab';
+import { BossSchedulesTab } from './tabs/BossSchedulesTab';
 import { WorldEventsTab } from './tabs/WorldEventsTab';
 import { GuildWarTab } from './tabs/GuildWarTab';
 import { GameRulesTab } from './tabs/GameRulesTab';
@@ -125,6 +127,7 @@ export class AdminApp implements AdminContext {
     'tile-types': new TileTypesTab(),
     'dungeons':   new DungeonsTab(),
     'world-events': new WorldEventsTab(),
+    'boss-schedules': new BossSchedulesTab(),
     'guild-war':  new GuildWarTab(),
     'game-rules': new GameRulesTab(),
     'cutscenes':  new CutscenesTab(),

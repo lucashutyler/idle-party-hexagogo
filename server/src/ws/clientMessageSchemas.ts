@@ -54,6 +54,7 @@ const SCHEMAS = {
   use_waypoint: message({ roomId: id }),
   recall: empty,
   harvest: empty,
+  challenge_boss: empty,
   bind_town: empty,
 
   request_state: empty,
