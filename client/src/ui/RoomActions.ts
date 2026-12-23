@@ -1,4 +1,4 @@
-import { DEFAULT_HARVEST_VERB, innOf, isTownLike, publicHarvestOf, townNameOf, waitText, waypointOf } from '@idle-party-rpg/shared';
+import { DEFAULT_HARVEST_VERB, hasHomes, innOf, isTownLike, publicHarvestOf, townNameOf, waitText, waypointOf } from '@idle-party-rpg/shared';
 import type {
   ClientHarvest,
   DungeonDefinition,
@@ -14,14 +14,14 @@ import type {
 import { levelBandText } from './roomLevels';
 import type { LevelBand } from './roomLevels';
 
-export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'inn' | 'waypoint' | 'harvest';
+export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'inn' | 'homes' | 'hall' | 'waypoint' | 'harvest';
 
 export interface RoomAction {
   kind: RoomActionKind;
   icon: string;
   name: string;
   detail?: string;
-  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for an inn, a waypoint or a harvest node. */
+  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for an inn, homes, a guild hall, a waypoint or a harvest node. */
   targetId: string;
   questReady?: boolean;
   questAvailable?: boolean;
@@ -60,7 +60,9 @@ export interface RoomActionLookups {
   getMaps(): WorldMapMeta[];
   /** Without it, exits name the room behind them, found or not. */
   isRoomFound?(id: string): boolean;
-  getTileTypeDef?(typeId: string): Pick<TileTypeDefinition, 'harvest'> | undefined;
+  getTileTypeDef?(typeId: string): Pick<TileTypeDefinition, 'harvest' | 'guildHall'> | undefined;
+  /** The party stands in a guild hall with a floor to look at or lay. */
+  hasHallFloor?(): boolean;
   /** The node of the party's room as the server sees it for this player. Without this, the room's own data answers. */
   getHarvest?(): ClientHarvest | undefined;
   /** Without it, exits carry no monster level. */
@@ -69,7 +71,7 @@ export interface RoomActionLookups {
   isLevelDanger?(band: LevelBand): boolean;
 }
 
-export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'inn' | 'harvest'>
+export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'inn' | 'homePlanIds' | 'harvest'>
   & Partial<Pick<WorldTileDefinition, 'type'>>;
 
 export const ROOM_ICONS = {
@@ -80,9 +82,11 @@ export const ROOM_ICONS = {
   players: '👥',
   bind: '📍',
   inn: '🛏️',
+  homes: '🏠',
   waypoint: '💠',
   harvest: '🧺',
   hall: '🏛️',
+  furniture: '🪑',
   lock: '🔒',
 } as const;
 
@@ -99,7 +103,7 @@ const MAX_COMPACT_ICONS = 3;
 
 const NO_QUEST_MARKS: QuestMarks = { ready: new Set(), available: new Set(), main: new Set() };
 
-/** Everything a room offers, in display order: NPC, shop, inn, dungeon, waypoint, harvest node, then one entry per exit. */
+/** Everything a room offers, in display order: NPC, shop, inn, homes, guild hall, dungeon, waypoint, harvest node, then one entry per exit. */
 export function getRoomActions(
   room: RoomContents,
   lookups: RoomActionLookups,
@@ -115,6 +119,8 @@ export function getRoomActions(
 
   const inn = innOf(room);
   if (inn) actions.push({ kind: 'inn', icon: ROOM_ICONS.inn, name: inn.name ?? 'Inn', targetId: '' });
+  if (hasHomes(room, room.type ? lookups.getTileTypeDef?.(room.type) : undefined)) actions.push({ kind: 'homes', icon: ROOM_ICONS.homes, name: 'Homes', targetId: '' });
+  if (lookups.hasHallFloor?.()) actions.push({ kind: 'hall', icon: ROOM_ICONS.furniture, name: 'Look around', targetId: '' });
 
   const dungeon = room.dungeonId ? lookups.getDungeon(room.dungeonId) : undefined;
   if (dungeon) {
@@ -178,6 +184,8 @@ export function actionLabel(action: RoomAction): string {
     case 'travel': return action.unknownDoor ? "Travel to a room you haven't found" : `Travel to ${action.name}`;
     case 'bind': return action.atInn ? 'Stay at this inn' : 'Make this your town';
     case 'inn': return action.name;
+    case 'homes': return 'Homes';
+    case 'hall': return 'Look around';
     case 'waypoint': return 'Travel by waypoint';
     case 'harvest': return `${action.verb} ${action.name}`;
   }
@@ -200,6 +208,8 @@ export function actionShortLabel(action: RoomAction): string {
     case 'travel': return 'Travel';
     case 'bind': return action.atInn ? 'Stay' : 'My town';
     case 'inn': return 'Inn';
+    case 'homes': return 'Homes';
+    case 'hall': return 'Look';
     case 'waypoint': return 'Waypoint';
     case 'harvest': return action.verb ?? DEFAULT_HARVEST_VERB;
   }

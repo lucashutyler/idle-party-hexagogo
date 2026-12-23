@@ -1,6 +1,6 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import { COMBAT_SCROLL_KINDS, COMBAT_SCROLL_LABELS, MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, ELIXIR_BONUS_FIELDS, MAX_ELEMENT_RESIST_PERCENT, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, describeElixirBonuses, describePotion, elementResistTexts, statusResistTexts } from '@idle-party-rpg/shared';
+import { MAX_FURNISHING_SIZE, COMBAT_SCROLL_KINDS, COMBAT_SCROLL_LABELS, MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, ELIXIR_BONUS_FIELDS, MAX_ELEMENT_RESIST_PERCENT, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, describeElixirBonuses, describePotion, elementResistTexts, statusResistTexts } from '@idle-party-rpg/shared';
 import type { CombatScrollKind, ElementResistField, ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
@@ -41,6 +41,7 @@ function itemUseSummary(i: ItemDefinition): string | null {
   if (i.rune) return 'Teleport rune';
   if (i.combatScroll) return `Combat scroll: ${COMBAT_SCROLL_LABELS[i.combatScroll.kind]}`;
   if (i.teachesRecipeId) return 'Recipe scroll';
+  if (i.furnishing) return `Furniture: ${i.furnishing.width} by ${i.furnishing.height}`;
   if (i.socketable) return 'Gem';
   if (i.enchantment) return 'Enchant';
   return null;
@@ -221,7 +222,7 @@ export class ItemsTab implements Tab {
 
     const materialOptions = ['', ...ITEM_MATERIALS].map(m =>
       `<option value="${m}" ${(i.material ?? '') === m ? 'selected' : ''}>${m || '(none)'}</option>`).join('');
-    const useKind = i.potion ? 'potion' : i.elixir ? 'elixir' : i.teachesRecipeId ? 'recipe' : i.portal ? 'portal' : i.rune ? 'rune' : i.combatScroll ? 'scroll' : '';
+    const useKind = i.potion ? 'potion' : i.elixir ? 'elixir' : i.teachesRecipeId ? 'recipe' : i.portal ? 'portal' : i.rune ? 'rune' : i.combatScroll ? 'scroll' : i.furnishing ? 'furniture' : '';
     const taughtRecipes = Object.values(ctx.getDisplayContent()?.recipes ?? {})
       .filter(recipe => recipe.mustLearn || recipe.id === i.teachesRecipeId)
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -310,6 +311,7 @@ export class ItemsTab implements Tab {
             <option value="portal" ${useKind === 'portal' ? 'selected' : ''}>Town portal scroll</option>
             <option value="rune" ${useKind === 'rune' ? 'selected' : ''}>Teleport rune (made for one room)</option>
             <option value="scroll" ${useKind === 'scroll' ? 'selected' : ''}>Combat scroll (used by hand in a hard fight)</option>
+            <option value="furniture" ${useKind === 'furniture' ? 'selected' : ''}>Furniture (for homes and guild halls)</option>
           </select></label>
         </div>
         <div class="admin-form-grid if-use-potion">
@@ -333,6 +335,13 @@ export class ItemsTab implements Tab {
         <div class="if-use-scroll">
           <div class="admin-form-grid"><label>Effect<select id="if-scroll-kind">${scrollKindOptions}</select></label></div>
           <div class="admin-form-hint">A player picks who it helps, themselves or an ally, and it is used up. It works in dungeons, against timed bosses, and while a boss or raid monster lives: one scroll per player per fight. Win forecasts don't count it. Use Class Restriction below to make it one class only.</div>
+        </div>
+        <div class="if-use-furniture">
+          <div class="admin-form-grid">
+            <label>Squares wide<input type="number" id="if-furniture-width" value="${i.furnishing?.width ?? 1}" min="1" max="${MAX_FURNISHING_SIZE}" step="1"></label>
+            <label>Squares deep<input type="number" id="if-furniture-height" value="${i.furnishing?.height ?? 1}" min="1" max="${MAX_FURNISHING_SIZE}" step="1"></label>
+          </div>
+          <div class="admin-form-hint">Players put it on the floor of their home or guild hall, where its artwork is drawn over these squares. It gives no bonus. Untick Consumable.</div>
         </div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
@@ -393,6 +402,7 @@ export class ItemsTab implements Tab {
       root.querySelector<HTMLElement>('.if-use-portal')!.hidden = useKindSelect.value !== 'portal';
       root.querySelector<HTMLElement>('.if-use-rune')!.hidden = useKindSelect.value !== 'rune';
       root.querySelector<HTMLElement>('.if-use-scroll')!.hidden = useKindSelect.value !== 'scroll';
+      root.querySelector<HTMLElement>('.if-use-furniture')!.hidden = useKindSelect.value !== 'furniture';
       root.querySelectorAll<HTMLElement>('.if-potion-heal').forEach(el => { el.hidden = potionKindSelect.value !== 'heal'; });
       root.querySelectorAll<HTMLElement>('.if-potion-revive').forEach(el => { el.hidden = potionKindSelect.value !== 'revive'; });
     };
@@ -623,6 +633,8 @@ export class ItemsTab implements Tab {
     } else if (useKind === 'scroll') {
       item.combatScroll = { kind: (root.querySelector('#if-scroll-kind') as HTMLSelectElement).value as CombatScrollKind };
       item.consumable = true;
+    } else if (useKind === 'furniture') {
+      item.furnishing = { width: num('#if-furniture-width'), height: num('#if-furniture-height') };
     }
     if (consumable) item.consumable = true;
     if (iconEmoji) item.iconEmoji = iconEmoji;

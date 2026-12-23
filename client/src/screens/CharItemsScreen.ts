@@ -50,6 +50,7 @@ import { artworkUrl, missingAssetRetryCount, renderTrackedImg } from '../ui/asse
 import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
 import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
 import { LookWindow, lookButtonHtml } from '../ui/LookWindow';
+import { closeHomes, openHomes } from '../ui/openHomes';
 import { companionHtml, ownLook, paintDye } from '../ui/look';
 import { setLookHtml } from '../ui/setLook';
 import { ItemDrag } from '../ui/ItemDrag';
@@ -174,6 +175,7 @@ export class CharItemsScreen implements Screen {
   private bestiaryModal: BestiaryModal;
   private loadoutsModal: LoadoutsModal;
   private readonly lookWindow: LookWindow;
+  private showRoom?: (roomId: string) => void;
   private lastLookKey = '';
   private explorationEl!: HTMLElement;
   private lastExplorationKey = '';
@@ -277,6 +279,10 @@ export class CharItemsScreen implements Screen {
     if (state) this.updateFromState(state);
   }
 
+  setShowRoom(showRoom: (roomId: string) => void): void {
+    this.showRoom = showRoom;
+  }
+
   onDeactivate(): void {
     this.isActive = false;
     this.drag.cancel();
@@ -292,6 +298,7 @@ export class CharItemsScreen implements Screen {
     this.bestiaryModal.close();
     this.loadoutsModal.close();
     this.lookWindow.close();
+    closeHomes();
     this.hideModal();
     this.closeSkillPopup();
     this.removeStatTooltip();
@@ -394,6 +401,7 @@ export class CharItemsScreen implements Screen {
               </div>
             </div>
             <button type="button" class="hero-look-btn" hidden></button>
+            <button type="button" class="hero-home-btn" hidden></button>
             <div class="hero-stat-list"></div>
             <div class="charitems-passive-info"></div>
           </div>
@@ -422,6 +430,7 @@ export class CharItemsScreen implements Screen {
     }
 
     this.container.querySelector('.hero-look-btn')!.addEventListener('click', () => this.lookWindow.open());
+    this.container.querySelector('.hero-home-btn')!.addEventListener('click', () => void openHomes(this.gameClient, { showRoom: roomId => this.showRoom?.(roomId) }));
 
     this.portraitEl = this.container.querySelector('.charitems-portrait')!;
     this.bannerTitleEl = this.container.querySelector('.hero-banner-title')!;
@@ -686,6 +695,7 @@ export class CharItemsScreen implements Screen {
       }
     }
 
+    this.renderHomeButton(state);
     const setLook = activeSetLook(char.equipment, this.setDefs, char.className);
     const lookKey = JSON.stringify([char.className, state.cosmetics?.worn, state.cosmetics?.owned, state.victoryPose, this.worldCache.contentGeneration, setLook, missingAssetRetryCount()]);
     if (lookKey !== this.lastLookKey) {
@@ -770,6 +780,12 @@ export class CharItemsScreen implements Screen {
     this.hasFactions = this.factionsPane.update(state);
     if (this.tab === 'factions' && !this.hasFactions && this.worldCache.isLoaded) this.selectTab('gear');
     this.renderSegmentBar();
+  }
+
+  private renderHomeButton({ home }: ServerStateMessage): void {
+    const button = this.container.querySelector<HTMLElement>('.hero-home-btn')!;
+    button.hidden = !home;
+    if (home) setHtml(button, `<span class="hero-loadouts-label">Home</span><span class="hero-loadouts-detail">${escapeHtml(home.name ?? 'Not there any more')}</span>`);
   }
 
   private renderLook({ cosmetics, victoryPose }: ServerStateMessage, className: string, setLook: SetLook | null): void {

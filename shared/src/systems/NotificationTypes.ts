@@ -105,6 +105,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'friend_request_accepted', category: 'friend', label: 'Friend request accepted', defaultChannels: ['in_app'] },
   { eventKey: 'friend_invite_joined', category: 'friend', label: 'A friend joined from your invite link', defaultChannels: ['in_app'] },
   { eventKey: 'friend_invite_waiting', category: 'friend', label: 'A friend you invited can\'t get into your party yet', defaultChannels: ['in_app'] },
+  { eventKey: 'home_invite', category: 'friend', label: 'Someone invited you to their home', defaultChannels: ['in_app'] },
   { eventKey: 'trade_proposed', category: 'trade', label: 'Someone offered you a trade', defaultChannels: [] },
   { eventKey: 'trade_countered', category: 'trade', label: 'A trade offer changed', defaultChannels: [] },
   { eventKey: 'trade_completed', category: 'trade', label: 'A trade went through', defaultChannels: [] },
@@ -274,6 +275,7 @@ export type NotificationNavigationTarget =
   /** Without a room, `noticeId` tells which boss. */
   | { kind: 'boss'; roomId?: string; noticeId?: string }
   | { kind: 'arena'; arenaId?: string }
+  | { kind: 'room'; roomId: string }
   | { kind: 'none' };
 
 /**
@@ -322,6 +324,10 @@ export function resolveNotificationNavigation(
     case 'boss_rising': {
       const roomId = entry.payload?.roomId;
       return { kind: 'boss', ...(typeof roomId === 'string' ? { roomId } : {}) };
+    }
+    case 'home_invite': {
+      const roomId = entry.payload?.roomId;
+      return typeof roomId === 'string' ? { kind: 'room', roomId } : { kind: 'friends' };
     }
     case 'season_started':
       return { kind: 'season', part: 'now' };

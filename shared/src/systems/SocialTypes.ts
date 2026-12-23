@@ -11,6 +11,7 @@ import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
 import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
 import type { ClientDungeonFinderMessage } from './DungeonFinderTypes.js';
 import type { ClientInnMessage } from './InnTypes.js';
+import type { ClientHomeMessage } from './HomeTypes.js';
 import type { ClientMentoring, ClientSetMentorMessage } from './Mentoring.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
@@ -401,6 +402,10 @@ export interface ClientSocialState {
   guildLevel?: number;
   /** The looks the guild can give its hall; absent in a world that has none. */
   guildHallStyles?: import('./GuildHallTypes.js').GuildHallStyles;
+  /** Some guild hall of this world has a floor to lay. */
+  guildHallFloors?: true;
+  /** The guild laid a floor in its hall and the player may furnish it. */
+  guildHallFurnish?: true;
   /** The guild's planned events, soonest first. */
   guildEvents?: import('./GuildEventTypes.js').GuildEventInfo[];
   party: GamePartyInfo | null;
@@ -677,6 +682,7 @@ export type ClientSocialMessage =
   | ClientStopPartyTripMessage
   | ClientDungeonFinderMessage
   | ClientInnMessage
+  | ClientHomeMessage
   | ClientRequestPartyJoinMessage
   | ClientWithdrawPartyJoinRequestMessage
   | ClientAcceptPartyJoinRequestMessage

@@ -49,6 +49,7 @@ import type { PrizesInPlay } from './SeasonContent.js';
 import { arenaPrizesLost, hasPastTournament } from './ArenaContent.js';
 import type { ArenaPrizesInPlay } from './ArenaContent.js';
 import { unreachableGates, untouchedFactions } from './FactionContent.js';
+import { isFurniture, unusedHomePlans } from './HomeContent.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -194,6 +195,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   if (live) add('arena-prize-lost', 'cosmetics', 'Prizes of arena tournaments under way that this version lacks or sells, so once it is live the winners get nothing they can wear', arenaPrizesLost(snapshot, live.arenaPrizesInPlay));
 
   add('faction-untouched', 'factions', 'Factions no quest or monster changes a player\'s standing with', untouchedFactions(snapshot));
+  add('home-plan-unused', 'homePlans', 'Home plans no room offers', unusedHomePlans(snapshot));
 
   const liveSets = live?.getAllSets();
   add('set-look-faint', 'sets', 'Sets with a look whose colour is too dark to show on a card', sets.filter(s => looksOf(s).some(isFaintSetLook)));
@@ -207,6 +209,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const cutOff = roomsCutOff(snapshot);
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', cutOff);
   add('inn-cut-off', 'rooms', 'Inns no path or door leads to, so nobody can find them', cutOff.filter(room => room.inn));
+  add('home-cut-off', 'rooms', 'Rooms with homes no path or door leads to, so nobody can move in', cutOff.filter(room => room.homePlanIds && !halls.includes(room)));
   add('hall-cut-off', 'rooms', 'Guild halls no path or door leads to, so no guild can get in', cutOff.filter(room => halls.includes(room)));
   const passiveIds = new Set(monsters.filter(m => m.passive).map(m => m.id));
   const isAllPassive = (e: (typeof encounters)[number]) => {
@@ -218,6 +221,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   add('hall-monster-pays', 'monsters', 'Monsters in a guild hall with XP, gold or drops, which nobody gets there', monsters.filter(m => hallMonsters.has(m.id) && (m.xp > 0 || m.goldMax > 0 || (m.drops?.length ?? 0) > 0)));
   const topGuildLevel = 1 + (activeGuildLevels(snapshot.gameRules)?.levels.length ?? 0);
   const needsMore = (reqs: { minGuildLevel?: number } | undefined) => (reqs?.minGuildLevel ?? 1) > topGuildLevel;
+  add('hall-plan-too-high', 'homePlans', `Floors for guild halls that need a guild level above ${topGuildLevel}, the highest a guild can reach in this world, so nobody can lay them`,
+    (snapshot.homePlans ?? []).filter(plan => plan.kind === 'guild' && (plan.requiredLevel ?? 1) > topGuildLevel));
   add('guild-gate-too-high', 'rooms', `Rooms and doors that need a guild level above ${topGuildLevel}, the highest a guild can reach in this world, so nobody gets in`,
     world.tiles.filter(room => needsMore(resolveTileRequirements(room, typeOf.get(room.type))) || room.transitions?.some(link => needsMore(link.entryRequirements))));
 
@@ -240,6 +245,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
     tileTypes: (snapshot.tileTypes ?? []).filter(type => harvestedTypes.has(type.id)), rooms: reachable,
   });
   const guildPaid = new Set(reachable.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
+  add('furniture-unsupplied', 'items', 'Furniture players can\'t get anywhere', items.filter(i => isFurniture(i) && !obtainable.has(i.id) && !bossRewards.has(i.id) && !guildPaid.has(i.id)));
   const canHappen = (trigger: LoreTrigger): boolean => {
     switch (trigger.kind) {
       case 'room': return foundRooms.has(trigger.roomId);

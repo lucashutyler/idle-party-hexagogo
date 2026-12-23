@@ -164,6 +164,8 @@ describe('GuildStore', () => {
       warTeams: { keep: [{ username: 'bob', position: 4 }] },
       warRewards: [{ itemId: null, amount: 9 }, { itemId: 'gem', amount: 2 }],
       knowsWarPermission: true,
+      hall: { planId: 'oak', placed: [{ itemId: 'stool', col: 1, row: 2 }], stored: [{ itemId: 'table', quantity: 2 }] },
+      knowsHallPermission: true,
     };
     const store = new GuildStore();
     store.set('g_1', full);
@@ -173,18 +175,29 @@ describe('GuildStore', () => {
     expect(loaded.getAll()).toEqual([full]);
   });
 
-  it('gives officers the right to pick teams once, and leaves it off after the leader takes it away', async () => {
+  it('gives officers the rights to pick teams and to furnish the hall once, and leaves it off after the leader takes it away', async () => {
     const permissions = { officer: ['kick'], member: [], recruit: [] };
     await fs.writeFile(file(), JSON.stringify([{ ...GUILD, info: { ...GUILD.info, permissions } }]));
     const store = new GuildStore();
     await store.load();
     const guild = store.getAll()[0];
-    expect(guild.info.permissions!.officer).toEqual(['kick', 'war']);
+    expect(guild.info.permissions!.officer).toEqual(['kick', 'war', 'hall']);
     guild.info.permissions!.officer = ['kick'];
     await store.save();
     const again = new GuildStore();
     await again.load();
     expect(again.getAll()[0].info.permissions!.officer).toEqual(['kick']);
+  });
+
+  it('keeps the furniture of a damaged guild hall', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hall = { planId: 7, placed: [{ itemId: 'stool', col: 'x', row: 0 }, { col: 1, row: 1 }, { itemId: 'bed', col: 0, row: 0 }], stored: [{ itemId: 'table', quantity: 2 }, { itemId: 'rug', quantity: -1 }] };
+    await fs.writeFile(file(), JSON.stringify([{ ...GUILD, hall }, { ...GUILD, info: { ...GUILD.info, id: 'g_9' }, hall: 'gone' }]));
+    const store = new GuildStore();
+    await store.load();
+    expect(store.getAll()[0].hall).toEqual({ planId: '', placed: [{ itemId: 'bed', col: 0, row: 0 }], stored: [{ itemId: 'table', quantity: 2 }, { itemId: 'stool', quantity: 1 }] });
+    expect(store.getAll()[1]).not.toHaveProperty('hall');
+    expect(error).toHaveBeenCalledTimes(2);
   });
 
   it('drops only the unreadable parts of guild room teams', async () => {

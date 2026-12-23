@@ -157,6 +157,7 @@ Clicking a notification (dropdown row or live toast) can navigate the player to 
 | `chat_mention`, `server_announcement`, `server_notice`, `world_announcement` | Opens chat | The line is there. |
 | `trade_proposed`, `trade_countered` | Social → Party, plus the trade window if the trade is still open | That is where the offer is answered. |
 | `market_sold`, `market_unsold` | Hero, with the Market open on My listings | What is still for sale is there. |
+| `home_invite` | Map, on the room of the home, or Social → Friends when the player hasn't found it | Homes opens from that room. |
 | `season_started`, `season_ended` | Leaderboard → Season, on the running season or the past ones | The final standings are there. |
 | `boss_rising` | Map, on the boss's room, or the map once the boss of an entry-less push is gone | The room says when it rises, and Go is there. |
 | `arena_team_invite`, `arena_team_news`, `arena_round_result`, `arena_tournament_result` | The arena window, on that arena | The answer to give, the match log and the bracket are there. |

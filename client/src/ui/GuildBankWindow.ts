@@ -35,7 +35,12 @@ export function bankLeftText({ items, gold }: GuildBankLimit): string {
 
 export function bankLogText({ kind, actor, itemId, itemName, amount }: GuildBankLogEntry): string {
   const what = itemId === undefined ? `${amount.toLocaleString()} gold` : `${itemName ?? 'an item that is gone'} ×${amount.toLocaleString()}`;
-  return kind === 'deposit' ? `${actor} put in ${what}.` : `${actor} took ${what}.`;
+  switch (kind) {
+    case 'deposit': return `${actor} put in ${what}.`;
+    case 'withdraw': return `${actor} took ${what}.`;
+    case 'to_hall': return itemId === undefined ? `${actor} spent ${what} on the guild hall.` : `${actor} put ${what} in the guild hall.`;
+    case 'from_hall': return `${actor} moved ${what} back from the guild hall.`;
+  }
 }
 
 /** Entries come newest first. */

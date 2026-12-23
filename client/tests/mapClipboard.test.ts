@@ -107,6 +107,7 @@ it('copies a harvest node and a guild reward together', () => {
 
 it('leaves an inn behind, as it does a shop', () => {
   expect(copyRooms([room('a', 0, 0, { inn: { open: true } })])!.rooms[0].fields).not.toHaveProperty('inn');
+  expect(copyRooms([room('a', 0, 0, { homePlanIds: ['loft'] })])!.rooms[0].fields).not.toHaveProperty('homePlanIds');
 });
 
 it('copies a room\'s own fight effects, and that it has none', () => {

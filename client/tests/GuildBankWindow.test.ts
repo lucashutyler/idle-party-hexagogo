@@ -150,6 +150,9 @@ describe('guild bank window', () => {
     expect(bankLeftText({ items: 0, gold: 0 })).toBe('You can\'t take anything more today.');
     expect(bankLeftText({ items: 1, gold: null })).toBe('Today you can still take 1 item and any amount of gold.');
     expect(bankLogText({ at: 1, kind: 'deposit', actor: 'bob', amount: 5 })).toBe('bob put in 5 gold.');
+    expect(bankLogText({ at: 1, kind: 'to_hall', actor: 'bob', amount: 500 })).toBe('bob spent 500 gold on the guild hall.');
+    expect(bankLogText({ at: 1, kind: 'to_hall', actor: 'bob', itemId: 'rug', itemName: 'Rug', amount: 1 })).toMatch(/^bob put .*Rug.* in the guild hall\.$/);
+    expect(bankLogText({ at: 1, kind: 'from_hall', actor: 'bob', itemId: 'rug', itemName: 'Rug', amount: 1 })).toBe('bob moved Rug ×1 back from the guild hall.');
     expect(bagRows(fakeClient().client.lastState).map(r => r.itemId)).toEqual(['gem', 'ring']);
   });
 

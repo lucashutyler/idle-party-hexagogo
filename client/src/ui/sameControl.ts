@@ -43,5 +43,6 @@ export function keepFocus(root: Element, paint: () => void): void {
   }
   const again = rememberControl(active, root);
   paint();
-  if (!active.isConnected) again()?.focus({ preventScroll: true });
+  // Moving a control in the page takes focus off it, as removing it does.
+  if (!active.isConnected || document.activeElement === document.body) again()?.focus({ preventScroll: true });
 }

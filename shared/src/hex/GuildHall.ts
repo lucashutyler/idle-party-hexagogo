@@ -2,6 +2,7 @@ import { isTileTraversable } from './HexTile.js';
 import type { TileTypeDefinition } from './HexTile.js';
 import { innOf } from './Inn.js';
 import type { WorldData, WorldTileDefinition } from './MapSchema.js';
+import type { HomePlanDefinition } from '../systems/HomeTypes.js';
 
 type HallRoom = Pick<WorldTileDefinition, 'type' | 'mapId' | 'col' | 'row' | 'shopId' | 'npcId' | 'dungeonId' | 'waypoint' | 'inn' | 'harvest' | 'defendable'>;
 
@@ -24,6 +25,23 @@ export function guildHallRoomProblems(room: HallRoom, world: Pick<WorldData, 'de
   if (room.mapId === world.defaultMapId && room.col === world.startTile.col && room.row === world.startTile.row) refuse('be where new players start');
   else if (world.maps.some(map => map.id === room.mapId && map.startTile.col === room.col && map.startTile.row === room.row)) refuse("be its map's start room");
   return problems;
+}
+
+/** Whether players can live here. In a guild hall the plans are floors for the hall. */
+export function hasHomes(room: Pick<WorldTileDefinition, 'homePlanIds'> | undefined, type: Pick<TileTypeDefinition, 'guildHall'> | undefined): boolean {
+  return !!room?.homePlanIds?.length && !isGuildHallType(type);
+}
+
+/** The plans a room names that are for the other kind of room: homes in a guild hall, or a hall's floor elsewhere. Ones that can't be found are left alone. */
+export function homePlanKindProblems(
+  { homePlanIds }: Pick<WorldTileDefinition, 'homePlanIds'>, isHall: boolean, planOf: (id: string) => Pick<HomePlanDefinition, 'kind'> | undefined,
+): string[] {
+  if (!Array.isArray(homePlanIds)) return [];
+  return homePlanIds.flatMap(id => {
+    const kind = planOf(id)?.kind;
+    if (isHall && kind === 'player') return [`is a guild hall, so it can't have home plan '${id}', which is a home for players.`];
+    return !isHall && kind === 'guild' ? [`is no guild hall, so it can't have home plan '${id}', which is a floor for a guild hall.`] : [];
+  });
 }
 
 export function guildHallTypeProblems(tileType: TileTypeDefinition): string[] {

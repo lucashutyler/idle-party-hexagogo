@@ -74,6 +74,8 @@ export interface WorldTileDefinition {
   waypoint?: RoomWaypoint;
   /** Makes the room an inn, which players can choose as their town. */
   inn?: RoomInn;
+  /** Homes players can move into here. */
+  homePlanIds?: string[];
   /** Replaces the tile type's effects on fights here; 'none' only takes them away. */
   effects?: RoomEffectsOverride;
   /** Replaces the tile type's harvest node; 'none' only takes it away. */

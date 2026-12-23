@@ -1,11 +1,12 @@
 import path from 'path';
 import {
-  GUILD_ACHIEVEMENTS, GUILD_LOG_KINDS, cleanGuildDescription, cleanGuildEventTitle, cleanGuildMotd, isGuildEventAnswer, isGuildFocus, isWholeItemCount, parseGuildBankLimits, parseGuildPermissions,
+  GUILD_ACHIEVEMENTS, GUILD_BANK_LOG_KINDS, GUILD_LOG_KINDS, cleanGuildDescription, cleanGuildEventTitle, cleanGuildMotd, isGuildEventAnswer, isGuildFocus, isWholeItemCount, parseGuildBankLimits, parseGuildPermissions,
   parseGuildTag,
 } from '@idle-party-rpg/shared';
 import type {
-  GuildApplicationInfo, GuildBankLogEntry, GuildEventInfo, GuildEventReply, GuildInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo, ItemStack, WarFighterSlot,
+  FurnishedFloor, GuildApplicationInfo, GuildBankLogEntry, GuildEventInfo, GuildEventReply, GuildInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo, ItemStack, WarFighterSlot,
 } from '@idle-party-rpg/shared';
+import { piecesIn, readFloor } from '../HomeKeeping.js';
 import { UnreadableDataFileError, isDamagedDataFileError, isJsonObject, moveAside, readJsonFile, writeJsonFileAtomic } from '../JsonFiles.js';
 
 export interface GuildInvite {
@@ -93,12 +94,16 @@ export interface GuildData {
   perks?: string[];
   /** The perk whose look the guild hall has, kept while the content doesn't have it. */
   hallStyle?: string;
+  /** The floor laid in the guild hall and what stands on it, kept while the content doesn't have it. */
+  hall?: FurnishedFloor;
   /** Teams for guild rooms, by room id. A room without fighters has no entry. */
   warTeams?: Record<string, WarFighterSlot[]>;
   /** Room rewards the bank had no room for. They go in as it empties. */
   warRewards?: HeldWarReward[];
   /** The saved `permissions` were chosen after `war` existed, so leaving it out was meant. */
   knowsWarPermission?: true;
+  /** The same for `hall`. */
+  knowsHallPermission?: true;
   alliance?: SavedAlliance;
   /** Oldest first. Absent whenever there are none. */
   allianceOffers?: SavedAllianceOffer[];
@@ -112,6 +117,10 @@ export interface HeldWarReward {
 
 export function bankHoldsAnything({ bank, warRewards }: GuildData): boolean {
   return !!warRewards?.length || (!!bank && (bank.gold > 0 || bank.items.length > 0));
+}
+
+export function hallHoldsAnything({ hall }: GuildData): boolean {
+  return hall !== undefined && piecesIn(hall) > 0;
 }
 
 const GUILD_FILE = path.resolve('data', 'guilds.json');
@@ -233,7 +242,7 @@ function isItemStack(value: unknown): value is ItemStack {
 function isBankLogEntry(value: unknown): value is GuildBankLogEntry {
   return isJsonObject(value)
     && Number.isFinite(value.at)
-    && (value.kind === 'deposit' || value.kind === 'withdraw')
+    && (GUILD_BANK_LOG_KINDS as readonly unknown[]).includes(value.kind)
     && typeof value.actor === 'string'
     && (value.itemId === undefined || typeof value.itemId === 'string')
     && isCount(value.amount);
@@ -322,12 +331,12 @@ function readableWarTeams(value: unknown, members: readonly GuildMemberEntry[]):
   return teams.length > 0 ? { warTeams: Object.fromEntries(teams) } : {};
 }
 
-/** Officers get `war` once in a guild whose own rank settings are older than it; after that the leader's choice stands. */
-function withWarPermission(guild: GuildData): GuildData {
+/** Officers get `permission` once in a guild whose own rank settings are older than it; after that the leader's choice stands. */
+function withNewPermission(permission: 'war' | 'hall', marker: 'knowsWarPermission' | 'knowsHallPermission', guild: GuildData): GuildData {
   const { permissions } = guild.info;
-  if (!permissions || guild.knowsWarPermission) return guild;
-  const officer = permissions.officer.includes('war') ? permissions.officer : [...permissions.officer, 'war' as const];
-  return { ...guild, info: { ...guild.info, permissions: { ...permissions, officer } }, knowsWarPermission: true };
+  if (!permissions || guild[marker]) return guild;
+  const officer = permissions.officer.includes(permission) ? permissions.officer : [...permissions.officer, permission];
+  return { ...guild, info: { ...guild.info, permissions: { ...permissions, officer } }, [marker]: true };
 }
 
 function isAlliance(value: unknown): value is SavedAlliance {
@@ -362,9 +371,10 @@ function readableList<K extends string, T>(key: K, value: unknown, isReadable: (
 
 /** Anything unreadable outside `info`'s first fields and `members` is dropped on its own: it must never cost the guild. */
 function withReadableExtras(guild: GuildData): GuildData {
-  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, level, perks, hallStyle, warTeams, warRewards, knowsWarPermission, alliance, allianceOffers, ...rest } = guild;
+  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, level, perks, hallStyle, warTeams, warRewards, knowsWarPermission, hall, knowsHallPermission, alliance, allianceOffers, ...rest } = guild;
   const { events: readableEvents } = readableList('events', events, isGuildEvent);
-  return withWarPermission({
+  const readableHall = readFloor(hall, `guild hall of ${guild.info.id}`);
+  return withNewPermission('hall', 'knowsHallPermission', withNewPermission('war', 'knowsWarPermission', {
     ...rest,
     info: withReadableInfo(guild.info),
     ...readableList('invites', invites, isGuildInvite),
@@ -382,9 +392,11 @@ function withReadableExtras(guild: GuildData): GuildData {
     ...readableWarTeams(warTeams, guild.members),
     ...readableList('warRewards', warRewards, isHeldWarReward),
     ...(knowsWarPermission === true ? { knowsWarPermission } : {}),
+    ...(readableHall ? { hall: readableHall } : {}),
+    ...(knowsHallPermission === true ? { knowsHallPermission } : {}),
     ...(isAlliance(alliance) ? { alliance } : {}),
     ...readableList('allianceOffers', allianceOffers, isAllianceOffer),
-  });
+  }));
 }
 
 function withReadableInfo(info: GuildInfo): GuildInfo {

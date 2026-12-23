@@ -212,6 +212,8 @@ import type {
   WorldMapMeta,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
+import { readHome } from './HomeKeeping.js';
+import type { HomeState } from '@idle-party-rpg/shared';
 import { INN_NOTICE_MS, isTownLike, knowsRecipe, planSalvage, rollSalvage, sanitizeInnNotice, townNameOf } from '@idle-party-rpg/shared';
 import type { InnAim, InnNotice } from '@idle-party-rpg/shared';
 import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
@@ -344,6 +346,9 @@ export class PlayerSession {
   private partyAutoAccept: PartyAutoAccept = sanitizePartyAutoAccept(undefined);
   private offersMentoring = false;
   private innNotice: InnNotice | undefined;
+  private home: HomeState | undefined;
+  /** Set by the player manager: what their home is called. */
+  getOwnHome?: () => ServerStateMessage['home'];
   private autoRetreatNotified = false;
   private awayLedger: AwayLedger | null = null;
   private pendingRecap: AwayLedger | null = null;
@@ -1786,6 +1791,7 @@ export class PlayerSession {
       partyFog: this.getPartyFog?.() ?? undefined,
       waypoints: this.character ? this.getWaypoints?.() ?? undefined : undefined,
       innNotice: this.shownInnNotice(),
+      home: this.home && this.getOwnHome?.(),
       harvest: this.harvestState(Date.now()),
       dungeonResult: this.dungeonResult ?? undefined,
       cutscenes,
@@ -3039,6 +3045,7 @@ export class PlayerSession {
     this.boundRoomId = null;
     this.recallReadyAt = 0;
     this.innNotice = undefined;
+    this.home = undefined;
     this.harvestReadyAt.clear();
     this.weekStats.clear();
     this.foundWaypoints.clear();
@@ -3160,6 +3167,7 @@ export class PlayerSession {
         : undefined,
       mentor: this.offersMentoring || undefined,
       innNotice: this.getInnNotice(),
+      home: this.home && structuredClone(this.home),
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
@@ -3286,6 +3294,7 @@ export class PlayerSession {
     session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
     session['offersMentoring'] = data.mentor === true;
     session['innNotice'] = sanitizeInnNotice(data.innNotice, Date.now());
+    session['home'] = readHome(data.home, data.username);
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;
     const level = data.character?.level ?? 0;
     session['awayLedger'] = sanitizeLedger(data.awayLedger, level);
@@ -3672,6 +3681,24 @@ export class PlayerSession {
     if (!this.addToInventory(itemId, quantity)) return false;
     this.refreshCollectQuests();
     return true;
+  }
+
+  getHome(): HomeState | undefined {
+    return this.home;
+  }
+
+  setHome(home: HomeState): void {
+    this.home = home;
+  }
+
+  /** One piece of furniture out of the bags. Returns why not, or null. */
+  giveToHome(itemId: string): string | null {
+    if (!this.character || !hasOwn(this.character.inventory, itemId) || this.getInventoryCount(itemId) < 1) return "You don't have that in your bags.";
+    const kept = this.protectedItemRefusal(itemId);
+    if (kept) return kept.message;
+    this.removeFromInventory(itemId, 1);
+    this.refreshCollectQuests();
+    return null;
   }
 
   /** Items an unfinished one-time quest collects that nothing repeatable hands out. See docs/architecture/content.md → Quest items. */

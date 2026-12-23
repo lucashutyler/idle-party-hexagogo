@@ -167,6 +167,8 @@ it('knows the look of a hall from outside only for a party its own guild leads',
 it('puts a changed look in the guild log', () => {
   expect(guildLogText({ at: 1, kind: 'hall_style', actor: 'alice', detail: 'Moonlit' })).toBe('alice changed the look of the guild hall: Moonlit.');
   expect(guildLogText({ at: 1, kind: 'hall_style', actor: 'alice' })).toContain('usual look');
+  expect(guildLogText({ at: 1, kind: 'hall', actor: 'alice', detail: 'Oak', gold: 1500 })).toBe('alice laid a floor in the guild hall: Oak, for 1,500 gold from the bank.');
+  expect(guildLogText({ at: 1, kind: 'hall', actor: 'alice', detail: 'Oak' })).toBe('alice laid a floor in the guild hall: Oak.');
 });
 
 describe('the World Manager form', () => {

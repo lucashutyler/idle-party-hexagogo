@@ -129,7 +129,7 @@ describe('guild ranks', () => {
 
     it('record nothing when they are saved unchanged', () => {
       const before = kinds().length;
-      guilds.setPermissions(LEAD, { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'], member: ['invite'], recruit: [] }, 'member');
+      guilds.setPermissions(LEAD, { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war', 'hall'], member: ['invite'], recruit: [] }, 'member');
       expect(kinds()).toHaveLength(before);
     });
   });

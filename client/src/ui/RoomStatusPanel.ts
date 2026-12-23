@@ -3,6 +3,7 @@ import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, actionShortL
 import type { RoomAction } from './RoomActions';
 import { TRAINING_LABEL } from './guildHall';
 import { deferWhilePressed } from './render';
+import { keepFocus } from './sameControl';
 
 export interface RoomStatus {
   zoneName: string;
@@ -91,7 +92,7 @@ export class RoomStatusPanel {
     list.className = 'room-status-chips';
     this.chips.forEach((chip, i) => list.appendChild(this.renderChip(chip, i)));
 
-    this.el.replaceChildren(header, list);
+    keepFocus(this.el, () => this.el.replaceChildren(header, list));
   }
 
   private buildChips(status: RoomStatus): Chip[] {

@@ -44,6 +44,7 @@ function itemTypeLabel(def: ItemDefinition): string {
   if (def.portal) return 'Town portal scroll';
   if (def.rune) return 'Teleport rune';
   if (def.combatScroll) return 'Combat scroll';
+  if (def.furnishing) return 'Furniture';
   if (def.socketable) return 'Gem';
   if (def.enchantment) return 'Enchant';
   return def.consumable ? 'Consumable' : 'Material';
@@ -57,6 +58,7 @@ function itemUseText(def: ItemDefinition): string | null {
   if (def.rune && def.variant) return 'The party owner or a leader uses it up to take the whole party there. Everyone in the party must have found the room and be allowed in.';
   if (def.rune) return 'Whoever crafts it picks a room they have found. It takes the whole party there once, if everyone has found that room and is allowed in.';
   if (def.combatScroll) return 'Carry it in your bags. In a dungeon or against a boss, tap Scroll beside your skills on the Battle screen, then pick who it helps.';
+  if (def.furnishing) return 'Put it in your home, or give it to your guild for its hall.';
   if (def.socketable) return 'A crafter sets it into a socket on your gear.';
   if (def.enchantment) return 'A Priest puts it on your gear.';
   return def.consumable ? COMING_SOON : null;

@@ -191,7 +191,7 @@ export function marketKindOf(def: ItemDefinition): MarketKind {
   if (def.socketable || def.enchantment) return 'gem';
   if (def.potion || def.elixir) return 'potion';
   switch (def.equipSlot) {
-    case undefined: return def.consumable || def.teachesRecipeId || def.portal || def.rune || def.combatScroll ? 'other' : 'material';
+    case undefined: return def.consumable || def.teachesRecipeId || def.portal || def.rune || def.combatScroll || def.furnishing ? 'other' : 'material';
     case 'mainhand': case 'twohanded': return 'weapon';
     case 'ring': case 'necklace': case 'relic': return 'jewelry';
     default: return 'armor';

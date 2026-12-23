@@ -64,6 +64,7 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   const henchmen = snapshot.henchmen && ids(snapshot.henchmen);
   const cosmetics = snapshot.cosmetics && ids(snapshot.cosmetics);
   const factions = snapshot.factions && ids(snapshot.factions);
+  const homePlans = snapshot.homePlans && ids(snapshot.homePlans);
   const mapOfRoom = new Map(snapshot.world.tiles.map(t => [t.id, t.mapId]));
 
   const stuck = unfixableTables(snapshot);
@@ -82,6 +83,8 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
     if (tile.shopId && !shops.has(tile.shopId)) { delete tile.shopId; removed++; }
     if (tile.npcId && !npcs.has(tile.npcId)) { delete tile.npcId; removed++; }
     if (tile.dungeonId && !dungeons.has(tile.dungeonId)) { delete tile.dungeonId; removed++; }
+    if (homePlans) keep(tile.homePlanIds, id => homePlans.has(id));
+    if (tile.homePlanIds?.length === 0) delete tile.homePlanIds;
     keepLoot(tile);
     keep(tile.transitions, link => mapOfRoom.has(link.tileId) && mapOfRoom.get(link.tileId) === link.mapId);
     if (tile.transitions?.length === 0) delete tile.transitions;

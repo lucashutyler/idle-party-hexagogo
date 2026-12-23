@@ -19,7 +19,7 @@ export interface PastePlan {
   problem: string | null;
 }
 
-/** What is copied leaves out ids, shops, NPCs, dungeons, inns and links to other rooms: each belongs to one room. */
+/** What is copied leaves out ids, shops, NPCs, dungeons, inns, homes and links to other rooms: each belongs to one room. */
 export function copyRooms(rooms: readonly WorldTileDefinition[]): CopiedRooms | null {
   if (rooms.length === 0) return null;
   const cubes = rooms.map(offsetToCube);

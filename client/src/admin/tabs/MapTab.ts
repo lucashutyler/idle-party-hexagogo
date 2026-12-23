@@ -11,6 +11,7 @@ import {
   TILE_CONFIGS,
   HEX_SIZE,
   MAX_INN_NAME,
+  MAX_ROOM_HOME_PLANS,
   MAX_WAYPOINT_COST,
   DEFAULT_MAP_ID,
   toRoomRequirements,
@@ -22,6 +23,7 @@ import {
   isEmptyWorldEdit,
   ANALYTICS_RANGES,
   OUTCOME_MIN_FIGHTS,
+  hasHomes,
 } from '@idle-party-rpg/shared';
 import type {
   CubeCoord,
@@ -1151,6 +1153,7 @@ export class MapTab implements Tab {
       glyph(layer, text, dx, dy);
     };
     spareGlyph('inns', def.inn ? ROOM_ICONS.inn : null);
+    spareGlyph('homes', hasHomes(def, content?.tileTypes?.[def.type]) ? ROOM_ICONS.homes : null);
     spareGlyph('harvest', def.harvest === 'none' ? '🚫' : def.harvest && (def.harvest.icon ?? ROOM_ICONS.harvest));
   }
 
@@ -1283,6 +1286,8 @@ export class MapTab implements Tab {
     const isStart = !!startTile && startTile.col === tile.col && startTile.row === tile.row;
     const tileTypeDefs = content ? Object.values(content.tileTypes ?? {}) : [];
     const tileTypeDef = content?.tileTypes?.[tile.type];
+    const isHall = tileTypeDef?.guildHall === true;
+    const homePlans = Object.values(content?.homePlans ?? {}).filter(plan => (plan.kind === 'guild') === isHall || tile.homePlanIds?.includes(plan.id)).sort((a, b) => a.name.localeCompare(b.name));
     const isTraversable = tileTypeDef ? tileTypeDef.traversable : (TILE_CONFIGS[tile.type as TileType]?.traversable ?? false);
     const readOnly = ctx.isReadOnly();
     const disabled = readOnly ? ' disabled' : '';
@@ -1387,6 +1392,14 @@ export class MapTab implements Tab {
           <input type="text" id="sidebar-inn-name" maxlength="${MAX_INN_NAME}" value="${escapeHtml(tile.inn?.name ?? '')}"${disabled}>
         </label>
         <div class="admin-form-hint">Inns share a notice board for finding a party. Players can also make one their town, where Return to town and town portals lead.</div>
+        <fieldset class="admin-form-fieldset" id="sidebar-homes">
+          <legend>${isHall ? 'Floors for the guild hall' : 'Homes'}</legend>
+          ${homePlans.length > 0 ? homePlans.map(plan => `<label class="admin-form-checkbox">
+            <input type="checkbox" value="${escapeHtml(plan.id)}" ${tile.homePlanIds?.includes(plan.id) ? 'checked' : ''}${disabled}>
+            ${escapeHtml(plan.name)}
+          </label>`).join('') : ''}
+          <div class="admin-form-hint">${homePlans.length > 0 ? `${isHall ? 'Guilds can lay these here, with gold from their bank.' : 'Players can move into these here, and visit each other.'} At most ${MAX_ROOM_HOME_PLANS}.` : isHall ? 'Add a floor for guild halls on the Homes tab first.' : 'Add a home on the Homes tab first.'}</div>
+        </fieldset>
         <label>Fight effects
           <select id="sidebar-effects-mode"${disabled}>
             <option value=""${tile.effects ? '' : ' selected'}>As the room type (${tileTypeDef?.effects?.length ?? 0})</option>
@@ -1476,6 +1489,17 @@ export class MapTab implements Tab {
     };
     innCheck?.addEventListener('change', applyInn);
     innName?.addEventListener('input', applyInn);
+    const homes = document.getElementById('sidebar-homes');
+    homes?.addEventListener('change', () => {
+      if (!this.selectedTile) return;
+      const boxes = [...homes.querySelectorAll('input')];
+      const ids = boxes.filter(box => box.checked).map(box => box.value);
+      for (const box of boxes) box.disabled = !box.checked && ids.length >= MAX_ROOM_HOME_PLANS;
+      if (ids.length > 0) this.selectedTile.homePlanIds = ids;
+      else delete this.selectedTile.homePlanIds;
+      this.scheduleSave(ctx);
+      this.draw(ctx);
+    });
     this.wireRoomEffects(ctx);
     this.wireRoomHarvest(ctx);
     mountDefendableRoom(document.getElementById('sidebar-defendable')!, {

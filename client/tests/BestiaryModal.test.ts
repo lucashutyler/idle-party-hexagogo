@@ -202,6 +202,22 @@ describe('BestiaryModal', () => {
 });
 
 describe('bestiary rows and card', () => {
+  it('keeps focus on a monster whose row a kill changes or moves', () => {
+    const list = document.createElement('div');
+    document.body.append(list);
+    const goblin = entry({ monsterId: 'goblin', name: 'Goblin', kills: 3 });
+    const wolf = entry({ monsterId: 'wolf', name: 'Wolf', kills: 5 });
+    const focused = () => document.activeElement?.closest<HTMLElement>('.bestiary-row')?.dataset.monsterId;
+    syncBestiaryRows(list, [wolf, goblin], 3);
+    list.querySelector<HTMLElement>('[data-monster-id="goblin"] button')!.focus();
+    expect(focused()).toBe('goblin');
+    syncBestiaryRows(list, [wolf, { ...goblin, kills: 4 }], 3);
+    expect(focused(), 'its row was rebuilt').toBe('goblin');
+    syncBestiaryRows(list, [{ ...goblin, kills: 4 }, wolf], 3);
+    expect(focused(), 'its row only moved').toBe('goblin');
+    list.remove();
+  });
+
   beforeEach(() => {
     document.body.innerHTML = '';
   });

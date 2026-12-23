@@ -1,4 +1,4 @@
-import { innOf, publicHarvestOf } from '@idle-party-rpg/shared';
+import { hasHomes, innOf, publicHarvestOf } from '@idle-party-rpg/shared';
 import { stationTypeIds } from './craftStation';
 import type { DungeonDefinition, NpcDefinition, ServerStateMessage, ShopSummary, TileTypeDefinition, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 
@@ -11,7 +11,7 @@ export interface MapSearchLookups {
   getNpc(id: string): NpcDefinition | undefined;
   getShop(id: string): ShopSummary | undefined;
   getDungeon(id: string): DungeonDefinition | undefined;
-  getTileTypeDef(typeId: string): Pick<TileTypeDefinition, 'harvest'> & Partial<Pick<TileTypeDefinition, 'name'>> | undefined;
+  getTileTypeDef(typeId: string): Pick<TileTypeDefinition, 'harvest' | 'guildHall'> & Partial<Pick<TileTypeDefinition, 'name'>> | undefined;
   isWalkableRoom(tile: WorldTileDefinition): boolean;
 }
 
@@ -104,6 +104,7 @@ function contentNames(room: WorldTileDefinition, lookups: MapSearchLookups, stat
     room.shopId ? lookups.getShop(room.shopId)?.name : undefined,
     room.dungeonId ? lookups.getDungeon(room.dungeonId)?.name : undefined,
     ...(inn ? ['Inn', inn.name] : []),
+    hasHomes(room, type) ? 'Homes' : undefined,
     room.waypoint ? 'Waypoint' : undefined,
     publicHarvestOf(room, type)?.name,
     stations.has(room.type) ? type?.name : undefined,

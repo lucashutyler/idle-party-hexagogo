@@ -5,6 +5,7 @@ import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderAssetImg } from './assets';
 import { codexTargetAttr } from './codexLinks';
 import { deferWhilePressed } from './render';
+import { keepFocus } from './sameControl';
 import type { Toast } from './Toast';
 import { showToast } from './Toast';
 
@@ -125,8 +126,17 @@ export function renderBestiaryRow(entry: MasteryEntry, viewerLevel: number | und
     + '</div></div>';
 }
 
-/** Shows `entries` as rows in `container`, patching rows in place so their portraits and position survive. */
+/** Shows `entries` as rows in `container`, patching rows in place so their portraits, position and focus survive. */
 export function syncBestiaryRows(
+  container: HTMLElement,
+  entries: readonly MasteryEntry[],
+  viewerLevel: number | undefined,
+  opts?: { compact?: boolean },
+): void {
+  keepFocus(container, () => patchBestiaryRows(container, entries, viewerLevel, opts));
+}
+
+function patchBestiaryRows(
   container: HTMLElement,
   entries: readonly MasteryEntry[],
   viewerLevel: number | undefined,

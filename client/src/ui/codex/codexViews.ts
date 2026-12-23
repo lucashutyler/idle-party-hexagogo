@@ -1,5 +1,5 @@
 import type { ReputationRequirement, CodexCutscene, CodexKind, CodexLore, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { baseItemId, buildMasteryEntry, codexRefKey, getEquippedBaseIds, getEquippedItemIds, innOf, knowsRecipe, listUnequippedEntries, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
+import { baseItemId, buildMasteryEntry, codexRefKey, getEquippedBaseIds, getEquippedItemIds, hasHomes, innOf, knowsRecipe, listUnequippedEntries, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { monsterTraitsHtml, weaknessText } from '../damageTypes';
@@ -619,6 +619,7 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
   }
   const inn = innOf(tile);
   if (inn) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.inn}</span>${escapeHtml(inn.name ? `${inn.name} (inn)` : 'Inn')}`);
+  if (hasHomes(tile, world.getTileTypeDef(tile.type))) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.homes}</span>Homes`);
   const dungeon = tile.dungeonId ? world.getDungeon(tile.dungeonId) : undefined;
   if (dungeon) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.dungeon}</span>${escapeHtml(`${dungeon.name} (dungeon${dungeon.roguelike ? ', different every run' : ''})`)}`);
   if (waypointOf(tile)) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.waypoint}</span>Waypoint`);

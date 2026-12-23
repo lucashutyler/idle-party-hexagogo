@@ -552,6 +552,16 @@ A crash or a failed write anywhere repeats from step 2 with the same winners. A 
 
 The board `{ kind: 'arena', arenaId }` ranks an arena's teams: see `arena.md`.
 
+## Home plans and furniture
+
+`HomePlanDefinition` (`shared/src/systems/HomeTypes.ts`, `data/home-plans/home-plans.json`, never seeded, at most 50) is a floor a player can have as their home, or a guild in its hall: `{ id, name, description, kind, cols, rows, price, requiredLevel?, blocked? }`, 3–8 by 3–6 squares, with `blocked` naming squares nothing fits on. `kind` is `player`, or `guild` for a guild hall, where the guild bank pays `price` and `requiredLevel` is the guild's level. What is done with them is in `social.md` → Homes and Furnishing the guild hall.
+
+- **Address.** A room's `homePlanIds` (1–4) lists the plans people can live in there. It is a field, not a tile type, so any walkable room can have homes. A guild hall takes only `guild` plans, and any other room only `player` ones (`homePlanKindProblems`). One plan may be in several rooms: a home is at every one of them. `homeRooms` (`server/src/game/HomeContent.ts`, once per `contentEpoch`) finds them, leaving out what is malformed.
+- **Furniture** is an ordinary item with `furnishing: { width, height }`, 1–3 squares each. `furnishingProblems` refuses it on anything worn, used up or put into gear. It gives no bonus, and is dropped, crafted, sold and traded like any item. A piece looks like its item artwork.
+- **Artwork.** Kind `home-bg` (id = plan id) is stretched over the floor, so its shape should be cols by rows. In a guild hall the picture of the guild's look goes first. Without any the floor is drawn plain.
+- **Checks.** `homePlanProblems`, `roomHomePlansProblems` and `furnishingProblems` check an entry by itself wherever it is written. `validate_draft` also finds a room naming an unknown plan (Clear broken links takes the id off), and homes in a room nobody can walk into. The live routes for a room, a tile type and a plan also refuse a change that leaves a plan in the wrong kind of room. Advice: `home-plan-unused`, `home-cut-off` (not for halls, which have their own), `furniture-unsupplied`, `hall-plan-too-high` (no guild can reach the level).
+- **Deleting** a plan is refused while a room lists it. Homes and guild halls already on it don't stand in the way: their furniture is stored.
+
 ## Factions
 
 `FactionDefinition` (`shared/src/systems/FactionTypes.ts`, `data/factions/factions.json`, never seeded, at most 50) is a group whose opinion of each player goes up and down. A player's **standing** is a whole number that starts at 0. Without a faction in content nothing about them shows, and saves, fights and state are as they were.

@@ -517,7 +517,7 @@ export class App {
     const charItemsScreen = new CharItemsScreen('screen-items', this.gameClient, this.worldCache);
     const socialScreen = new SocialScreen('screen-social', this.gameClient, this.worldCache);
     const craftingScreen = new CraftingScreen('screen-craft', this.gameClient, this.worldCache);
-    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn());
+    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn(), () => this.worldCache.hasFoundHomes());
 
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
     settingsScreen.setArena({ exists: () => this.worldCache.hasArenas(), open: () => socialScreen.openArena() });
@@ -577,6 +577,7 @@ export class App {
     };
     const questLog = new QuestLog(this.gameClient, this.worldCache, showRoom);
     craftingScreen.setShowRoom(showRoom);
+    charItemsScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
     const openRoom = (roomId: string): void => {
       navigate('map');
@@ -681,6 +682,9 @@ export class App {
           else navigate('map');
           break;
         }
+        case 'room':
+          openRoom(target.roomId);
+          break;
         case 'arena':
           socialScreen.openArena(target.arenaId);
           break;

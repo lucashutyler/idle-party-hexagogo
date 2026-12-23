@@ -25,6 +25,11 @@ describe('resolveNotificationNavigation', () => {
     expect(resolveNotificationNavigation(entryFor('boss_rising'))).toEqual({ kind: 'boss' });
   });
 
+  it('opens the room of a home, or Friends when it is not found yet', () => {
+    expect(resolveNotificationNavigation(entryFor('home_invite', { roomId: 'r1', fromUsername: 'Bo' }))).toEqual({ kind: 'room', roomId: 'r1' });
+    expect(resolveNotificationNavigation(entryFor('home_invite', { fromUsername: 'Bo' }))).toEqual({ kind: 'friends' });
+  });
+
   it('opens the season that started, or the one that ended', () => {
     expect(resolveNotificationNavigation(entryFor('season_started'))).toEqual({ kind: 'season', part: 'now' });
     expect(resolveNotificationNavigation(entryFor('season_ended'))).toEqual({ kind: 'season', part: 'past' });
