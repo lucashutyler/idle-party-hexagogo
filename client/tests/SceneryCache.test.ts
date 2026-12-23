@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MapSceneryView } from '@idle-party-rpg/shared';
 import { SceneryCache } from '../src/network/SceneryCache';
+import { viewAddress } from '../src/ui/viewOnly';
 
 function view(mapId: string, rooms = 1): MapSceneryView {
   return { mapId, rooms: Array.from({ length: rooms }, (_, i) => [i, 0, 0]), styles: [{}], placed: [], features: [] };
@@ -9,6 +10,7 @@ function view(mapId: string, rooms = 1): MapSceneryView {
 describe('SceneryCache', () => {
   let answers: Record<string, () => Response>;
   let fetched: string[];
+  let urls: string[];
   let shown: (MapSceneryView | null)[];
   let cache: SceneryCache;
   const answer = (scenery: MapSceneryView | null) => () => new Response(JSON.stringify({ scenery }));
@@ -18,8 +20,10 @@ describe('SceneryCache', () => {
     vi.useFakeTimers();
     answers = {};
     fetched = [];
+    urls = [];
     shown = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url);
       const mapId = url.split('/')[3];
       fetched.push(mapId);
       return (answers[mapId] ?? (() => new Response('', { status: 500 })))();
@@ -31,6 +35,15 @@ describe('SceneryCache', () => {
     cache.destroy();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('asks as the player in the view on a page that shows one', async () => {
+    cache.show('one');
+    history.replaceState(null, '', viewAddress('v 1'));
+    cache.show('two');
+    await settle();
+    history.replaceState(null, '', '/');
+    expect(urls).toEqual(['/api/maps/one/scenery', '/api/maps/two/scenery?watch=v%201']);
   });
 
   it('shows a known map at once, then only what changed', async () => {

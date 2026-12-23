@@ -189,6 +189,8 @@ function isSavedPartyHeading(value: unknown): value is SavedPartyHeading {
   return typeof v?.target === 'string' && typeof v.orderedBy === 'string' && (v.accept === undefined || Array.isArray(v.accept));
 }
 
+/** Has spaces, so no player can be called this. */
+const CRAFT_QUEUE_SENDER = 'your craft queue';
 /** What a double tap gets once the first tap has gone through. */
 export const GIFT_NOT_FOUND = 'Gift not found';
 const GIFT_SWEEP_MS = 60_000;
@@ -2861,6 +2863,7 @@ export class PlayerManager {
     session.getSocialState = () => this.getSocialState(session.username, false);
     session.onXpGained = (xp, levelBefore) => this.creditXp(session, xp, levelBefore);
     session.onCommissionEnded = (job, items, outcome) => this.endCommission(session.username, job, items, outcome);
+    session.onCraftOverflow = (items, gold) => this.mailCraftOverflow(session.username, items, gold);
     session.onQuestNotice = (eventKey, quest, text) => this.notify.notify(session.username, eventKey, {
       title: eventKey === 'quest_ready' ? 'Quest ready' : 'Quest updated',
       body: text,
@@ -5045,6 +5048,16 @@ export class PlayerManager {
     }
   }
 
+  /** Not while they are being suspended: the save already taken may still hold the job, so it would pay twice. */
+  private mailCraftOverflow(username: string, items: readonly ItemStack[], gold: number): void {
+    if (this.suspending.has(username)) return;
+    for (const { itemId, quantity } of items) this.mailboxes.addEntry(username, CRAFT_QUEUE_SENDER, itemId, quantity, { returned: true });
+    this.giveBackGold(username, CRAFT_QUEUE_SENDER, gold, 'gold_refunds');
+    this.saveTogether(username);
+    const what = [...items.map(item => this.contentsLabel(item)), ...(gold > 0 ? [this.contentsLabel({ gold })] : [])].join(', ');
+    this.sessions.get(username)?.addLogEntry(`You couldn't carry all of it. In your mailbox: ${what}.`, 'notice');
+  }
+
   /** A commission job left the crafter's queue: finished, failed or cancelled. */
   private endCommission(crafter: string, job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled'): void {
     if (!job.commission) return;
@@ -5060,9 +5073,8 @@ export class PlayerManager {
       body = `${crafter} cancelled ${recipeName}. Your item and materials are back with you.`;
     } else {
       if (tip > 0) {
-        const crafterSession = this.sessions.get(crafter);
-        crafterSession?.grantGold(tip, 'gold_tips_earned');
-        crafterSession?.addLogEntry(`${owner} tipped you ${tip} gold.`, 'loot');
+        this.giveBackGold(crafter, owner, tip, 'gold_tips_earned');
+        this.sessions.get(crafter)?.addLogEntry(`${owner} tipped you ${tip} gold.`, 'loot');
       }
       const worked = items[0] ? this.itemName(items[0].itemId) : 'your item';
       body = outcome === 'success'
@@ -5107,7 +5119,7 @@ export class PlayerManager {
     if (!session.hasCharacter()) return 'Choose a class before you take a gift';
     if (entry.gold && entry.gold > this.goldRoom(username)) return 'You can\'t carry that much gold. Spend some first.';
     if (entry.itemId && !session.addToInventory(entry.itemId, entry.quantity ?? 1)) return 'Inventory full for that item (max 99)';
-    if (entry.gold) session.grantGold(entry.gold, entry.staffGiftId !== undefined ? 'gold_gifts' : entry.war ? 'gold_guild_rooms' : entry.market ? 'gold_market_earned' : entry.returned ? 'gold_gifts_returned' : 'gold_gifts_received');
+    if (entry.gold) session.grantGold(entry.gold, entry.goldReason ?? (entry.staffGiftId !== undefined ? 'gold_gifts' : entry.war ? 'gold_guild_rooms' : entry.market ? 'gold_market_earned' : entry.returned ? 'gold_gifts_returned' : 'gold_gifts_received'));
 
     this.mailboxes.removeEntry(username, entryId);
     session.noteGiftClaimed(entryId);
@@ -5128,8 +5140,11 @@ export class PlayerManager {
     if (entry.returned && !discard) return 'That gift already came back to you. Take it, or reload the page to throw it away.';
     if (!thrownAway && !returnTo) return 'That gift can\'t be sent back';
 
-    if (thrownAway) this.mailboxes.removeEntry(username, entryId);
-    else if (returnTo) {
+    if (thrownAway) {
+      this.mailboxes.removeEntry(username, entryId);
+      // Other gold in the mail isn't counted as made until it is taken, and an artisan's is still counted as spent.
+      if (entry.returned && entry.gold && entry.goldReason !== 'gold_refunds') this.outcomes?.event([username], 'gold_discarded', entry.gold);
+    } else if (returnTo) {
       this.mailboxes.sendBack(username, entryId, returnTo);
       this.sendStateToPlayer(returnTo);
     }
@@ -5160,12 +5175,12 @@ export class PlayerManager {
   }
 
   /** Into the purse as far as it fits; the rest waits in the mailbox. */
-  private giveBackGold(username: string, fromUsername: string, gold: number, reason: 'gold_trades_returned' | 'gold_tips_returned' | 'gold_market_earned', market?: MailboxEntry['market']): void {
+  private giveBackGold(username: string, fromUsername: string, gold: number, reason: 'gold_trades_returned' | 'gold_tips_returned' | 'gold_tips_earned' | 'gold_refunds' | 'gold_market_earned', market?: MailboxEntry['market']): void {
     if (gold <= 0) return;
     const session = this.suspending.has(username) ? undefined : this.sessions.get(username);
     const fits = session?.hasCharacter() ? Math.min(gold, this.goldRoom(username)) : 0;
     if (fits > 0) session?.grantGold(fits, reason);
-    if (gold > fits) this.mailboxes.addContents(username, fromUsername, { gold: gold - fits }, { returned: true, ...(market ? { market } : {}) });
+    if (gold > fits) this.mailboxes.addContents(username, fromUsername, { gold: gold - fits }, { ...(reason === 'gold_tips_earned' ? { commission: true } : { returned: true }), ...(market ? { market } : { goldReason: reason }) });
     this.saveTogether(username);
   }
 

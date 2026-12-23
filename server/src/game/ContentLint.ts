@@ -184,11 +184,12 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
     shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes: recipes.filter(canStart), items,
     tileTypes: (snapshot.tileTypes ?? []).filter(type => harvestedTypes.has(type.id)), rooms: reachable,
   });
+  const guildPaid = new Set(reachable.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
   const canHappen = (trigger: LoreTrigger): boolean => {
     switch (trigger.kind) {
       case 'room': return foundRooms.has(trigger.roomId);
       case 'monster': return foughtMonsters.has(trigger.monsterId);
-      case 'item': return obtainable.has(trigger.itemId) || bossRewards.has(trigger.itemId);
+      case 'item': return obtainable.has(trigger.itemId) || bossRewards.has(trigger.itemId) || guildPaid.has(trigger.itemId);
       case 'quest': return offered.has(trigger.questId);
       case 'dungeon': return placedDungeons.has(trigger.dungeonId);
     }

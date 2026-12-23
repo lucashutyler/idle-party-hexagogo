@@ -183,6 +183,8 @@ describe('seasons over REST', () => {
     const adviceOn = async (id: string) => (await call('validate_draft', { versionId: id })).advice.join('\n');
     expect(await adviceOn(lossy)).toMatch(/Prizes of the season under way.*champion/);
     expect(await adviceOn(versionId)).not.toContain('Prizes of the season under way');
+    await loop.versionStore.publish(lossy);
+    expect((await loop.deployVersion(lossy) as Json).warnings).toEqual([expect.stringMatching(/season under way gives cosmetic 'champion'/)]);
     const file = JSON.parse(await fs.readFile(path.join(tmpDir, 'data', 'season-standings', 'standings.json'), 'utf8')) as Json;
     expect(file.current.definition.id).toBe('frost');
   });

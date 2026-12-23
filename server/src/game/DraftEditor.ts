@@ -218,10 +218,13 @@ export class DraftEditor {
       const ownSeasons = snapshot.seasons;
       const seasons = this.seasonsOf(snapshot);
       snapshot.seasons = structuredClone(seasons);
+      const ownCosmetics = snapshot.cosmetics;
+      this.cosmeticsOf(snapshot);
       const removed = removeBrokenLinks(snapshot, only);
       if (!own?.length && isDeepStrictEqual(snapshot.tileTypes, kept)) snapshot.tileTypes = own;
       if (!ownBosses && isDeepStrictEqual(snapshot.bossSchedules, bosses)) delete snapshot.bossSchedules;
       if (!ownSeasons && isDeepStrictEqual(snapshot.seasons, seasons)) delete snapshot.seasons;
+      if (!ownCosmetics) delete snapshot.cosmetics;
       if (removed > 0) await this.persist(versionId, snapshot);
       return { success: true, removed };
     });
@@ -490,6 +493,8 @@ export class DraftEditor {
     if (!snapshot.recipes) snapshot.recipes = [];
     const idx = snapshot.recipes.findIndex(r => r.id === id);
     if (idx < 0) return 'Recipe not found.';
+    const shop = snapshot.shops?.find(s => s.services?.some(service => service.recipeId === id));
+    if (shop) return `Cannot delete: recipe is a service of shop "${shop.name}".`;
     const taughtBy = findRecipeTeacher(id, snapshot.items, snapshot.quests ?? []);
     if (taughtBy) return `Cannot delete: recipe is taught by ${taughtBy}.`;
     snapshot.recipes.splice(idx, 1);
@@ -745,7 +750,7 @@ export class DraftEditor {
   /** Restore seed tile types (adds any missing defaults; never removes custom ones). */
   seedTileTypes(versionId: string): Promise<DraftResult<TileTypeDefinition>> {
     return this.editDraft<DraftResult<TileTypeDefinition>>(versionId, async snapshot => {
-      if (!snapshot.tileTypes) snapshot.tileTypes = [];
+      snapshot.tileTypes = this.tileTypesOf(snapshot);
       const existingIds = new Set(snapshot.tileTypes.map(t => t.id));
       for (const seed of SEED_TILE_TYPES) {
         if (!existingIds.has(seed.id)) snapshot.tileTypes.push(seed);
@@ -1294,10 +1299,15 @@ export class DraftEditor {
 
   // --- Design Note CRUD ---
 
+  /** The draft's own, or the live ones a deploy would keep. */
+  private designNotesOf(snapshot: ContentSnapshot): DesignNote[] {
+    return snapshot.designNotes ?? Object.values(this.liveContent().getAllDesignNotes());
+  }
+
   private upsertDesignNoteCore(snapshot: ContentSnapshot, note: DesignNote): string | null {
-    if (!snapshot.designNotes) snapshot.designNotes = [];
-    const idx = snapshot.designNotes.findIndex(n => n.id === note.id);
-    if (idx >= 0) snapshot.designNotes[idx] = note; else snapshot.designNotes.push(note);
+    const notes = snapshot.designNotes = this.designNotesOf(snapshot);
+    const idx = notes.findIndex(n => n.id === note.id);
+    if (idx >= 0) notes[idx] = note; else notes.push(note);
     return null;
   }
 
@@ -1310,10 +1320,10 @@ export class DraftEditor {
   }
 
   private deleteDesignNoteCore(snapshot: ContentSnapshot, id: string): string | null {
-    if (!snapshot.designNotes) snapshot.designNotes = [];
-    const idx = snapshot.designNotes.findIndex(n => n.id === id);
+    const notes = snapshot.designNotes = this.designNotesOf(snapshot);
+    const idx = notes.findIndex(n => n.id === id);
     if (idx < 0) return 'Design note not found.';
-    snapshot.designNotes.splice(idx, 1);
+    notes.splice(idx, 1);
     return null;
   }
 
@@ -1632,7 +1642,7 @@ export class DraftEditor {
 
   // --- Generic dispatch (MCP write tools) ---
 
-  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics, seasons, emotes, timed bosses and scenery to what is live). */
+  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes, cosmetics, seasons, emotes, design notes, timed bosses and scenery to what is live). */
   getContentArray(type: DraftContentType, snapshot: ContentSnapshot): unknown[] {
     switch (type) {
       case 'monsters': return snapshot.monsters;
@@ -1648,7 +1658,7 @@ export class DraftEditor {
       case 'encounters': return snapshot.encounters ?? [];
       case 'tileTypes': return snapshot.tileTypes ?? [];
       case 'skills': return snapshot.skills ?? [];
-      case 'designNotes': return snapshot.designNotes ?? [];
+      case 'designNotes': return this.designNotesOf(snapshot);
       case 'worldEvents': return snapshot.worldEvents ?? [];
       case 'bossSchedules': return this.bossesFor(snapshot);
       case 'mapScenery': return this.mapSceneryOf(snapshot);

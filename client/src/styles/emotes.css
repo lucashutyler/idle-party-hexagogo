@@ -128,7 +128,7 @@ button.room-view-emote {
 .room-view-content:has(> .room-view-emote:not([hidden])) .room-view-header {
   padding-right: 88px;
 }
-.room-view-emote-notice {
+.room-view-notice {
   flex: none;
   margin: 0;
   padding: 8px 10px;
@@ -141,7 +141,7 @@ button.room-view-emote {
   line-height: 1.3;
 }
 /* Kept on the page while empty, or screen readers miss what comes into it. The margin takes back the column's gap. */
-.room-view-emote-notice:empty {
+.room-view-notice:empty {
   margin-top: -12px;
   padding: 0;
   border: 0;
@@ -154,7 +154,7 @@ button.room-view-emote {
 }
 
 @media (max-height: 480px) {
-  .room-view-emote-notice:empty {
+  .room-view-notice:empty {
     margin-top: -6px;
   }
 }

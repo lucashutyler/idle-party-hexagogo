@@ -288,6 +288,15 @@ describe('content advice', () => {
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
   });
 
+  it('counts what a guild room pays as a way to find lore', async () => {
+    const snapshot = makeSnapshot();
+    snapshot.items.push({ id: 'banner', name: 'Banner', rarity: 'common' });
+    snapshot.lore = [{ id: 'won', title: 'Won', text: 'x', triggers: [{ kind: 'item', itemId: 'banner' }] }];
+    expect((await rules(snapshot))['lore-unreachable']).toEqual(['won']);
+    Object.assign(snapshot.world.tiles[1], { defendable: { items: [{ itemId: 'banner', quantity: 1 }] } });
+    expect((await rules(snapshot))['lore-unreachable']).toBeUndefined();
+  });
+
   it('points out a lore page that hangs on a fight, a shop or a dungeon no player can reach', async () => {
     const snapshot = makeSnapshot();
     snapshot.monsters.push({ ...snapshot.monsters[0], id: 'ghost', name: 'Ghost', drops: [{ itemId: 'dropped', chance: 1 }] });

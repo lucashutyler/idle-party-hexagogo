@@ -700,17 +700,17 @@ export class ShopPopup {
           : this.renderSellItems(char.inventory, itemDefs, new Set(char.questKeptItemIds ?? []), state.sellPercent)}</div>`;
 
     const hireToggle = offers.length > 0
-      ? `<button class="shop-toggle-btn${hireActive}" data-mode="hire" data-focus-key="mode:hire">Hire</button>`
+      ? `<button class="shop-toggle-btn${hireActive}" data-mode="hire" aria-pressed="${this.mode === 'hire'}" data-focus-key="mode:hire">Hire</button>`
       : '';
     const servicesToggle = (shop.services?.length ?? 0) > 0
-      ? `<button class="shop-toggle-btn${this.mode === 'services' ? ' active' : ''}" data-mode="services" data-focus-key="mode:services">Services</button>`
+      ? `<button class="shop-toggle-btn${this.mode === 'services' ? ' active' : ''}" data-mode="services" aria-pressed="${this.mode === 'services'}" data-focus-key="mode:services">Services</button>`
       : '';
 
     const cosmeticsToggle = shop.cosmetics
-      ? `<button class="shop-toggle-btn${this.mode === 'cosmetics' ? ' active' : ''}" data-mode="cosmetics" data-focus-key="mode:cosmetics">Looks</button>`
+      ? `<button class="shop-toggle-btn${this.mode === 'cosmetics' ? ' active' : ''}" data-mode="cosmetics" aria-pressed="${this.mode === 'cosmetics'}" data-focus-key="mode:cosmetics">Looks</button>`
       : '';
     const diceToggle = shop.diceTable
-      ? `<button class="shop-toggle-btn${this.mode === 'dice' ? ' active' : ''}" data-mode="dice" data-focus-key="mode:dice">Dice</button>`
+      ? `<button class="shop-toggle-btn${this.mode === 'dice' ? ' active' : ''}" data-mode="dice" aria-pressed="${this.mode === 'dice'}" data-focus-key="mode:dice">Dice</button>`
       : '';
 
     const canSell = this.mode === 'sell'
@@ -721,8 +721,8 @@ export class ShopPopup {
         ${this.headerHtml(shop.name, char.gold)}
         ${this.noticeHtml()}
         <div class="shop-toggle">
-          <button class="shop-toggle-btn${buyActive}" data-mode="buy" data-focus-key="mode:buy">Buy</button>
-          <button class="shop-toggle-btn${sellActive}" data-mode="sell" data-focus-key="mode:sell">Sell</button>
+          <button class="shop-toggle-btn${buyActive}" data-mode="buy" aria-pressed="${this.mode === 'buy'}" data-focus-key="mode:buy">Buy</button>
+          <button class="shop-toggle-btn${sellActive}" data-mode="sell" aria-pressed="${this.mode === 'sell'}" data-focus-key="mode:sell">Sell</button>
           ${hireToggle}
           ${servicesToggle}
           ${cosmeticsToggle}
@@ -907,7 +907,7 @@ export class ShopPopup {
             ${recipe.description ? `<div class="shop-hire-desc">${escapeHtml(recipe.description)}</div>` : ''}
             <div class="shop-hire-stats">${escapeHtml(facts)}</div>
           </div>
-          <button class="item-popup-btn item-popup-btn-primary shop-service-btn" data-recipe-id="${escapeHtml(recipe.id)}" data-focus-key="service:${escapeHtml(recipe.id)}" aria-label="${escapeHtml(recipe.name)}, ${service.price} gold"${tooPoor ? ' disabled' : ''}>${service.price}g</button>
+          <button class="item-popup-btn item-popup-btn-primary shop-service-btn" data-recipe-id="${escapeHtml(recipe.id)}" data-focus-key="service:${escapeHtml(recipe.id)}" aria-label="${escapeHtml(recipe.name)}, ${service.price}g"${tooPoor ? ' disabled' : ''}>${service.price}g</button>
         </div>
       `;
     }).join('');

@@ -1771,8 +1771,11 @@ export class PartyBattleManager {
 
   /** The boss a party staying in this room fights next. One only passing through, stood down or all paid gets the usual fight. */
   private bossToFight(entry: PartyBattleEntry): PartyBattleEntry['boss'] {
-    if (entry.serverParty.hasDestination) return undefined;
-    const boss = this.bossAt(entry.serverParty.tile.id);
+    return entry.serverParty.hasDestination ? undefined : this.bossWaitingIn(entry, entry.serverParty.tile.id);
+  }
+
+  private bossWaitingIn(entry: PartyBattleEntry, tileId: string): PartyBattleEntry['boss'] {
+    const boss = this.bossAt(tileId);
     if (!boss || entry.bossStoodDown === appearanceId(boss)) return undefined;
     const unpaid = this.unpaidFor(entry, boss);
     return unpaid.length > 0 ? { ...boss, unpaid } : undefined;
@@ -1879,7 +1882,7 @@ export class PartyBattleManager {
       hires: combat.players.length - fighters.length,
       place: run
         ? { dungeonId: run.dungeonId, floor: run.currentFloorIndex + 1 }
-        : { tileId: tile.id, zoneId: tile.zone, encounterId: entry.battle?.entryId ?? entry.boss?.schedule.encounterId ?? '' },
+        : { tileId: tile.id, zoneId: tile.zone, encounterId: entry.battle?.entryId ?? entry.boss?.schedule.encounterId ?? '', ...(entry.boss ? { boss: true as const } : {}) },
     });
   }
 
@@ -2429,7 +2432,8 @@ export class PartyBattleManager {
 
   /**
    * An adjacent room on this map that a member has found, the party may enter, and whose forecast is
-   * known to clear the threshold; with none, the same through a door of this room. 'wait' while rooms are still being forecast;
+   * known to clear the threshold; with none, the same through a door of this room. Never one where a timed boss would be the
+   * party's next fight. 'wait' while rooms are still being forecast or only a boss is in the way;
    * 'route' when the route's own next door leads to such a room, so the party only slips away and the route's door step crosses.
    */
   private findRetreatTarget(entry: PartyBattleEntry, battle: OverworldBattle, belowPct: number): RetreatTarget | 'route' | 'wait' | null {
@@ -2440,22 +2444,27 @@ export class PartyBattleManager {
     const here = entry.serverParty.tile;
     const previousId = entry.serverParty.previousTile?.id;
     const epoch = this.content.contentEpoch;
-    const candidates: RetreatCandidate[] = [];
+    const found: RetreatCandidate[] = [];
     for (const tile of grid.getAllNeighbors(here.coord)) {
       if (!tile.isTraversable || tile.id === here.id) continue;
       if (!this.foundByAll(entry.members, tile.id)) continue;
       if (this.checkRoomEntry(entry.members, tile.entryRequirements)) continue;
-      candidates.push({ tile, forecast: svc.get(roomForecastKey(epoch, pk, tile.id)), previous: tile.id === previousId });
+      found.push({ tile, forecast: svc.get(roomForecastKey(epoch, pk, tile.id)), previous: tile.id === previousId });
     }
-    const pick = pickRetreatTarget(candidates, belowPct);
+    const bossless = (rooms: RetreatCandidate[]) => rooms.filter(c => !this.bossWaitingIn(entry, c.tile.id));
+    const pick = pickRetreatTarget(bossless(found), belowPct);
     if (pick.kind === 'target') return { tile: pick.tile };
     if (pick.kind === 'wait') return this.forecastRetreatRooms(pick.unknown, battle, pk) ? 'wait' : null;
 
     const doors = this.doorRetreatCandidates(entry, pk);
     if (this.routeDoorIsSafe(entry, doors, belowPct)) return 'route';
-    const doorPick = pickRetreatTarget(doors, belowPct);
+    const doorPick = pickRetreatTarget(bossless(doors), belowPct);
     if (doorPick.kind === 'target') return { tile: doorPick.tile, door: doors.find(c => c.tile === doorPick.tile)?.door };
-    if (doorPick.kind === 'none') return null;
+    if (doorPick.kind === 'none') {
+      // Holding here would outlast the boss.
+      const opensLater = [...found, ...doors].some(c => this.bossWaitingIn(entry, c.tile.id) && (!c.forecast || isKnownSafe(c, belowPct)));
+      return opensLater ? 'wait' : null;
+    }
     return this.forecastRetreatRooms(doorPick.unknown, battle, pk) ? 'wait' : null;
   }
 
@@ -2512,7 +2521,7 @@ export class PartyBattleManager {
     const doors = this.doorRetreatCandidates(entry, battleKey(battle));
     if (this.routeDoorIsSafe(entry, doors, belowPct)) return false;
     const candidate = doors.find(c => c.tile.id === tileId);
-    return !!candidate && isKnownSafe(candidate, belowPct);
+    return !!candidate && isKnownSafe(candidate, belowPct) && !this.bossWaitingIn(entry, tileId);
   }
 
   /** Queues pre-check forecasts for retreat rooms; false when none could be queued. */
@@ -2570,7 +2579,7 @@ export class PartyBattleManager {
       entry.doorStep = step;
       // Crossing here would start the next fight while the timer is still finishing this retreat.
       setTimeout(() => this.takeRetreatDoor(entry, step), 0);
-    } else if (pending.kind === 'relocate' && target) {
+    } else if (pending.kind === 'relocate' && target && !this.bossWaitingIn(entry, target.id)) {
       this.stopRouteForRetreat(entry, from);
       entry.serverParty.retreatTo(target);
       entry.retreatHold = { tileId: target.id };

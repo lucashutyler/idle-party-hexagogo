@@ -13,8 +13,8 @@ export interface FightOutcome {
   /** The players in the fight; hires are only counted. */
   fighters: readonly OutcomeFighter[];
   hires: number;
-  /** A floor of a dungeon, or a room and the encounter table entry the pack came from. */
-  place: { dungeonId: string; floor: number } | { tileId: string; zoneId: string; encounterId: string };
+  /** A floor of a dungeon, or a room and the encounter table entry the pack came from, with `boss` when a timed boss stood in for the room's own monsters. */
+  place: { dungeonId: string; floor: number } | { tileId: string; zoneId: string; encounterId: string; boss?: true };
 }
 
 /** Hears what happened in the game, after it happened. Implementations never throw. See docs/architecture/analytics.md → Game totals. */
