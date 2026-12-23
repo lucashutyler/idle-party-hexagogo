@@ -1,4 +1,4 @@
-import { VIEW_PARAM } from '@idle-party-rpg/shared';
+import { VIEW_PARAM, WATCH_PARAM } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { showMapToast } from './MapToast';
 
@@ -9,6 +9,12 @@ export const VIEW_ONLY_TABS_HIDDEN: ReadonlySet<string> = new Set(['chat', 'sett
 
 export function viewIdFromAddress(search = window.location.search): string | null {
   return new URLSearchParams(search).get(VIEW_PARAM) || null;
+}
+
+/** Added to a page load that must answer about the player in the view, not the admin looking. */
+export function watchQuery(): string {
+  const viewId = viewIdFromAddress();
+  return viewId ? `?${WATCH_PARAM}=${encodeURIComponent(viewId)}` : '';
 }
 
 export function viewAddress(viewId: string): string {

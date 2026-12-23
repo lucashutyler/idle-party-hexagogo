@@ -158,6 +158,7 @@ export class NotificationService {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }
     }
+    if (def.fleeting) return;
     for (const channel of summarised) this.addToDigest(username, channel, entry);
   }
 

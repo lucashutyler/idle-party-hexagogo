@@ -31,7 +31,7 @@ const VISIBLE_STATE = [
   'party', 'battle', 'unlocked', 'mapSize', 'currentMapId', 'otherPlayers', 'combatLog', 'battleCount', 'character', 'zone', 'zoneName',
   'itemDefinitions', 'setDefinitions', 'shopDefinition', 'cosmetics', 'victoryPose', 'diceStakedToday', 'sellPercent', 'bagSellPercent', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
-  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'bosses', 'xpGauge', 'guildWarRooms',
+  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'bosses', 'worldEvents', 'xpGauge', 'guildWarRooms',
   'dungeonFinder', 'dungeonFinderNote',
 ] as const satisfies readonly (keyof ServerStateMessage)[];
 
@@ -149,6 +149,14 @@ export class PlayerWatch {
   /** Whom this admin is looking at through an open view, for what the page loads besides the socket. */
   usernameViewedIn(viewId: string, email: string | undefined): string | undefined {
     return this.open.has(viewId) && !this.endReason(viewId, email) ? this.log.find(viewId)?.username : undefined;
+  }
+
+  /** Whose game a page load is about: the view it names and no other, else the admin's own, else a view they have open. */
+  sessionForPage(requestUrl: string, username: string, email: string | undefined): PlayerSession | undefined {
+    const viewId = viewIdOf(requestUrl);
+    if (!viewId) return this.deps.playerManager().getSessionByUsername(username) ?? this.sessionViewedBy(email);
+    const viewed = this.usernameViewedIn(viewId, email);
+    return viewed === undefined ? undefined : this.sessionOf(viewed);
   }
 
   /** A view that may still be open follows the player; a finished one keeps the name it was logged under. */
