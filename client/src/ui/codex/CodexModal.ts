@@ -184,7 +184,7 @@ export class CodexModal {
           <input type="search" class="items-search-input codex-search" placeholder="Search the Codex" aria-label="Search the Codex" />
           <select class="items-sort-select codex-sort" aria-label="Sort by"></select>
         </div>
-        <div class="codex-body"></div>
+        <div class="codex-body" tabindex="0" role="group" aria-label="Codex page"></div>
       </div>
     `;
     document.body.appendChild(overlay);
