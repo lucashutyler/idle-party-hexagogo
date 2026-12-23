@@ -66,10 +66,8 @@ export class SceneryLayer {
     return this.view.usualGround;
   }
 
-  /** Undefined when the content has no tints at all, null when none fits this type. */
-  tintOf(type: string): string | null | undefined {
-    const { tints } = this.view;
-    return tints && (tints.find(tint => tint.types.includes(type))?.color ?? null);
+  tintOf(type: string): string | undefined {
+    return this.view.tints?.find(tint => tint.types.includes(type))?.color;
   }
 
   get hidesShores(): boolean {

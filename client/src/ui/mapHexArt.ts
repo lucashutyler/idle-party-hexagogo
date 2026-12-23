@@ -1,7 +1,6 @@
 import { HEX_SIZE } from '@idle-party-rpg/shared';
 import type { TileTypeLook } from '@idle-party-rpg/shared';
 import type { BakeRoom } from './MapBaker';
-import { legacyCityArt } from './legacyLooks';
 import type { LookBook } from './tileLooks';
 
 const BUILT_IN_GROUND = 'plains';
@@ -39,8 +38,6 @@ export function hexArt(room: BakeRoom, looks: LookBook, usual?: string): HexArt 
   room.neighbors.forEach((n, d) => {
     if (n && look.shore?.types.includes(n.type)) shore |= 1 << d;
   });
-  const legacy = looks.isAuthored(room.type) ? undefined : legacyCityArt(room);
-  if (legacy) return { ...legacy, shore };
   if (look.as !== 'stamp') return { ground: room.type, shore, landmark: false };
   const ground = look.ground ?? commonest(room.neighbors, looks) ?? usual;
   return { ...(ground ? { ground } : {}), shore, landmark: true, ...(look.varied ? { feature: true } : {}) };
