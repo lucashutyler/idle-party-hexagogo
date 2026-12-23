@@ -3320,8 +3320,6 @@ button.room-status-chip:active {
   display: flex;
   flex-direction: column;
   padding: 16px;
-  /* hidden (not auto) so the party list is the sole scroll region — keeps
-   * the header and action buttons pinned instead of scrolling them away. */
   overflow: hidden;
   gap: 12px;
 }
@@ -3426,12 +3424,6 @@ button.room-status-chip:active {
   flex-direction: column;
   gap: 12px;
   margin: 8px 0;
-  /* The party list is the bounded scroll region: it shrinks (and scrolls
-   * internally) when there are too many players to fit, so the popup never
-   * grows past its container and shoves the action buttons off-screen. */
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
 }
 .room-party-other-label {
   font-size: var(--fs-xs);

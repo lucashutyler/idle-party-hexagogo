@@ -51,6 +51,12 @@ describe('previewRoomLock', () => {
     expect(previewRoomLock({ minLevel: 50 }, makeState({ noCharacter: true }))).toBeNull();
   });
 
+  it('opens for an enhanced copy of the item', () => {
+    for (const key of ['lantern', 'lantern~u1', 'lantern~sruby', 'lantern~eflame']) {
+      expect(previewRoomLock({ requiredItemId: 'lantern' }, makeState({ equipment: { relic: key } }))).toBeNull();
+    }
+  });
+
   it("lists every way the viewer falls short: item, level, then each quest", () => {
     const reqs: RoomEntryRequirements = { requiredItemId: 'lantern', minLevel: 8, requiredQuestIds: ['q1', 'q2', 'q3'] };
     const state = makeState({ level: 3, completed: ['q2'] });

@@ -7,6 +7,7 @@ import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderForecastPopover, renderForecastRing } from './ForecastChip';
 import { forecastHeadline } from '../combat/ForecastFormat';
 import { renderAssetImg, roomBackdropUrls } from './assets';
+import { watchOverflow } from './scrollHint';
 import { deferWhilePressed, setHtml } from './render';
 import { WANTS_PARTY_TEXT, playerBadgesHtml, taggedNameHtml } from './guildTag';
 import { ROOM_EFFECT_ICON } from './worldEffects';
@@ -65,6 +66,7 @@ export class RoomView {
   private forecastProvider?: RoomForecastProvider;
   private shownForecastTileId: string | null = null;
   private forecastExpanded = false;
+  private stopWatchingOverflow = (): void => {};
 
   constructor(
     parent: HTMLElement,
@@ -208,6 +210,7 @@ export class RoomView {
     bringToFront(this.overlay, () => this.hide(), { view: 'room' });
     this.initForecastSlot();
     if (this.guildRoom) this.updateGuildRoom(this.guildRoom);
+    this.watchScrolling();
 
     // If we just transitioned from a remote popup at this same tile, animate
     // the modal expanding from compact → full ("you have arrived").
@@ -271,20 +274,19 @@ export class RoomView {
           <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
           <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unnamed Room')}</div>
         </div>
-        ${this.forecastSlotHtml()}
-        ${this.metMonstersHtml()}
-        ${this.effectsHtml()}
-        ${this.stationHtml()}
-        ${this.guildRoomSlotHtml()}
-        <div class="room-view-here-label">You are here</div>
-        <div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
-          ${partySection}
-          ${otherSection}
-        </div>
-        <div class="room-view-actions">
-          ${stopButton}
-          ${actionButtons}
-        </div>
+        ${this.infoHtml(`
+          ${this.forecastSlotHtml()}
+          ${this.metMonstersHtml()}
+          ${this.effectsHtml()}
+          ${this.stationHtml()}
+          ${this.guildRoomSlotHtml()}
+          <div class="room-view-here-label">You are here</div>
+          <div class="room-view-parties" role="group" aria-label="Players here">
+            ${partySection}
+            ${otherSection}
+          </div>
+        `)}
+        ${this.actionsHtml(stopButton + actionButtons)}
       </div>
     `;
 
@@ -325,7 +327,7 @@ export class RoomView {
       : '';
     const otherBoxes = grouped.others.map(g => this.renderPartyBox(g.members, null, 'room-party-other', g.dungeonName)).join('');
     const partiesBlock = (mineBox || otherBoxes)
-      ? `<div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
+      ? `<div class="room-view-parties" role="group" aria-label="Players here">
            ${mineBox}
            ${otherBoxes ? `<div class="room-party-other-label">Other parties here</div>${otherBoxes}` : ''}
          </div>`
@@ -342,17 +344,21 @@ export class RoomView {
 
     this.modal.innerHTML = `
       <button class="room-view-close" aria-label="Close">×</button>
-      <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
-      <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
-      ${lockBlock}
-      ${this.forecastSlotHtml()}
-      ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.stationHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
-      ${partiesBlock}
-      ${undiscoveredNote}
-      <div class="room-view-actions">
+      <div class="room-view-header">
+        <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
+        <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
+      </div>
+      ${this.infoHtml(`
+        ${lockBlock}
+        ${this.forecastSlotHtml()}
+        ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.stationHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
+        ${partiesBlock}
+        ${undiscoveredNote}
+      `)}
+      ${this.actionsHtml(`
         ${info.isTraversable && !blocked ? `<button class="room-view-action room-view-action-go">Go to room</button>` : ''}
         <button class="room-view-action room-view-action-cancel">Close</button>
-      </div>
+      `)}
     `;
 
     this.modal.querySelector('.room-view-close')!.addEventListener('click', () => this.hide());
@@ -370,6 +376,20 @@ export class RoomView {
         }
       });
     }
+  }
+
+  private infoHtml(content: string): string {
+    return `<div class="room-view-part room-view-part-info"><div class="room-view-info" role="group" aria-label="About this room">${content}</div></div>`;
+  }
+
+  private actionsHtml(buttons: string): string {
+    return `<div class="room-view-part"><div class="room-view-actions">${buttons}</div></div>`;
+  }
+
+  private watchScrolling(): void {
+    this.stopWatchingOverflow();
+    const stops = ['.room-view-info', '.room-view-actions'].map(part => watchOverflow(this.modal.querySelector<HTMLElement>(part)!));
+    this.stopWatchingOverflow = () => stops.forEach(stop => stop());
   }
 
   private forecastSlotHtml(): string {

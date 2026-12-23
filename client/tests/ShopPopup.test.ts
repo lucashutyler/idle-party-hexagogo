@@ -310,6 +310,14 @@ describe('ShopPopup', () => {
       expect(t.q('.item-popup-set-piece.owned')?.textContent).toContain('Gem');
     });
 
+    it('re-renders when an enhanced copy of a set piece arrives', () => {
+      const sets = { staff_set: { id: 'staff_set', name: 'Staff Set', itemIds: ['oak_staff', 'gem'], breakpoints: [] } };
+      const t = setup({ gold: 100, sets, inventory: {}, equipment: { mainhand: null, offhand: null } });
+      t.square('oak_staff').click();
+      t.push({ inventory: { 'gem~u1': 1 } });
+      expect(t.q('.item-popup-set-piece.owned')?.textContent).toContain('Gem');
+    });
+
     it('re-renders when the player can no longer afford the item', () => {
       const t = setup({ gold: 100 });
       t.square('iron_battleaxe').click();

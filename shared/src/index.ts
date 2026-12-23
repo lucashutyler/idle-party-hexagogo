@@ -477,6 +477,8 @@ export {
   hasUnequipped,
   ownsItem,
   getEquippedItemIds,
+  getEquippedBaseIds,
+  holdsAnyCopy,
   getOwnedItemIds,
   listUnequippedEntries,
 } from './systems/InventoryView.js';
@@ -762,6 +764,7 @@ export {
   mergeSetBonusesIntoEquip,
   getSetInfoForItem,
   getSetsForItem,
+  getSetsWithPieces,
   getSetBonusText,
   getSetDisplayName,
   setAppliesToClass,
@@ -967,6 +970,7 @@ export {
   distinctClassProblems,
   distinctClassRuleText,
   validateDungeonEntry,
+  takesPlainCopy,
   rollDungeonRewards,
   rewardAppliesToClass,
 } from './systems/DungeonTypes.js';
@@ -981,6 +985,7 @@ export type {
   DungeonRunResult,
   DungeonLoot,
   DungeonLootItem,
+  DungeonEntryItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
 

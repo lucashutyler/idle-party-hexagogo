@@ -13,8 +13,10 @@ import {
   QUEST_MAIN_DETAIL,
   QUEST_READY_DETAIL,
   ROOM_ICONS,
+  UNKNOWN_DOOR_TEXT,
   actionLabel,
   actionShortLabel,
+  compactActions,
   getRoomActions,
   lockTravel,
   questMarks,
@@ -222,6 +224,35 @@ describe('actionLabel', () => {
       'Enter Crystal Caves',
       'Travel to Darkwood Gate',
     ]);
+  });
+});
+
+describe('exits to rooms the player has not found', () => {
+  const room = { transitions: [{ mapId: 'forest', tileId: 'gate' }, { mapId: 'sewers', tileId: 'nameless' }] };
+
+  it('hide the name when the lookups know what is found', () => {
+    const actions = getRoomActions(room, { ...lookups, isRoomFound: id => id === 'nameless' });
+    expect(actions.map(({ name }) => name)).toEqual([UNKNOWN_DOOR_TEXT, 'The Sewers']);
+    expect(actions.map(actionLabel)).toEqual(["Travel to a room you haven't found", 'Travel to The Sewers']);
+  });
+
+  it('keep the name without that lookup, as in the party\'s own room', () => {
+    expect(getRoomActions(room, lookups).map(({ name }) => name)).toEqual(['Darkwood Gate', 'The Sewers']);
+  });
+});
+
+describe('compactActions', () => {
+  const kinds = (actions: ReturnType<typeof getRoomActions>) => compactActions(actions).shown.map(({ kind, targetId }) => targetId || kind);
+
+  it('shows three, counts the rest and makes one of several exits, an open one first', () => {
+    const transitions = [{ mapId: 'forest', tileId: 'gate' }, { mapId: 'sewers', tileId: 'nameless' }];
+    const exits = lockTravel(getRoomActions({ transitions }, lookups), { transitions }, link => link.tileId === 'gate');
+    expect(kinds(exits)).toEqual(['nameless']);
+    expect(compactActions(exits).more).toBe(0);
+    const full = getRoomActions({ npcId: 'mira', shopId: 'store', dungeonId: 'caves', waypoint: { cost: 0 }, transitions }, lookups);
+    expect(kinds(full)).toEqual(['mira', 'store', 'caves']);
+    expect(compactActions(full).more).toBe(2);
+    expect(compactActions([])).toEqual({ shown: [], more: 0 });
   });
 });
 

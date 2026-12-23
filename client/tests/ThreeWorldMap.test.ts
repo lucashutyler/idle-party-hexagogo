@@ -738,6 +738,7 @@ describe('ThreeWorldMap overlays', () => {
     const map = new ThreeWorldMap(container, await makeCache([{ ...door, id: 't-home', col: 0, name: 'Home', transitions: [] }, door, vault]));
     map.applyServerState(makeState({ unlocked: ['t-home', 't-door'], otherPlayers: [] }));
     expect(hoverRoom(container, 1, 0)).toEqual(['Zone: Door', "🌀 A door to a room you haven't found"]);
+    expect(map.describeRoom({ col: 1, row: 0 })).toContain("A door to a room you haven't found");
     map.applyServerState(makeState({ unlocked: ['t-home', 't-door', 't-vault'], otherPlayers: [] }));
     expect(hoverRoom(container, 1, 0)).toEqual(['Zone: Door', '🌀 Vault']);
   });

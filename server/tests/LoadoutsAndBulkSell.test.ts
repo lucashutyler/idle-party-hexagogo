@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HexGrid, HexTile, MAX_GOLD, MAX_LOADOUTS, MAX_LOADOUT_NAME_LENGTH, MAX_SELL_LINES, MAX_STACK, offsetToCube } from '@idle-party-rpg/shared';
+import { HexGrid, HexTile, MAX_GOLD, MAX_LOADOUTS, MAX_LOADOUT_NAME_LENGTH, MAX_SELL_LINES, MAX_STACK, itemTableOf, offsetToCube, resolveItemVariant } from '@idle-party-rpg/shared';
 import type { ItemDefinition, QuestDefinition } from '@idle-party-rpg/shared';
 import { PlayerSession } from '../src/game/PlayerSession.js';
 import { BLOCKED_NAME_REFUSAL } from '../src/auth/nameFilter.js';
@@ -20,6 +20,8 @@ const KEY_QUEST: QuestDefinition = {
 
 async function knight(inventory: Record<string, number>) {
   const content = itemRulesContent({ items: ITEMS, quests: { q_key: KEY_QUEST } });
+  content.getItem = id => resolveItemVariant(id, key => ITEMS[key]);
+  content.itemTable = () => itemTableOf(content.getItem);
   const session = await enterAsKnight(itemRulesManager(content, ['hero']), 'hero', inventory);
   return { session, content };
 }
@@ -134,6 +136,20 @@ describe('loadouts', () => {
     session.handleEquipItem('boots');
     session.getCurrentPath = () => [{ requiredItemId: 'boots' } as HexTile];
     expect(session.handleApplyLoadout(id)).toMatchObject({ skipped: [{ name: 'Test boots', reason: 'locked' }] });
+    expect(worn(session).foot).toBe('boots');
+  });
+
+  it('keeps on an enhanced copy of what the room needs, however it would come off', async () => {
+    const { session } = await knight({ 'boots~u1': 1, boots: 1 });
+    const barefoot = save(session, 'Barefoot');
+    session.handleEquipItem('boots');
+    const plain = save(session, 'Plain');
+    session.handleEquipItem('boots~u1');
+    session.getCurrentPath = () => [{ requiredItemId: 'boots' } as HexTile];
+    expect(session.handleUnequipItem('foot')).toEqual({ success: false, lockedByTile: true });
+    expect(session.handleApplyLoadout(barefoot)).toMatchObject({ skipped: [{ name: 'Test boots +1', reason: 'locked' }] });
+    expect(worn(session).foot).toBe('boots~u1');
+    expect(session.handleApplyLoadout(plain)).toMatchObject({ skipped: [] });
     expect(worn(session).foot).toBe('boots');
   });
 
