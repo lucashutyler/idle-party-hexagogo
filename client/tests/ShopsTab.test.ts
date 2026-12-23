@@ -76,6 +76,31 @@ describe('the shop form', () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it('has no dice table until one is ticked, and saves only one that takes gold in', async () => {
+    const shop: ShopDefinition = { id: 'store', name: 'Store', inventory: [] };
+    open(shop);
+    expect([field('#shf-dice').checked, field('#shf-dice-fields').style.display]).toEqual([false, 'none']);
+    field('#shf-dice').checked = true;
+    field('#shf-dice').dispatchEvent(new Event('change'));
+    type('#shf-dice-stakes', '5, 20');
+    type('#shf-dice-dailyStakeLimit', '200');
+    expect(field('#shf-dice-note').textContent).toBe('Of every 100 gold staked, players lose about 17 on Under 7 or Over 7 and 17 on Exactly 7.');
+    type('#shf-dice-evenPays', '3');
+    expect(field('#shf-dice-note').textContent).toContain('"Under 7 and Over 7 pay" must be more than 1 and less than 2.28');
+    field('#shf-save').click();
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('"Under 7 and Over 7 pay" must be'));
+    expect(put).not.toHaveBeenCalled();
+    type('#shf-dice-evenPays', '2');
+    field('#shf-save').click();
+    const diceTable = { stakes: [5, 20], dailyStakeLimit: 200, evenPays: 2, sevenPays: 5 };
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith({ ...shop, diceTable }));
+    put.mockClear();
+    open({ ...shop, diceTable });
+    field('#shf-dice').checked = false;
+    field('#shf-save').click();
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith(shop));
+  });
+
   it('never takes a number it cannot read for an empty box', () => {
     open({ id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 45 }, { itemId: 'rope' }], markupPercent: 400, buybackPercent: 40, services: [{ recipeId: 'hone', price: 30 }] });
     mistype('#shf-markupPercent');

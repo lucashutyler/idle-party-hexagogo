@@ -103,6 +103,7 @@ export const ANALYTICS_ACTIONS = {
   destroy_items: 'Destroy items',
   shop_buy: 'Buy from a shop',
   buy_cosmetic: 'Buy a dye or companion',
+  play_dice: 'Roll the dice',
   set_cosmetics: 'Change their look',
   shop_sell: 'Sell to a shop',
   shop_sell_many: 'Sell several items at once',

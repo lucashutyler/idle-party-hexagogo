@@ -112,3 +112,16 @@ describe('WorldCache.foundDungeons', () => {
     expect(cache.foundDungeons([])).toEqual([]);
   });
 });
+
+describe('WorldCache.hasDice', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([[true, { hasDice: true }], [false, {}]])('is %s when the only shop is %o', async (expected, extra) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/world'
+      ? { startTile: { col: 0, row: 0 }, maps: [], tiles: [], shops: { den: { id: 'den', name: 'Den', sellsItems: false, hiresHenchmen: false, ...extra } } }
+      : {})));
+    const cache = new WorldCache();
+    await cache.loadWorld();
+    expect(cache.hasDice()).toBe(expected);
+  });
+});

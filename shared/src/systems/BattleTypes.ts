@@ -40,6 +40,7 @@ import type {
   ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './CutsceneTypes.js';
 import type { ClientRequestLoreMessage, ServerLorePageMessage } from './LoreTypes.js';
+import type { ClientPlayDiceMessage, ServerDiceResultMessage } from './DiceTypes.js';
 import type { ClientBuyCosmeticMessage, ClientSetCosmeticsMessage, OwnCosmetics, PlayerLook, WornNames } from './CosmeticTypes.js';
 import type {
   ClientRequestThemeSubmissionsMessage, ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ServerThemeSubmissionsMessage,
@@ -232,6 +233,8 @@ export interface ServerStateMessage {
   shopDefinition?: PricedShop;
   /** Absent while there are none in this world. */
   cosmetics?: OwnCosmetics;
+  /** Gold staked at dice today, over every table. Absent: none, or no dice table here. */
+  diceStakedToday?: number;
   /** What selling pays right here, as a percent of an item's value. Absent: 100. */
   sellPercent?: number;
   /** What it pays away from this shop. Absent: the same as here. */
@@ -563,6 +566,7 @@ export type ServerMessage =
   | ServerGuildListMessage
   | ServerMarketPageMessage
   | ServerMarketResultMessage
+  | ServerDiceResultMessage
   | ServerGuildLeaderboardMessage
   | ServerDungeonRecordsMessage
   | ServerChatRemovedMessage
@@ -873,6 +877,7 @@ export type ClientMessage =
   | ClientGoToPlayerMessage
   | ClientShopBuyMessage
   | ClientBuyCosmeticMessage
+  | ClientPlayDiceMessage
   | ClientSetCosmeticsMessage
   | ClientShopSellMessage
   | ClientShopSellManyMessage

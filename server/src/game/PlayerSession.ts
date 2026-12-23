@@ -22,6 +22,12 @@ import {
   itemSellValue,
   activeEconomy,
   pricedShop,
+  DICE_BETS,
+  diceBetWins,
+  dicePays,
+  diceWinnings,
+  isDiceBet,
+  MAX_GOLD,
   salePercent,
   EQUIP_SLOTS,
   isTwoHandedEquipped,
@@ -164,6 +170,7 @@ import type {
   SetLook,
   PricedShop,
   ClientSetCosmeticsMessage,
+  ServerDiceResultMessage,
   CosmeticDefinition,
   OwnCosmetics,
   PlayerLook,
@@ -218,6 +225,8 @@ import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shar
 import { ContactBook, withRenamedUser } from './social/ContactBook.js';
 import { renamed } from './UsernameKeyed.js';
 import { Wardrobe } from './cosmetics/Wardrobe.js';
+import { DiceLedger, rollDice } from './DiceLedger.js';
+import type { RollDice } from './DiceLedger.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/CutsceneIndex.js';
@@ -321,6 +330,7 @@ export class PlayerSession {
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
   private wardrobe = new Wardrobe();
+  private dice = new DiceLedger();
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
   private harvestReadyAt = new Map<string, number>();
@@ -1163,6 +1173,27 @@ export class PlayerSession {
     return null;
   }
 
+  /** Why nothing was rolled, or the roll, already paid. */
+  playDice(stake: number, bet: unknown, seenPays: number, roll: RollDice = rollDice): string | ServerDiceResultMessage {
+    if (!this.character) return 'Pick a class first.';
+    const table = this.getPricedShop()?.diceTable;
+    if (!table) return 'No dice table here';
+    if (!isDiceBet(bet) || !table.stakes.includes(stake)) return 'This table doesn\'t take that bet';
+    if (dicePays(table, bet) < seenPays) return 'This table pays less than when you looked. Nothing was rolled.';
+    if (this.dice.stakedToday() + stake > table.dailyStakeLimit) return 'That is more than you can still stake today';
+    if (this.getGold() < stake) return 'Not enough gold';
+    const winnings = diceWinnings(table, bet, stake);
+    if (this.getGold() - stake + winnings > MAX_GOLD) return 'Your purse has no room for a win. Nothing was rolled.';
+
+    this.deductGold(stake, 'gold_dice_staked');
+    this.dice.add(stake);
+    const dice = roll();
+    const won = diceBetWins(bet, dice);
+    const paid = won ? this.grantGold(winnings, 'gold_dice_won') : 0;
+    this.addLogEntry(`Dice: ${dice[0]} and ${dice[1]}. You staked ${stake} gold on ${DICE_BETS[bet].label} and ${won ? `got ${paid} back` : 'lost it'}.`, won ? 'victory' : 'battle');
+    return { type: 'dice_result', dice, bet, stake, paid };
+  }
+
   getShopServiceRecipes(): Record<string, RecipeDefinition> | undefined {
     const services = this.getCurrentShop()?.services;
     if (!services?.length) return undefined;
@@ -1537,6 +1568,7 @@ export class PlayerSession {
     const recap = this.pendingRecap ? this.recapBlock(this.pendingRecap) : {};
     const social = this.getSocialState?.();
     const sell = this.sellPercents();
+    const shopDefinition = this.getPricedShop();
 
     return {
       ...recap,
@@ -1555,7 +1587,8 @@ export class PlayerSession {
       social,
       itemDefinitions: this.getOwnedItemDefinitions(setDefs, social),
       setDefinitions: setDefs,
-      shopDefinition: this.getPricedShop(),
+      shopDefinition,
+      diceStakedToday: (shopDefinition?.diceTable && this.dice.stakedToday()) || undefined,
       sellPercent: sell.here === 100 ? undefined : sell.here,
       bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
       cosmetics: this.ownCosmetics(),
@@ -2882,6 +2915,7 @@ export class PlayerSession {
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
       cosmetics: this.wardrobe.toSave(),
+      dice: this.dice.toSave(),
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
@@ -3056,6 +3090,7 @@ export class PlayerSession {
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
     session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
     session['wardrobe'] = Wardrobe.fromSave(data.cosmetics);
+    session['dice'] = DiceLedger.fromSave(data.dice);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
