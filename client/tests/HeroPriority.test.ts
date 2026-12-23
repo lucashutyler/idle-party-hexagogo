@@ -51,6 +51,7 @@ function setup(loadout: object, skills: Record<string, SkillDefinition> = CATALO
   } as unknown as GameClient;
   const worldCache = {
     getSkillContent: () => ({ skills }),
+    getEmotes: () => [],
     getSlotSchedule: () => [{ type: 'active', unlocksAtLevel: 1 }, { type: 'active', unlocksAtLevel: 1 }, { type: 'active', unlocksAtLevel: 1 }],
     getSkill: (id: string) => skills[id] ?? null,
     hasServerSkillCatalog: () => serverCatalog,

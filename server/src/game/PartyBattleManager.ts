@@ -1705,7 +1705,7 @@ export class PartyBattleManager {
     const floor = this.currentDungeonFloor(entry);
     const roster = this.buildPartyCombatants(partyId);
     const players = entry.dungeonRun ? roster.filter(p => !p.isHenchman) : roster;
-    entry.looks = gatherLooks(players, username => this.getSession(username)?.getSetLook());
+    entry.looks = gatherLooks(players, username => this.getSession(username)?.getCombatLook());
     const zone = entry.serverParty.tile.zone;
     entry.battle = undefined;
     entry.boss = undefined;

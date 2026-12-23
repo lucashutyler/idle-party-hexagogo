@@ -59,6 +59,8 @@ export interface UnitStatics {
   tier?: MonsterTier;
   /** Real players only. */
   setLook?: SetLook;
+  /** Real players only: the emote they do after a win. */
+  pose?: string;
 }
 
 export interface SkillStatics {
@@ -507,6 +509,7 @@ export class CombatPlayback {
         levelSource: u.levelSource,
         tier: u.tier,
         setLook: u.setLook,
+        pose: u.pose,
       });
       for (const s of u.skills ?? []) {
         this.skillStaticMap.set(`${key}:${s.id}`, {

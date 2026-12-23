@@ -65,6 +65,9 @@ export const NEW_CONTACT_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_00
 export const NEW_CONTACT_LIMIT_REFUSAL = 'You\'ve messaged a lot of new players. Try again in a few minutes.';
 export const REACTION_LIMITS: readonly RequestLimit[] = [{ limit: 10, windowMs: 10_000 }, { limit: 40, windowMs: 60_000 }];
 export const REACTION_LIMIT_REFUSAL = 'You\'re reacting too fast. Wait a few seconds.';
+/** Each one also counts as a chat message. */
+export const EMOTE_LIMIT: RequestLimit = { limit: 3, windowMs: 10_000 };
+export const EMOTE_LIMIT_REFUSAL = 'That\'s a lot of emotes. Wait a few seconds.';
 
 const PRUNE_EVERY_MS = 60_000;
 

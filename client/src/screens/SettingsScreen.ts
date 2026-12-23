@@ -22,6 +22,8 @@ import { DAMAGE_NUMBER_OPTIONS, savedDamageNumbers, setDamageNumbers } from '../
 import type { DamageNumbersId } from '../ui/damageNumbers';
 import { savedGearEffects, setGearEffects } from '../ui/gearEffects';
 import type { GearEffectsId } from '../ui/gearEffects';
+import { savedEmotes, setEmotes } from '../ui/emoteSetting';
+import type { EmotesId } from '../ui/emoteSetting';
 import { MOTION_OPTIONS, savedMotion, setMotion } from '../ui/motion';
 import type { MotionId } from '../ui/motion';
 import { openThemePicker, savedThemeName } from '../ui/ThemePicker';
@@ -210,6 +212,7 @@ export class SettingsScreen implements Screen {
           ${colorVisionRow()}
           ${themeRow()}
           ${deviceOptionRow('gear-effects', tHtml('settings.gearEffects'), [{ id: 'on', label: tHtml('settings.gearEffects.on') }, { id: 'off', label: tHtml('settings.gearEffects.off') }], savedGearEffects(), tHtml('settings.gearEffects.sub'))}
+          ${deviceOptionRow('emotes', tHtml('settings.emotes'), [{ id: 'on', label: tHtml('settings.emotes.on') }, { id: 'off', label: tHtml('settings.emotes.off') }], savedEmotes(), tHtml('settings.emotes.sub'))}
           ${deviceOptionRow('numbers', 'Damage numbers', DAMAGE_NUMBER_OPTIONS, savedDamageNumbers(), 'Show damage, healing and shield amounts over fighters. Words like DODGE always show. Saved on this device.')}
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
           ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
@@ -239,6 +242,7 @@ export class SettingsScreen implements Screen {
     this.wireSegments(overlay.querySelector('.settings-option-row-colours'), btn => setColorVision(btn.dataset.choice as ColorVisionId));
     this.wireSegments(overlay.querySelector('.settings-option-row-numbers'), btn => setDamageNumbers(btn.dataset.choice as DamageNumbersId));
     this.wireSegments(overlay.querySelector('.settings-option-row-gear-effects'), btn => setGearEffects(btn.dataset.choice as GearEffectsId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-emotes'), btn => setEmotes(btn.dataset.choice as EmotesId));
     this.wireSegments(overlay.querySelector('.settings-option-row-motion'), btn => setMotion(btn.dataset.choice as MotionId));
     this.wireSegments(overlay.querySelector('.settings-option-row-arrivals'), btn => setArrivalNotices(btn.dataset.choice as ArrivalNoticesId));
     this.wireSegments(overlay.querySelector('.settings-option-row-suggestions'), btn => setPartySuggestions(btn.dataset.choice as PartySuggestionsId));

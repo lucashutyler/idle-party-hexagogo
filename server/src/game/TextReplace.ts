@@ -22,6 +22,7 @@ export const REPLACE_TEXT_FIELDS = {
   lore: ['title', 'text', 'series'],
   themes: ['name', 'description'],
   cosmetics: ['name', 'description'],
+  emotes: ['name', 'line'],
   guildPerks: ['name', 'description'],
 } as const;
 

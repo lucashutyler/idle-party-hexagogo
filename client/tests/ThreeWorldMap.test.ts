@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cubeToPixel, offsetToCube } from '@idle-party-rpg/shared';
 import { FakeImage } from './bakeRecorder';
-import type { HexTile, MapTransitionLink, QuestDefinition, QuestProgressEntry, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { EmoteDefinition, HexTile, MapTransitionLink, QuestDefinition, QuestProgressEntry, ServerStateMessage } from '@idle-party-rpg/shared';
 
 vi.mock('three', () => {
   class Stub {
@@ -865,6 +865,16 @@ describe('ThreeWorldMap overlays', () => {
     expect(party.style.transform).toBe(`translate(${shop.x}px, ${shop.y}px)`);
     expect(party.style.left).toBe('');
     expect(party.dataset.snap).toBe('0');
+  });
+
+  it('shows emotes over the party token, newest and named, until they pass', async () => {
+    const map = new ThreeWorldMap(container, await makeCache());
+    map.applyServerState(makeState());
+    const wave: EmoteDefinition = { id: 'wave', name: 'Wave', icon: '👋', motion: 'wave', uses: ['emote'], line: 'waves.' };
+    for (const name of ['a', 'b', 'c', 'd', 'e']) map.showEmote(name, wave, false);
+    const layer = container.querySelector('.three-map-party > .three-map-emotes')!;
+    expect([...layer.querySelectorAll('.emote-bubble-name')].map(el => el.textContent)).toEqual(['b', 'c', 'd', 'e']);
+    expect([...layer.children].every(el => el.getAttribute('aria-hidden') === 'true')).toBe(true);
   });
 
   it('names explored zones only, away from the party and marked rooms', async () => {

@@ -2,6 +2,7 @@ import type { ChatChannelType, ChatMessage, GuildMuteInfo, RemovedChatLine, Serv
 import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shared';
 import { canRemoveGuildMessage, guildMuteText, guildRankAllows, guildRankOf, hasChatReaction, isBlockedUser, isChatReaction, isMuteActive, stripTextDirectionControls } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
+import type { WorldCache } from '../network/WorldCache';
 import { chatFocusTracker } from '../network/ChatFocusTracker';
 import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
 import {
@@ -30,6 +31,7 @@ import {
   sendableChannels,
 } from './chatModel';
 import type { ChatAudience, ChatFilters, ChatMembership, ChatPreview, ChatRowOptions, ChatTab, ChatView } from './chatModel';
+import { EmotePanel } from './EmotePanel';
 import { reactionBarHtml, reactionChipsHtml } from './chatReactions';
 import { RequestList, newestRequestAt, requestCardsHtml, requestsRowHtml } from './messageRequests';
 import { reportDialog } from './ReportDialog';
@@ -120,6 +122,7 @@ export class ChatPopout {
   private mutedNote!: HTMLElement;
   private moderateBar!: HTMLElement;
   private reactBar!: HTMLElement;
+  private emotePanel!: EmotePanel;
   private composerEl!: HTMLElement;
   private channelSelect!: HTMLSelectElement;
   private dmInput!: HTMLInputElement;
@@ -191,7 +194,7 @@ export class ChatPopout {
   private onUserClick?: (username: string, anchor: HTMLElement) => void;
   private unreadCount = 0;
 
-  constructor(gameClient: GameClient) {
+  constructor(gameClient: GameClient, private readonly worldCache: Pick<WorldCache, 'getEmotes'>) {
     this.gameClient = gameClient;
     this.filters = this.loadFilters();
     this.mobileLayout = readStorage(STORAGE_KEY_MOBILE_LAYOUT) === 'full' ? 'full' : 'sheet';
@@ -267,6 +270,11 @@ export class ChatPopout {
     this.paintPreview();
   }
 
+  /** Reads the list of emotes again, after a content change. */
+  refreshEmotes(): void {
+    this.emotePanel.refresh();
+  }
+
   /** Open the panel on the DM thread with `username`. */
   openDm(username: string): void {
     this.open();
@@ -278,6 +286,7 @@ export class ChatPopout {
     this.exitTyping();
     this.setFilterPopOpen(false);
     this.closeReactBar();
+    this.emotePanel.close();
     this.markAllSeen();
     this.flushSeen();
     this.isOpen = false;
@@ -386,6 +395,7 @@ export class ChatPopout {
     this.dmInput = this.window.querySelector('.chat-popout-dm-target')!;
     this.inputEl = this.window.querySelector('.chat-popout-input')!;
 
+    this.addEmotePanel();
     this.syncTabs();
     this.syncChannelOptions();
     this.syncFilterChips();
@@ -399,6 +409,21 @@ export class ChatPopout {
     this.wireComposer();
     this.wireKeyboard();
     this.columnQuery?.addEventListener?.('change', () => this.applyLayout());
+  }
+
+  private addEmotePanel(): void {
+    this.emotePanel = new EmotePanel({
+      gameClient: this.gameClient,
+      emotes: () => this.worldCache.getEmotes('emote'),
+      notify: text => this.showStatus(text),
+      onOpen: () => {
+        this.closeReactBar();
+        this.leaveComposer();
+      },
+      buttonClass: 'chat-emote-btn',
+    });
+    this.reactBar.after(this.emotePanel.el);
+    this.inputEl.after(this.emotePanel.button);
   }
 
   private wireHeader(): void {
@@ -636,6 +661,7 @@ export class ChatPopout {
     this.dmInput.style.display = needsTarget ? '' : 'none';
     this.inputEl.placeholder = this.thread ? `Message ${this.thread}…` : 'Message…';
     this.composerEl.hidden = this.tab === 'dm' && this.requestsOpen;
+    this.emotePanel.setOffered(channel === 'tile');
     this.syncMutedNote();
   }
 
@@ -836,6 +862,7 @@ export class ChatPopout {
       this.closeReactBar();
       return;
     }
+    this.emotePanel.close();
     this.reactingTo = messageId;
     this.paintReactBar();
     this.reactBar.hidden = false;
@@ -1195,7 +1222,7 @@ export class ChatPopout {
       this.timelineStale = true;
     }
     for (const message of added) {
-      if (message.senderUsername !== me) continue;
+      if (message.senderUsername !== me || message.emoteId !== undefined) continue;
       const echoed = this.pendingSends.findIndex(pending => (message.kind ? pending.text.startsWith('/') : pending.text === message.text));
       if (echoed >= 0) this.pendingSends.splice(echoed, 1);
     }

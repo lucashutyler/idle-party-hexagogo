@@ -8,7 +8,7 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'gambler'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'waver', 'watcher', 'poser', 'hasty', 'gambler'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'gambler'];
@@ -113,11 +113,25 @@ export const BUYBACK_PERCENT = 50;
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
 const HARVEST_ROOM = { col: 3, row: 2 };
+
+/** Where the emote heroes are, and nobody else. On the seed map, like the rooms above. */
+const EMOTE_ROOM = { col: 6, row: 2 };
+export const EMOTE_ROOM_NAME = 'The Waving Field';
+const ROOM_EMOTE_NAMES = ['Wave', 'Cheer', 'Bow', 'Shake your head', 'Hop', 'Spin', 'Pump a fist', 'Shrug and carry on', 'Applaud everyone', 'Yawn'];
+const ROOM_EMOTE_MOTIONS = ['wave', 'cheer', 'bow', 'shake', 'hop', 'spin', 'pump', 'shake', 'cheer', 'bow'];
+const ROOM_EMOTE_ICONS = ['👋', '🎉', '🙇', '🙅', '🐇', '🌀', '✊', '🤷', '👏', '🥱'];
+export const ROOM_EMOTES = ROOM_EMOTE_NAMES.map((name, i) => ({ id: `e2e_emote_${i}`, name, icon: ROOM_EMOTE_ICONS[i], motion: ROOM_EMOTE_MOTIONS[i], uses: ['emote'], line: `does this: ${name.toLowerCase()}.`, order: i }));
+export const POSES = {
+  own: { id: 'e2e_flex', name: 'Flex', icon: '💪', motion: 'flex', uses: ['victory'], defaultFor: ['Knight'], classArt: ['Knight'], order: 1 },
+  bow: { id: 'e2e_curtsey', name: 'Curtsey to the crowd', icon: '🙇', motion: 'bow', uses: ['victory'], order: 2 },
+  spin: { id: 'e2e_twirl', name: 'Twirl', icon: '🌀', motion: 'spin', uses: ['victory'], order: 3 },
+  jump: { id: 'e2e_jump', name: 'Jump for joy', icon: '🐇', motion: 'hop', uses: ['victory'], order: 4 },
+};
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, gambler: LOOKS_ROOM };
-const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], gambler: [LOOKS_ROOM] };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -165,8 +179,8 @@ export function writePlayers(dataDir: string): void {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
       accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
-      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : null;
-      const owner = role === 'people' || role === 'mentor';
+      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : role === 'waver' || role === 'watcher' ? 'waving' : null;
+      const owner = role === 'people' || role === 'mentor' || role === 'waver';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
         battleCount: 0,
@@ -371,6 +385,8 @@ export async function writeContent(): Promise<void> {
     transitions: [doorTo(START)],
   });
   for (const cosmetic of Object.values(COSMETICS)) await put(`cosmetics/${cosmetic.id}`, cosmetic);
+  for (const emote of [...ROOM_EMOTES, ...Object.values(POSES)]) await put(`emotes/${emote.id}`, emote);
+  await put('world/tile', { ...EMOTE_ROOM, type: 'plains', zone: 'hatchetmill', name: EMOTE_ROOM_NAME });
   await put('shops/e2e_looks', { id: 'e2e_looks', name: LOOKS_SHOP, inventory: [{ itemId: 'waterskin', price: 5 }], cosmetics: [{ cosmeticId: COSMETICS.dusk.id, price: 9_999 }, { cosmeticId: COSMETICS.hedgehog.id, price: 40 }], diceTable: DICE_TABLE });
   await put('world/tile', { ...LOOKS_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Peddler\'s Bend', shopId: 'e2e_looks' });
   await put('world/tile', { ...NO_XP_ROOM, type: 'plains', zone: 'hatchetmill', name: NO_XP_NAME, encounterTable: [{ encounterId: 'e2e_husk', weight: 1 }], transitions: [doorTo(UNFOUND_CELLAR)] });

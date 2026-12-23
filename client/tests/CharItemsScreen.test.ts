@@ -76,6 +76,7 @@ function setup(className: string, inventory: Record<string, number>, equipment: 
   };
   const worldCache = {
     getSkillContent: () => ({ skills: SKILLS }),
+    getEmotes: () => [],
     getSlotSchedule: () => [{ type: 'active', unlocksAtLevel: 1 }],
     getSkill: (id: string) => SKILLS[id as keyof typeof SKILLS] ?? null,
     contentGeneration: 0,

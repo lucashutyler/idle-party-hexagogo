@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatLineReactions, ChatMessage, ChatReactionChange, MessageRequest, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { ChatLineReactions, ChatMessage, ChatReactionChange, EmoteDefinition, MessageRequest, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
 import { ChatPopout } from '../src/ui/ChatPopout';
 import { ChatStrip } from '../src/ui/ChatStrip';
 import type { ChatPreview } from '../src/ui/chatModel';
@@ -9,7 +9,7 @@ import { setReducedMotionOverride } from '../src/ui/motion';
 import { chatFocusTracker } from '../src/network/ChatFocusTracker';
 import { bringToFront, dismissTop, release } from '../src/ui/ModalStack';
 import { CHAT_ROW_CAP } from '../src/ui/chatModel';
-import type { GameClient } from '../src/network/GameClient';
+import { OFFLINE_NOTICE, type GameClient } from '../src/network/GameClient';
 
 type ChatListener = (msg: ChatMessage) => void;
 type SyncListener = (messages: ChatMessage[], full: boolean) => void;
@@ -108,7 +108,12 @@ describe('ChatPopout over a navigation', () => {
   });
 });
 
-function setup(initialState: ServerStateMessage | null = stateWith()) {
+const ROOM_EMOTES: EmoteDefinition[] = [
+  { id: 'wave', name: 'Wave', icon: '👋', motion: 'wave', uses: ['emote'], line: 'waves.' },
+  { id: 'cheer', name: 'Cheer <b>', icon: '🎉', motion: 'cheer', uses: ['emote'], line: 'cheers.' },
+];
+
+function setup(initialState: ServerStateMessage | null = stateWith(), emotes: EmoteDefinition[] = []) {
   document.body.innerHTML = '<div id="screen-container"></div><div id="chat-popout-root"></div>';
   const chatListeners = new Set<ChatListener>();
   const syncListeners = new Set<SyncListener>();
@@ -131,6 +136,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
     onSyncReactions: (l: (lines: ChatLineReactions[]) => void) => { syncReactionListeners.add(l); return () => syncReactionListeners.delete(l); },
     onMessageRequests: (l: (requests: MessageRequest[], full: boolean) => void) => { requestListeners.add(l); return () => requestListeners.delete(l); },
     sendReactChat: vi.fn(() => true),
+    sendUseEmote: vi.fn(() => true),
     sendAnswerMessageRequest: vi.fn(() => true),
     sendBlockUser: vi.fn(() => true),
     sendReportPlayer: vi.fn(),
@@ -149,7 +155,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
     sendSetChatSeen: vi.fn((_seenAt: number) => true),
   };
 
-  const chat = new ChatPopout(gameClient as unknown as GameClient);
+  const chat = new ChatPopout(gameClient as unknown as GameClient, { getEmotes: () => emotes });
   const onUserClick = vi.fn();
   chat.setOnUserClick(onUserClick);
 
@@ -2203,5 +2209,76 @@ describe('ChatPopout message requests', () => {
     act('bob', 'accept');
     expect(cards()).toHaveLength(1);
     expect(t.status().textContent).toContain('Not connected');
+  });
+});
+
+describe('emotes in chat', () => {
+  const button = () => document.querySelector<HTMLButtonElement>('.chat-emote-btn')!;
+  const panel = () => document.querySelector<HTMLElement>('.emote-panel')!;
+  const choice = (id: string) => panel().querySelector<HTMLButtonElement>(`[data-emote="${id}"]`)!;
+  const setChannel = (t: ReturnType<typeof setup>, channel: string) => {
+    t.select().value = channel;
+    t.select().dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const inRoom = (emotes = ROOM_EMOTES) => {
+    const t = setup(undefined, emotes);
+    t.chat.open();
+    setChannel(t, 'tile');
+    return t;
+  };
+
+  it('offers them on the room channel only, and only where there are any', () => {
+    const t = inRoom();
+    expect(button().hidden).toBe(false);
+    button().click();
+    expect(panel().hidden).toBe(false);
+    setChannel(t, 'global');
+    expect([button().hidden, panel().hidden]).toEqual([true, true]);
+    t.chat.close();
+    inRoom([]);
+    expect(button().hidden).toBe(true);
+  });
+
+  it('sends one, waits a second, closes and gives focus back', () => {
+    const t = inRoom();
+    button().click();
+    expect(button().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(choice('wave'));
+    expect(choice('cheer').textContent).toContain('Cheer <b>');
+    choice('wave').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(document.activeElement).toBe(choice('cheer'));
+    choice('cheer').click();
+    choice('wave').click();
+    expect(t.gameClient.sendUseEmote.mock.calls).toEqual([['cheer']]);
+    expect(choice('wave').getAttribute('aria-disabled')).toBe('true');
+    vi.advanceTimersByTime(1000);
+    expect(panel().hidden).toBe(true);
+    expect(document.activeElement).toBe(button());
+  });
+
+  it('closes on Escape without closing chat', () => {
+    inRoom();
+    button().click();
+    dismissTop();
+    expect(panel().hidden).toBe(true);
+    expect(button().getAttribute('aria-expanded')).toBe('false');
+    expect(document.body.dataset.chatOpen).toBe('1');
+  });
+
+  it('says why one was not sent', () => {
+    const t = inRoom();
+    button().click();
+    t.gameClient.sendUseEmote.mockReturnValueOnce(false);
+    choice('wave').click();
+    expect(t.status().textContent).toBe(OFFLINE_NOTICE);
+    choice('wave').click();
+    t.serverError('One at a time.', 'emote_refused');
+    expect(t.status().textContent).toBe('One at a time.');
+  });
+
+  it('writes the line without a colon', () => {
+    const t = inRoom();
+    t.receive({ id: 'e1', channelType: 'tile', channelId: 'r', senderUsername: 'mira', text: 'waves.', timestamp: Date.now(), kind: 'action', emoteId: 'wave' });
+    expect(t.timeline().textContent!.replace(/\s+/g, ' ')).toContain('mira waves.');
   });
 });

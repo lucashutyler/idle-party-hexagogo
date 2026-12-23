@@ -118,7 +118,7 @@ describe('viewing a player', () => {
 
   it('shows the set looks of the fight, as the player sees them', async () => {
     const look = { effect: 'frost', color: '#8fd8ff' } as const;
-    vi.spyOn(world.pm.getSessionByUsername('Anna')!, 'getSetLook').mockReturnValue(look);
+    vi.spyOn(world.pm.getSessionByUsername('Anna')!, 'getCombatLook').mockReturnValue({ setLook: look });
     const { ws } = await open();
     const looks = () => ws.of('combat').at(-1)?.snapshot.units.flatMap((unit: { setLook?: object }) => unit.setLook ?? []);
     for (let i = 0; i < 120 && !looks()?.length; i++) await vi.advanceTimersByTimeAsync(1_000);
@@ -131,6 +131,8 @@ describe('viewing a player', () => {
     { type: 'run' },
     { type: 'destroy_items', itemId: 'gem', count: 1 },
     { type: 'send_chat', channelType: 'global', channelId: 'global', text: 'hi' },
+    { type: 'use_emote', emoteId: 'wave' },
+    { type: 'set_victory_pose', emoteId: null },
     { type: 'send_gift', targetUsername: 'Super', itemId: 'gem', quantity: 1 },
     { type: 'block_user', username: 'Super', level: 'all' },
     { type: 'set_cutscene_autoplay', enabled: false },

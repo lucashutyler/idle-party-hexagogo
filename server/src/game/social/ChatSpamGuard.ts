@@ -72,15 +72,20 @@ export class ChatSpamGuard {
   refusalFor(username: string, channelType: ChatChannelType, line: ChatLine): string | null {
     this.pruneIfDue();
     if (!isChecked(channelType, line)) return null;
-    const sender = this.senders.get(username);
+    const wait = this.waitRefusal(username);
+    if (wait) return wait;
     const now = this.now();
-    if (sender && sender.quietUntil > now) {
-      const seconds = Math.ceil((sender.quietUntil - now) / 1000);
-      return `${WAIT_REFUSAL}${seconds} ${seconds === 1 ? 'second' : 'seconds'}. Party, guild and direct messages still work.`;
-    }
-    const refusal = this.spamIn(line.text, sender, now);
+    const refusal = this.spamIn(line.text, this.senders.get(username), now);
     if (refusal) this.strike(username, now);
     return refusal;
+  }
+
+  /** Why nothing at all can be said in public chat for now, or null. */
+  waitRefusal(username: string): string | null {
+    const waitMs = (this.senders.get(username)?.quietUntil ?? 0) - this.now();
+    if (waitMs <= 0) return null;
+    const seconds = Math.ceil(waitMs / 1000);
+    return `${WAIT_REFUSAL}${seconds} ${seconds === 1 ? 'second' : 'seconds'}. Party, guild and direct messages still work.`;
   }
 
   noteSent(username: string, channelType: ChatChannelType, line: ChatLine): void {

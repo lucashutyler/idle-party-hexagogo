@@ -29,7 +29,7 @@ export interface PlayerViewRecord extends Omit<PlayerView, 'open'> {
 /** A new state field stays out of views until someone adds it here. */
 const VISIBLE_STATE = [
   'party', 'battle', 'unlocked', 'mapSize', 'currentMapId', 'otherPlayers', 'combatLog', 'battleCount', 'character', 'zone', 'zoneName',
-  'itemDefinitions', 'setDefinitions', 'shopDefinition', 'cosmetics', 'diceStakedToday', 'sellPercent', 'bagSellPercent', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
+  'itemDefinitions', 'setDefinitions', 'shopDefinition', 'cosmetics', 'victoryPose', 'diceStakedToday', 'sellPercent', 'bagSellPercent', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
   'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'bosses', 'xpGauge', 'guildWarRooms',
   'dungeonFinder', 'dungeonFinderNote',

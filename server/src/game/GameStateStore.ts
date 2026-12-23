@@ -95,6 +95,8 @@ export interface PlayerSaveData {
   knownRecipeIds?: string[];
   /** Cosmetics owned and worn, by id. Absent → none. See docs/architecture/content.md → Cosmetics. */
   cosmetics?: PlayerCosmetics;
+  /** The emote picked for after a win. Absent → the class's own. Kept while content lacks it. */
+  victoryPose?: string;
   /** Gold staked at dice on one UTC day. Absent → none today. */
   dice?: DiceDay;
   /** Town room portal scrolls lead to. Absent → the world's start room. */

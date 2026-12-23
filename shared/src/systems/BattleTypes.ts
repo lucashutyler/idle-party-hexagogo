@@ -40,6 +40,7 @@ import type {
   ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './CutsceneTypes.js';
 import type { ClientRequestLoreMessage, ServerLorePageMessage } from './LoreTypes.js';
+import type { ClientSetVictoryPoseMessage, ClientUseEmoteMessage } from './EmoteTypes.js';
 import type { ClientPlayDiceMessage, ServerDiceResultMessage } from './DiceTypes.js';
 import type { ClientBuyCosmeticMessage, ClientSetCosmeticsMessage, OwnCosmetics, PlayerLook, WornNames } from './CosmeticTypes.js';
 import type {
@@ -233,6 +234,8 @@ export interface ServerStateMessage {
   shopDefinition?: PricedShop;
   /** Absent while there are none in this world. */
   cosmetics?: OwnCosmetics;
+  /** The victory pose the player picked. Absent: their class's own. */
+  victoryPose?: string;
   /** Gold staked at dice today, over every table. Absent: none, or no dice table here. */
   diceStakedToday?: number;
   /** What selling pays right here, as a percent of an item's value. Absent: 100. */
@@ -524,7 +527,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -879,6 +882,8 @@ export type ClientMessage =
   | ClientBuyCosmeticMessage
   | ClientPlayDiceMessage
   | ClientSetCosmeticsMessage
+  | ClientUseEmoteMessage
+  | ClientSetVictoryPoseMessage
   | ClientShopSellMessage
   | ClientShopSellManyMessage
   | ClientSalvageItemsMessage

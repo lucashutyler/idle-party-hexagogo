@@ -523,6 +523,7 @@ export class App {
       void this.updateTheme();
       await this.worldCache.loadWorld();
       mapScreen.refreshWorld();
+      this.chatPopout?.refreshEmotes();
     });
 
     this.screenManager.register('combat', document.getElementById('screen-combat')!, combatScreen);
@@ -557,7 +558,7 @@ export class App {
     });
     mapScreen.setOpenQuestLog(() => questLog.open());
 
-    const chatPopout = new ChatPopout(this.gameClient);
+    const chatPopout = new ChatPopout(this.gameClient, this.worldCache);
     this.chatPopout = chatPopout;
     chatPopout.setOnUserClick((username, anchor) => {
       socialScreen.showUserPopup(username, anchor);

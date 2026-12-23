@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { bossRisesText, occurrenceId } from '@idle-party-rpg/shared';
+import { bossRisesText, canUseEmote, occurrenceId } from '@idle-party-rpg/shared';
 import type { ClientBoss } from '@idle-party-rpg/shared';
 import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, stationBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
@@ -21,6 +21,7 @@ import { GuildSystem, GUILD_APPLICATION_NOT_FOUND, GUILD_INVITE_NOT_FOUND, GUILD
 import type { GuildData, GuildStore } from './social/GuildStore.js';
 import { ChatSystem } from './social/ChatSystem.js';
 import { parseChatLine } from './social/chatCommands.js';
+import type { ChatLine } from './social/chatCommands.js';
 import { PartySystem, INVITE_NO_LONGER_VALID, INVITE_NOT_FOUND, JOIN_REQUEST_NOT_FOUND, canMove } from './social/PartySystem.js';
 import { TradeSystem, INVALID_TRADE_ITEMS, TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, hasTradeGold, parseOffer, swapTradeItems } from './social/TradeSystem.js';
 import type { ParsedOffer } from './social/TradeSystem.js';
@@ -84,7 +85,7 @@ import type { BlockLevel, ChatLineReactions, ChatReactionChange, MessageRequest,
 import { isStaffAccount } from '../auth/AdminRoles.js';
 import { MAX_PARTY_SIZE, questTitle } from '@idle-party-rpg/shared';
 import type { FriendInviteWait, FriendInviteWaitReason, ServerFriendInvitesMessage } from '@idle-party-rpg/shared';
-import { FRIEND_INVITE_LIMIT, FRIEND_INVITE_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
+import { EMOTE_LIMIT, EMOTE_LIMIT_REFUSAL, FRIEND_INVITE_LIMIT, FRIEND_INVITE_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 import type { FriendInvites } from './social/FriendInvites.js';
 import type { FriendInvite } from './social/FriendInviteStore.js';
 import { ChatSpamGuard } from './social/ChatSpamGuard.js';
@@ -311,6 +312,7 @@ export class PlayerManager {
   private readonly dungeonFinderLimits = new RequestLimiter(DUNGEON_FINDER_LIMIT);
   private readonly dungeonGroupLimits = new RequestLimiter(DUNGEON_GROUP_LIMIT);
   private readonly newContactLimits = new RequestLimiter(NEW_CONTACT_LIMIT);
+  private readonly emoteLimits = new RequestLimiter(EMOTE_LIMIT);
   private readonly reactionLimits = REACTION_LIMITS.map(limit => new RequestLimiter(limit));
   private trips = new Map<string, PartyTrip>();
   /** By party id. */
@@ -484,7 +486,7 @@ export class PlayerManager {
       this.notifications, this.notify, this.outbox, this.chatLimits, this.chatSpam,
       this.guildInviteLimits, this.guildApplyLimits, this.guildAllianceLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
       this.guildMemberRankLimits, this.guildBankLimits, this.guildEventLimits, this.guildEventAnswerLimits, this.guildWarReadyLimits, this.guildWarTeamLimits,
-      this.joinRequestLimits, this.newContactLimits, this.friendInviteLimits, ...this.reactionLimits,
+      this.joinRequestLimits, this.newContactLimits, this.friendInviteLimits, this.emoteLimits, ...this.reactionLimits,
     ];
   }
 
@@ -844,20 +846,51 @@ export class PlayerManager {
       this.releaseRequest(username, route.channelId);
       if (dmFate === 'deliver') this.releaseRequest(route.channelId, username);
     }
-    const reached = dmFate === 'deliver' ? route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)) : [];
+    const sent = this.deliverLine(username, channelType, dmFate === 'deliver' ? route : { ...route, recipients: [] }, line);
+    if (!sent) return null;
+    const { message, reached } = sent;
+
+    this.chatSpam.noteSent(username, channelType, line);
+    if (dmFate === 'request') this.holdRequest(route.channelId, message);
+    else if (channelType === 'dm' && dmFate === 'deliver') this.notifyDmReceived(route.channelId, username, message.text);
+    else this.notifyMentions(message, reached);
+    return null;
+  }
+
+  /** Sends a line to the sender and everyone on its way who hasn't blocked them. */
+  private deliverLine(
+    username: string, channelType: PlayerChatChannel, route: { channelId: string; recipients: string[] }, line: ChatLine & Pick<ChatMessage, 'emoteId'>,
+  ): { message: ChatMessage; reached: string[] } | null {
+    const reached = route.recipients.filter(u => !this.isChatBlocked(u, username, channelType));
     const recipients = reached.map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
     const message = this.chat.sendMessage(username, channelType, route.channelId, line.text, recipients, {
       kind: line.kind,
+      emoteId: line.emoteId,
       senderTag: this.guilds.getTag(username),
       ...(channelType === 'alliance' ? { senderGuildId: this.guilds.getPlayerGuild(username)?.info.id } : {}),
     });
     if (!message) return null;
-
-    this.chatSpam.noteSent(username, channelType, line);
     this.sendChatToPlayer(username, message);
-    if (dmFate === 'request') this.holdRequest(route.channelId, message);
-    else if (channelType === 'dm' && dmFate === 'deliver') this.notifyDmReceived(route.channelId, username, message.text);
-    else this.notifyMentions(message, reached);
+    return { message, reached };
+  }
+
+  /** Does an emote for everyone in the room, or says why not. See docs/architecture/social.md → Emotes. */
+  useEmote(username: string, emoteId: string): string | null {
+    const session = this.sessions.get(username);
+    if (!session) return null;
+    const emote = this.content.getEmote(emoteId);
+    if (!session.hasCharacter() || !canUseEmote(emote, 'emote') || !emote.line) return 'You can\'t do that emote.';
+    const route = this.routeChat(session, 'tile', '');
+    if (typeof route === 'string') return route;
+    const wait = this.chatSpam.waitRefusal(username);
+    if (wait) return wait;
+    if (!this.emoteLimits.allows(username)) return EMOTE_LIMIT_REFUSAL;
+    if (!this.chatLimits.tryTake(username, 'tile')) {
+      this.chatSpam.noteTooFast(username);
+      return CHAT_SEND_LIMIT_REFUSAL;
+    }
+    this.emoteLimits.take(username);
+    this.deliverLine(username, 'tile', route, { text: emote.line, kind: 'action', emoteId: emote.id });
     return null;
   }
 
@@ -3365,6 +3398,12 @@ export class PlayerManager {
     if (partyId) this.sendStateToPartyMembers(partyId);
     else this.sendStateToPlayer(username);
     return null;
+  }
+
+  setVictoryPose(username: string, emoteId: string | null): string | null {
+    const refusal = this.sessions.get(username)?.setVictoryPose(emoteId) ?? null;
+    if (!refusal) this.sendStateToPlayer(username);
+    return refusal;
   }
 
   private readonly partyIdOf = (username: string): string | null => this.sessions.get(username)?.getPartyId() ?? null;

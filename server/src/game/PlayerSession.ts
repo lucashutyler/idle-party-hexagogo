@@ -167,7 +167,6 @@ import type {
   ChatChannelType,
   ItemDefinition,
   SetDefinition,
-  SetLook,
   PricedShop,
   ClientSetCosmeticsMessage,
   ServerDiceResultMessage,
@@ -225,6 +224,7 @@ import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shar
 import { ContactBook, withRenamedUser } from './social/ContactBook.js';
 import { renamed } from './UsernameKeyed.js';
 import { Wardrobe } from './cosmetics/Wardrobe.js';
+import type { CombatLook } from './CombatLooks.js';
 import { DiceLedger, rollDice } from './DiceLedger.js';
 import type { RollDice } from './DiceLedger.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
@@ -247,6 +247,8 @@ import {
   pendingLevelLimit,
   questStageCount,
   questTitle,
+  canUseEmote,
+  classPose,
   removedChatMessage,
   applyChatReaction,
   canReactTo,
@@ -330,6 +332,7 @@ export class PlayerSession {
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
   private wardrobe = new Wardrobe();
+  private victoryPose: string | undefined;
   private dice = new DiceLedger();
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
@@ -452,9 +455,25 @@ export class PlayerSession {
     this.forceUnlockTileArea(arrivalTile);
   }
 
-  /** What the worn sets show on this player's portrait. */
-  getSetLook(): SetLook | null {
-    return this.character && activeSetLook(this.character.equipment, this.content.getAllSets(), this.character.className);
+  /** What this player's card shows in a fight besides the fight. */
+  getCombatLook(): CombatLook {
+    if (!this.character) return {};
+    const { equipment, className } = this.character;
+    const setLook = activeSetLook(equipment, this.content.getAllSets(), className);
+    const pose = this.getVictoryPose() ?? classPose(this.content.emoteList(), className)?.id;
+    return { ...(setLook && { setLook }), ...(pose !== undefined && { pose }) };
+  }
+
+  /** The pose the player picked, while content has it. */
+  getVictoryPose(): string | undefined {
+    return this.victoryPose !== undefined && canUseEmote(this.content.getEmote(this.victoryPose), 'victory') ? this.victoryPose : undefined;
+  }
+
+  /** Shows from the next fight on. Null goes back to the class's own. */
+  setVictoryPose(emoteId: string | null): string | null {
+    if (emoteId !== null && !canUseEmote(this.content.getEmote(emoteId), 'victory')) return 'That isn\'t a victory pose.';
+    this.victoryPose = emoteId ?? undefined;
+    return null;
   }
 
   /** Get combat info for the party combat system. Requires character to exist. Without `gridPosition` it is read from the party. */
@@ -1592,6 +1611,7 @@ export class PlayerSession {
       sellPercent: sell.here === 100 ? undefined : sell.here,
       bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
       cosmetics: this.ownCosmetics(),
+      victoryPose: this.getVictoryPose(),
       shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
@@ -2915,6 +2935,7 @@ export class PlayerSession {
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
       cosmetics: this.wardrobe.toSave(),
+      victoryPose: this.victoryPose,
       dice: this.dice.toSave(),
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
@@ -3090,6 +3111,7 @@ export class PlayerSession {
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
     session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
     session['wardrobe'] = Wardrobe.fromSave(data.cosmetics);
+    session['victoryPose'] = isSavedId(data.victoryPose) ? data.victoryPose : undefined;
     session['dice'] = DiceLedger.fromSave(data.dice);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
@@ -3516,7 +3538,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function savedChatHistory(raw: unknown): ChatMessage[] {
-  return Array.isArray(raw) ? raw.filter((message): message is ChatMessage => isRecord(message)) : [];
+  const messages = Array.isArray(raw) ? raw.filter((message): message is ChatMessage => isRecord(message)) : [];
+  return messages.map(message => (message.emoteId === undefined || isSavedId(message.emoteId) ? message : { ...message, emoteId: undefined }));
+}
+
+const MAX_SAVED_ID = 128;
+
+function isSavedId(value: unknown): value is string {
+  return typeof value === 'string' && value !== '' && value.length <= MAX_SAVED_ID;
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
