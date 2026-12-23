@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { bossRisesText, occurrenceId } from '@idle-party-rpg/shared';
+import type { ClientBoss } from '@idle-party-rpg/shared';
 import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, stationBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
 import type { ClientSetCosmeticsMessage, MailboxContents, MailboxEntry } from '@idle-party-rpg/shared';
@@ -58,6 +60,8 @@ import {
 } from './social/ChatRateLimiter.js';
 import { GIFT_EXPIRY_MS, MARKET_SENDER, MAX_GOLD, MAX_GOLD_GIFTS_WAITING, MAX_STACK, RECALL_COOLDOWN_MS, outranks } from '@idle-party-rpg/shared';
 import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
+import { BossSchedules } from './BossSchedules.js';
+import type { BossNotice } from './BossSchedules.js';
 import { WorldEvents } from './WorldEvents.js';
 import { GuildAchievements } from './social/GuildAchievements.js';
 import { ANOTHER_GUILD, GuildLevels, NO_GUILD_LEVELS } from './social/GuildLevels.js';
@@ -349,6 +353,7 @@ export class PlayerManager {
   readonly guildWar: GuildWar;
   private readonly guildWarViews: GuildWarViews;
   readonly worldEvents: WorldEvents;
+  readonly bosses: BossSchedules;
   readonly guildAchievements: GuildAchievements;
   readonly guildLevels: GuildLevels;
   readonly chat: ChatSystem;
@@ -377,6 +382,8 @@ export class PlayerManager {
     this.grids = grids;
     this.content = content;
     this.worldEvents = new WorldEvents(content);
+    this.bosses = new BossSchedules(content);
+    this.bosses.onAnnounce = notice => this.announceBoss(notice);
     this.accountStore = accountStore;
     this.store = store;
     this.friends = new FriendsSystem();
@@ -452,6 +459,7 @@ export class PlayerManager {
       (members) => this.onPartyMoved(members),
     );
     this.partyBattles.setFightConditions(() => this.worldEvents.conditions());
+    this.partyBattles.setBossLookup(tileId => this.bosses.at(tileId));
     this.partyBattles.setHenchmenCallbacks(
       (partyId) => this.parties.getHenchmen(partyId),
       (partyId, mapId) => this.parties.dismissHenchmenOffMap(partyId, mapId),
@@ -1995,6 +2003,44 @@ export class PlayerManager {
     for (const username of this.playerConnections.keys()) this.sendStateToPlayer(username);
   }
 
+  tickBosses(): void {
+    if (!this.bosses.tick()) return;
+    for (const username of this.playerConnections.keys()) this.sendStateToPlayer(username);
+  }
+
+  private announceBoss({ schedule, roomName, minutes }: BossNotice): void {
+    const found = new Set<string>();
+    const others = new Set<string>();
+    for (const [username, session] of this.sessions) (session.isTileIdUnlocked(schedule.tileId) ? found : others).add(username);
+    if (found.size > 0) this.broadcastServerMessage(bossRisesText(schedule.name, roomName, minutes), found);
+    if (others.size > 0) this.broadcastServerMessage(bossRisesText(schedule.name, null, minutes), others);
+  }
+
+  /** The boss list, marked where the player's own party fights one or waits it out. */
+  private bossesFor(partyId: string | null): readonly ClientBoss[] {
+    const bosses = this.bosses.shown();
+    if (!partyId || bosses.length === 0) return bosses;
+    const waitsOut = this.partyBattles.bossStoodDown(partyId);
+    const fights = this.partyBattles.bossFought(partyId);
+    if (!waitsOut && !fights) return bosses;
+    return bosses.map((boss) => {
+      const id = occurrenceId(boss);
+      return { ...boss, ...(id === waitsOut ? { stoodDown: true as const } : {}), ...(id === fights ? { fighting: true as const } : {}) };
+    });
+  }
+
+  handleChallengeBoss(username: string): ServerErrorMessage | null {
+    const refusal = (message: string): ServerErrorMessage => ({ type: 'error', message, code: 'boss_refused' });
+    const partyId = this.sessions.get(username)?.getPartyId();
+    const member = partyId ? this.parties.getParty(partyId)?.members.find(m => m.username === username) : undefined;
+    if (!partyId || !member) return refusal("You aren't in a party.");
+    if (!canMove(member.role)) return refusal('Only owners and leaders can choose to fight a boss again.');
+    const problem = this.partyBattles.challengeBoss(partyId);
+    if (problem) return refusal(problem);
+    this.sendStateToParty(username);
+    return null;
+  }
+
   /** Tells players about weekly quests that opened again since the last check. */
   tickWeeklyQuests(now: number = Date.now()): void {
     if (now - this.weeklyCheckedAt < WEEKLY_CHECK_MS) return;
@@ -2760,6 +2806,7 @@ export class PlayerManager {
       return partyId ? this.partyBattles.getXpGauge(partyId, session.username) : null;
     };
     session.getWorldEvents = () => this.worldEvents.active();
+    session.getBosses = () => this.bossesFor(session.getPartyId());
     session.getPartyFog = () => {
       const partyId = session.getPartyId();
       return partyId ? this.partyBattles.getPartyFog(partyId, session.username) : null;

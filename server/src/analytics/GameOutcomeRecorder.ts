@@ -123,7 +123,7 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     });
   }
 
-  rewardXp(username: string, className: string, source: 'quest' | 'dungeon', xp: number): void {
+  rewardXp(username: string, className: string, source: 'quest' | 'dungeon' | 'boss', xp: number): void {
     this.record(tables => {
       if (!this.isLeftOut(username)) add(tables.rewardXp, `${className}|${source}`, 'xp', xp);
     });

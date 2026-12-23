@@ -39,7 +39,7 @@ const outcomes: OutcomeReport = {
     { id: 'gold_fights', label: 'Gold from fights', count: 110, previous: 0 }, { id: 'gold_spent', label: 'Gold spent in shops', count: 60, previous: 0 }, { id: 'gold_refunds', label: 'Gold back', count: 5, previous: 0 },
   ],
   xp: [xpCell('Knight', OUTCOME_ALL, 150), xpCell('Mage', OUTCOME_ALL, null), xpCell('Knight', '2-4', 77)],
-  xpSources: [{ className: 'Knight', label: 'Knight', fights: 3, quests: 1, dungeons: 0 }],
+  xpSources: [{ className: 'Knight', label: 'Knight', fights: 3, quests: 1, dungeons: 0, bosses: 0 }],
   zones: [fights('calm', { win: 99, wipe: 1 }), fights('deadly', { win: 10, wipe: 10 }), fights('rare', { wipe: 3 })],
   encounters: [], floors: [], rooms: [], parties: [],
   items: [item('ore', { counts: { dropped: 9 } }), item('helm', { slot: 'head', rarity: 'rare', ignored: true, counts: { dropped: 40, sold: 2 } })],

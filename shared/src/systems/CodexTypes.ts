@@ -115,6 +115,13 @@ export interface CodexDungeon {
   monsters: string[];
 }
 
+/** A found room whose timed boss the player has fought. */
+export interface CodexBossRoom {
+  roomId: string;
+  /** Met monsters of that fight. */
+  monsters: string[];
+}
+
 export interface ServerCodexMessage {
   type: 'codex';
   /** Equals `character.codexVersion` when the reply was built. */
@@ -127,6 +134,8 @@ export interface ServerCodexMessage {
   fights: string[][];
   tables: CodexTable[];
   dungeons: CodexDungeon[];
+  /** Absent when there are none. */
+  bossRooms?: CodexBossRoom[];
   recent: CodexRef[];
   /** Reached scenes, newest first. Absent when there are none. */
   cutscenes?: CodexCutscene[];

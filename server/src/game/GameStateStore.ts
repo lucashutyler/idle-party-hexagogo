@@ -101,6 +101,8 @@ export interface PlayerSaveData {
   recallReadyAt?: number;
   /** When each harvest node can be used again (epoch ms), by `HarvestSpot.key`. Absent → all now. */
   harvestReadyAt?: Record<string, number>;
+  /** Timed boss id → the start (epoch ms) of the last appearance that paid this player. Absent → none. */
+  bossClaims?: Record<string, number>;
   /** Waypoint rooms this player has stood in. Absent → none. */
   foundWaypointIds?: string[];
   /** Active quests the player has accepted (status: accepted/in_progress/ready). */

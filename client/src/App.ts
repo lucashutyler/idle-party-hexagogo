@@ -551,6 +551,10 @@ export class App {
     socialScreen.setShowRoom(showRoom);
     craftingScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
+    combatScreen.setOnShowBoss((roomId) => {
+      navigate('map');
+      mapScreen.openRoom(roomId);
+    });
     mapScreen.setOpenQuestLog(() => questLog.open());
 
     const chatPopout = new ChatPopout(this.gameClient);

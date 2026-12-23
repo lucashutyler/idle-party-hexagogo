@@ -52,7 +52,7 @@ export function nextRoom(rooms: readonly OffsetCoord[], from: OffsetCoord, direc
 export interface SpokenRoom {
   room: OffsetCoord;
   /** Null until the room is explored. */
-  found: { name: string; zone: string; offers: string[]; others: number; partyFog: boolean; guildRoom?: string } | null;
+  found: { name: string; zone: string; offers: string[]; others: number; partyFog: boolean; guildRoom?: string; boss?: string } | null;
   isCurrent: boolean;
   locked: boolean;
   mainStory: readonly string[];
@@ -80,6 +80,7 @@ export function spokenRoom({ room, found, isCurrent, locked, mainStory, party }:
     isCurrent ? '' : placeText(room, party),
     ...mainStory.map(title => `Main story: ${title}`),
     ...(found ? [
+      found.boss ? `Timed boss: ${found.boss}` : '',
       found.guildRoom ? `Guild room. ${found.guildRoom}` : '',
       ...found.offers,
       found.partyFog ? 'Not explored by your whole party' : '',

@@ -22,7 +22,7 @@ export interface GameOutcomeSink {
   fight(fight: FightOutcome): void;
   /** XP one player kept from a fight, with `fight`'s fighters and hires. */
   fightXp(fighter: OutcomeFighter, fighters: number, hires: number, xp: number): void;
-  rewardXp(username: string, className: string, source: 'quest' | 'dungeon', xp: number): void;
+  rewardXp(username: string, className: string, source: 'quest' | 'dungeon' | 'boss', xp: number): void;
   item(username: string, itemId: string, outcome: ItemOutcome, count?: number): void;
   /** A player's own change to their slots. */
   skill(username: string, skillId: string, change: 'equips' | 'unequips'): void;

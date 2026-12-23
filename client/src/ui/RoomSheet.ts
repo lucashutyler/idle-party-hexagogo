@@ -1,5 +1,6 @@
 import { classIconHtml, codexRefKey } from '@idle-party-rpg/shared';
 import type { RoomLockInfo } from '@idle-party-rpg/shared';
+import { usualForecastText } from './bossText';
 import { forecastHeadline, forecastVerdict } from '../combat/ForecastFormat';
 import { artworkUrl, placeholderUrl, roomBackdropUrls } from './assets';
 import { renderForecastRing } from './ForecastChip';
@@ -53,6 +54,8 @@ export interface RoomSheetModel {
   effects?: RoomEffectLine[];
   /** The kind of room this is, when recipes start in it; shown once it is explored. */
   station?: Station | null;
+  /** The timed boss that is up here or about to be. */
+  boss?: { title: string; state: string };
   /** Who holds the room, when guilds fight over it and the viewer has found it. */
   guildRoom?: GuildRoomSummary;
   /** Why the party can't go in, one line per unmet requirement; null when nothing the client can see stops it. */
@@ -306,8 +309,9 @@ export class RoomSheet {
   /** Repaints from a state push. The forecast restarts only if the room's own forecast target changed. */
   update(model: RoomSheetModel): void {
     if (!this.model) return;
+    const relabel = !model.boss !== !this.model.boss;
     this.model = model;
-    if (model.forecastTileId !== this.shownForecastTileId) this.startForecast(model.forecastTileId);
+    if (model.forecastTileId !== this.shownForecastTileId || relabel) this.startForecast(model.forecastTileId);
     this.repaint();
   }
 
@@ -364,6 +368,7 @@ export class RoomSheet {
     this.paintArt(model, explored);
     this.paintLock(model);
     this.el.dataset.guild = model.guildRoom ? '1' : '0';
+    this.el.dataset.boss = explored && model.boss ? '1' : '0';
     this.guildEl.hidden = !model.guildRoom;
     setHtml(this.guildEl, model.guildRoom ? guildRoomButtonHtml(model.guildRoom) : '');
     this.detailsEl.hidden = !explored;
@@ -431,7 +436,9 @@ export class RoomSheet {
     const partyFog = model.partyFog
       ? `<span class="room-sheet-sub-party-fog" title="${escapeHtml(PARTY_FOG_NOTE)}">${PARTY_FOG_ICON} ${PARTY_FOG_DETAIL}</span>`
       : '';
+    const boss = model.boss ? `<div class="room-sheet-boss"><span class="room-sheet-boss-name">${escapeHtml(model.boss.title)}</span><span class="room-sheet-boss-time"> · ${escapeHtml(model.boss.state)}</span></div>` : '';
     return this.nameHtml(info.roomName || 'Unnamed Room', this.roomLocked(model))
+      + boss
       + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${noXp}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${stationHtml(model.station)}</div>`
       + actionsHtml(actions);
   }
@@ -488,9 +495,11 @@ export class RoomSheet {
       return;
     }
     const headline = forecastHeadline(state.result, 'room') + (state.stale ? ' · updating…' : '');
+    const boss = this.model?.boss;
     setHtml(this.forecastEl,
-      renderForecastRing(state.result, { kind: 'room', compact: true, stale: state.stale })
+      (boss ? '<span class="room-sheet-forecast-usual">Usual:</span>' : '')
+      + renderForecastRing(state.result, { kind: 'room', compact: true, stale: state.stale })
       + `<span class="room-sheet-forecast-word">${forecastVerdict(state.result, 'room').label}</span>`
-      + `<span class="room-sheet-forecast-text">${escapeHtml(headline)}</span>`);
+      + `<span class="room-sheet-forecast-text">${escapeHtml(boss ? usualForecastText(headline) : headline)}</span>`);
   }
 }

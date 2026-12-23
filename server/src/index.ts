@@ -951,6 +951,12 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'challenge_boss') {
+        const refusal = playerManager.handleChallengeBoss(username);
+        if (refusal) ws.send(JSON.stringify(refusal));
+        return;
+      }
+
       if (msg.type === 'harvest') {
         const refusal = playerManager.getSessionByUsername(username)?.handleHarvest();
         if (refusal) {

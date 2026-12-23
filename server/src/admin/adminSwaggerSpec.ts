@@ -5,6 +5,7 @@ import {
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MIN_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+  DEFAULT_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ICON, MAX_BOSS_NAME, MAX_BOSS_REWARDS, MAX_BOSS_REWARD_XP, MAX_BOSS_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS, MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
@@ -473,6 +474,25 @@ const sharedComponents = {
         emoji: { type: 'string', description: 'One emoji. Companions and badges only, and needed there' },
       },
     },
+    BossSchedule: {
+      type: 'object',
+      description: 'A boss that takes over one room\'s fights while its schedule runs. Each player is paid at most once per appearance.',
+      required: ['id', 'name', 'description', 'tileId', 'encounterId', 'schedule'],
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', example: 'example_boss' },
+        name: { type: 'string', maxLength: MAX_BOSS_NAME, example: 'Example Boss' },
+        description: { type: 'string', maxLength: MAX_BOSS_TEXT },
+        icon: { type: 'string', maxLength: MAX_BOSS_ICON, description: 'One emoji' },
+        tileId: { type: 'string', description: 'The id of the room it rises in: one that can be walked into, and not the start room' },
+        encounterId: { type: 'string', description: 'The encounter fought there. It needs a boss or raid tier monster in every fight' },
+        schedule: { $ref: '#/components/schemas/WorldEventDefinition/properties/schedule' },
+        announceMinutes: { type: 'integer', minimum: 0, maximum: MAX_BOSS_ANNOUNCE_MINUTES, default: DEFAULT_BOSS_ANNOUNCE_MINUTES, description: 'How long before it rises players hear of it, in server chat and on screen. 0 says nothing' },
+        rewardXp: { type: 'integer', minimum: 0, maximum: MAX_BOSS_REWARD_XP },
+        rewardGold: { type: 'integer', minimum: 0, description: 'On top of what the monsters drop' },
+        rewards: { type: 'array', maxItems: MAX_BOSS_REWARDS, items: { type: 'object' }, description: 'Lines of {itemId, chance, minQty?, maxQty?, classRestriction?}, each rolled by itself' },
+      },
+    },
     SetDefinition: {
       type: 'object',
       required: ['id', 'name', 'itemIds', 'breakpoints'],
@@ -871,6 +891,7 @@ export const adminSwaggerSpec = {
     { name: 'Items', description: 'Item definition CRUD' },
     { name: 'Monsters', description: 'Monster definition CRUD' },
     { name: 'World events', description: 'World event definition CRUD' },
+    { name: 'Timed bosses', description: 'Bosses that rise in a room at set times' },
     { name: 'Map scenery', description: 'How each map is drawn: one entry per map, keyed by map ID' },
     { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
     { name: 'Lore', description: 'Lore page CRUD' },
@@ -1308,6 +1329,32 @@ export const adminSwaggerSpec = {
           200: { description: 'World event deleted, returns all world events' },
           400: { description: 'World event not found' },
         },
+      },
+    },
+
+    '/api/admin/boss-schedules': {
+      get: { tags: ['Timed bosses'], summary: 'List all timed bosses', responses: { 200: { description: 'All timed bosses keyed by ID' } } },
+    },
+    '/api/admin/boss-schedules/{id}': {
+      put: {
+        tags: ['Timed bosses'],
+        summary: 'Add or update a timed boss',
+        description: 'A later start time for a boss that is up counts as a new appearance, so everyone can be paid again.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the room, encounter and items are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/BossSchedule' } } } },
+        responses: { 200: { description: 'Timed boss saved, returns all timed bosses' }, 400: { description: 'The problems found' } },
+      },
+      delete: {
+        tags: ['Timed bosses'],
+        summary: 'Delete a timed boss',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        responses: { 200: { description: 'Timed boss deleted, returns all timed bosses' }, 400: { description: 'Timed boss not found' } },
       },
     },
 

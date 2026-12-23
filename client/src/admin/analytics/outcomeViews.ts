@@ -82,8 +82,8 @@ export function classXpHtml(r: OutcomeReport, choices: OutcomeChoices): string {
     return `<td class="analytics-num">${cell?.xpPerHour == null ? '—' : `${whole(cell.xpPerHour)} (${cell.players})`}</td>`;
   }).join('')}</tr>`).join('');
   const sources = r.xpSources.map(s => {
-    const total = s.fights + s.quests + s.dungeons;
-    return `<tr><td>${escapeHtml(s.label)}</td>${[s.fights, s.quests, s.dungeons].map(xp => `<td class="analytics-num">${whole(xp)} (${share(xp, total)})</td>`).join('')}</tr>`;
+    const total = s.fights + s.quests + s.dungeons + s.bosses;
+    return `<tr><td>${escapeHtml(s.label)}</td>${[s.fights, s.quests, s.dungeons, s.bosses].map(xp => `<td class="analytics-num">${whole(xp)} (${share(xp, total)})</td>`).join('')}</tr>`;
   }).join('');
   const bandLabel = choices.xpBand === OUTCOME_ALL ? 'every level' : `level ${choices.xpBand}`;
   return `
@@ -102,7 +102,7 @@ export function classXpHtml(r: OutcomeReport, choices: OutcomeChoices): string {
       ? columns(r.daily.map(({ day }, i) => ({ day, xp: cell.daily[i] ?? 0 })), d => d.xp, xp => (xp === 0 ? 'too few players' : `${whole(xp)} XP per hour`))
       : empty('Too few players on any one day.'))).join('')}</div>`)}
     ${section('XP per hour by level <span class="admin-count-badge">players in brackets</span>', table('XP per hour by level', ['Class', ...r.levelBands.map(band => `#${band}`)], byLevel))}
-    ${section('Where XP comes from <span class="admin-count-badge">every level and party</span>', table('Where XP comes from', ['Class', '#Fights', '#Quests', '#Dungeon rewards'], sources))}`;
+    ${section('Where XP comes from <span class="admin-count-badge">every level and party</span>', table('Where XP comes from', ['Class', '#Fights', '#Quests', '#Dungeon rewards', '#Timed bosses'], sources))}`;
 }
 
 const FIGHT_COLUMNS: SortColumn<OutcomeFightRow>[] = [

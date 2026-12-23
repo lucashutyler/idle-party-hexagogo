@@ -58,7 +58,8 @@ const isText = (value: unknown, max: number): boolean => typeof value === 'strin
 const unknownFields = (value: Record<string, unknown>, known: ReadonlySet<string>): string[] =>
   Object.keys(value).filter(key => !known.has(key)).map(key => `has an unknown field '${key}'.`);
 
-function lootProblems(raw: unknown): string[] {
+/** What is wrong with one reward line by itself. */
+export function lootProblems(raw: unknown): string[] {
   if (!isRecord(raw)) return ['must be an object.'];
   const problems = unknownFields(raw, LOOT_FIELDS);
   const { itemId, chance, minQty = 1, maxQty = minQty, classRestriction } = raw;

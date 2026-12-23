@@ -328,6 +328,12 @@
 .world-status-text::before {
   content: none;
 }
+.boss-list-show {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
 /* ── Report dialog ───────────────────────────────────────── */
 .report-reasons {
   display: flex;

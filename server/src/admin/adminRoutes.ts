@@ -12,12 +12,12 @@ import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
-  ALL_CLASS_NAMES, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
+  ALL_CLASS_NAMES, bossCountProblem, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
-  TileTypeDefinition, TileTypeLook, CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
+  TileTypeDefinition, TileTypeLook, CutsceneDefinition, BossSchedule, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
   SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition, CosmeticDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
@@ -27,6 +27,7 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
+import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
@@ -546,6 +547,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       skillSlotSchedules: content.getAllSkillSlotSchedules(),
       designNotes: content.getAllDesignNotes(),
       worldEvents: content.getAllWorldEvents(),
+      bossSchedules: content.getAllBossSchedules(),
       mapScenery: content.getAllMapScenery(),
       cutscenes: content.getAllCutscenes(),
       lore: content.getAllLore(),
@@ -1347,6 +1349,47 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── Timed boss endpoints ─────────────────────────────────
+
+  router.get('/boss-schedules', (_req, res) => {
+    res.json({ bossSchedules: getContentStore().getAllBossSchedules() });
+  });
+
+  /** Add or update a timed boss. Supports ?versionId= for draft editing. */
+  router.put('/boss-schedules/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const boss: BossSchedule = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertBossSchedule(versionId, boss);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, bossSchedules: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const others = Object.values(content.getAllBossSchedules()).filter(other => other.id !== boss.id);
+    const problems = bossProblemsIn(boss, bossWorldOf(content), others);
+    const tooMany = bossCountProblem(others.length + 1);
+    if (tooMany) problems.push(tooMany);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateBossSchedule(boss);
+    res.json({ success: true, bossSchedules: content.getAllBossSchedules() });
+  });
+
+  /** Delete a timed boss. Supports ?versionId= for draft editing. */
+  router.delete('/boss-schedules/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteBossSchedule(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, bossSchedules: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteBossSchedule(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, bossSchedules: content.getAllBossSchedules() });
+  });
+
   // ── Map scenery endpoints ────────────────────────────────
 
   router.get('/map-scenery', (_req, res) => {
@@ -2115,6 +2158,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const mapSceneryRecord = toRecord(draftEditor.getContentArray('mapScenery', snapshot) as MapSceneryDefinition[]);
     const cutscenesRecord = toRecord(cutscenesOf(snapshot, live) ?? []);
     const loreRecord = toRecord(loreOf(snapshot, live) ?? []);
+    const bossSchedulesRecord = toRecord(draftEditor.getContentArray('bossSchedules', snapshot) as BossSchedule[]);
     const themesRecord = toRecord(draftEditor.getContentArray('themes', snapshot) as ThemeDefinition[]);
     const cosmeticsRecord = toRecord(draftEditor.getContentArray('cosmetics', snapshot) as CosmeticDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
@@ -2128,7 +2172,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, bossSchedules: bossSchedulesRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */

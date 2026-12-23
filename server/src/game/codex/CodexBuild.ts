@@ -11,6 +11,7 @@ import {
   tableShares,
 } from '@idle-party-rpg/shared';
 import type {
+  CodexBossRoom,
   CodexCutscene,
   CodexDungeon,
   CodexItem,
@@ -28,7 +29,7 @@ import { loreIndexOf } from './LoreIndex.js';
 
 export type CodexContent = Pick<ContentStore,
   'contentEpoch' | 'getWorld' | 'getTileType' | 'getAllZones' | 'getAllEncounters' | 'getAllMonsters'
-  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman' | 'getAllLore' | 'getCosmetic'>;
+  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman' | 'getAllLore' | 'getCosmetic' | 'getAllBossSchedules'>;
 
 export interface CodexTableSpawns {
   readonly spawns: readonly string[];
@@ -44,6 +45,8 @@ export interface CodexContentIndex {
   readonly encounterMonsters: ReadonlyMap<string, readonly string[]>;
   /** Dungeon id -> monster ids its floors can spawn. */
   readonly dungeonSpawns: ReadonlyMap<string, readonly string[]>;
+  /** Walkable room id -> the encounters of its timed bosses. */
+  readonly bossEncounters: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface CodexBuildInput {
@@ -108,6 +111,7 @@ export function buildCodexMessage(input: CodexBuildInput, content: CodexContent)
     if (spawns) dungeons.push({ id, monsters: spawns.filter(m => met.has(m)) });
   }
 
+  const bossRooms = codexBossRooms(input, index, met);
   const lore = codexLore(knowledge, content);
   const loreIds = new Set(lore.map(page => page.id));
 
@@ -123,6 +127,7 @@ export function buildCodexMessage(input: CodexBuildInput, content: CodexContent)
   return {
     type: 'codex', version: input.version, monsters, items, shops, fights, tables, dungeons, recent,
     ...(cutscenes.length > 0 ? { cutscenes } : {}), ...(lore.length > 0 ? { lore } : {}),
+    ...(bossRooms.length > 0 ? { bossRooms } : {}),
   };
 }
 
@@ -178,7 +183,24 @@ function buildContentIndex(content: CodexContent): CodexContentIndex {
     }
     dungeonSpawns.set(id, [...spawns]);
   }
-  return { roomTable, tables, encounterMonsters, dungeonSpawns };
+
+  const bossEncounters = new Map<string, string[]>();
+  for (const { tileId, encounterId } of Object.values(content.getAllBossSchedules())) {
+    if (!roomTable.has(tileId)) continue;
+    bossEncounters.set(tileId, [...bossEncounters.get(tileId) ?? [], encounterId]);
+    if (!encounterMonsters.has(encounterId)) encounterMonsters.set(encounterId, encounterMonsterIds(encounterId, monsters, encounters));
+  }
+  return { roomTable, tables, encounterMonsters, dungeonSpawns, bossEncounters };
+}
+
+/** Only bosses the player has fought: one still to come stays a surprise, even when its monsters are known. */
+function codexBossRooms({ unlocked, knowledge }: CodexBuildInput, index: CodexContentIndex, met: ReadonlySet<string>): CodexBossRoom[] {
+  if (index.bossEncounters.size === 0) return [];
+  return [...new Set(unlocked)].flatMap(roomId => {
+    const fought = (index.bossEncounters.get(roomId) ?? []).filter(id => knowledge.hasEncounter(id));
+    const monsters = [...new Set(fought.flatMap(id => index.encounterMonsters.get(id) ?? []))].filter(id => met.has(id));
+    return monsters.length > 0 ? [{ roomId, monsters }] : [];
+  });
 }
 
 /** What a floor with an empty table rolls: its entrance rooms' zone tables, as `createEncounter` does. */

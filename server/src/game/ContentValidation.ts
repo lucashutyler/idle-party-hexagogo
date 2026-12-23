@@ -61,6 +61,7 @@ import {
   zoneProblems,
 } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
+import { findBossIssues } from './BossContent.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
@@ -390,6 +391,13 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   for (const { id, message } of findLoreIssues(snapshot)) {
     problems.about('lore', id);
     problems.push(message);
+  }
+
+  // --- Timed bosses ---
+  for (const { id, message, fixable } of findBossIssues(snapshot)) {
+    problems.about('bossSchedules', id);
+    if (fixable) problems.brokenLink(message);
+    else problems.push(message);
   }
 
   // --- Zones ---

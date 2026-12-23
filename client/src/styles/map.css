@@ -61,6 +61,7 @@
 .three-map-quest-targets { position: absolute; top: 0; left: 0; z-index: 4; }
 .three-map-locks { position: absolute; top: 0; left: 0; z-index: 4; }
 .three-map-guild-rooms { position: absolute; top: 0; left: 0; z-index: 4; }
+.three-map-bosses { position: absolute; top: 0; left: 0; z-index: 4; }
 .three-map-zone-labels { position: absolute; top: 0; left: 0; z-index: 5; }
 .three-map-markers { position: absolute; top: 0; left: 0; z-index: 6; }
 .three-map-flags { position: absolute; top: 0; left: 0; z-index: 7; }
@@ -178,6 +179,44 @@
   50% { opacity: 0.35; }
 }
 :where(:root[data-motion="reduced"]) .three-map-guild-room[data-contested="1"] svg { animation: none; }
+
+/* Timed boss: a badge in the right slot, dashed while it is only announced and faded once it has paid the player. */
+.three-map-boss {
+  position: absolute;
+  width: 80px;
+  height: 70px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  color: var(--red);
+}
+.three-map-boss svg { display: block; overflow: visible; }
+.three-map-boss polygon {
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+.three-map-boss[data-look="up"] polygon { fill: rgba(255, 60, 40, 0.16); }
+.three-map-boss[data-look="paid"] svg { display: none; }
+.three-map-boss[data-look="paid"] .three-map-boss-icon {
+  border-color: rgba(248, 240, 220, 0.6);
+  filter: grayscale(1);
+}
+.three-map-boss-icon {
+  position: absolute;
+  left: 76px;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  transform: translate(-50%, -50%) scale(clamp(1, calc(0.75 / var(--map-zoom, 1)), 1.8));
+  background: rgba(var(--shade-rgb), 0.86);
+  border: 1px solid var(--red);
+  border-radius: 50%;
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1;
+}
 
 /* Screen-space, over the overlay: the arrow to an off-screen main-story room. */
 .three-map-edge {
@@ -989,6 +1028,30 @@ button.map-status-retry {
   font-weight: 700;
   color: var(--text-2);
 }
+.room-sheet-boss {
+  display: flex;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--gold);
+}
+.room-sheet-boss-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.room-sheet-boss-time {
+  flex: none;
+  white-space: pre;
+}
+#screen-map:not([data-sheet="side"]) .room-sheet-boss {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+#screen-map:not([data-sheet="side"]) .room-sheet-boss + .room-sheet-sub {
+  grid-row: 3;
+}
 .room-sheet-sub-noxp::after,
 .room-sheet-sub-action::after,
 .room-sheet-sub-party-fog:not(:last-child)::after,
@@ -1110,7 +1173,7 @@ button.map-status-retry {
   inset: 0;
   background: linear-gradient(90deg, rgba(var(--sheet-lo-rgb), 0.82) 0%, rgba(var(--sheet-lo-rgb), 0.55) 55%, rgba(var(--sheet-lo-rgb), 0.35) 100%);
 }
-#screen-map:not([data-sheet="side"]) .room-sheet[data-explored="1"] :is(.room-sheet-name, .room-sheet-sub, .room-sheet-forecast-word) {
+#screen-map:not([data-sheet="side"]) .room-sheet[data-explored="1"] :is(.room-sheet-name, .room-sheet-boss, .room-sheet-sub, .room-sheet-forecast-word, .room-sheet-forecast-usual) {
   text-shadow: 0 1px 3px rgba(var(--shade-rgb), 0.9);
 }
 
@@ -1145,6 +1208,34 @@ button.map-status-retry {
 .guild-room-link-detail { font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); overflow-wrap: anywhere; }
 .guild-room-link-more { flex: none; font-size: 20px; }
 .room-view-guild { margin: 8px 0; }
+.room-view-boss { margin: 8px 0; }
+.room-view-boss[hidden] { display: none; }
+.boss-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: rgba(var(--shade-rgb), 0.72);
+  border: 1px solid var(--red);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.boss-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+}
+.boss-card-title { min-width: 0; font-weight: 800; color: var(--gold); }
+.boss-card-time { font-variant-numeric: tabular-nums; }
+.boss-card-text { font-size: var(--fs-xs); color: var(--text-2); }
+.boss-card button.boss-card-retry { width: 100%; min-height: 44px; margin: 4px 0; }
 .room-sheet-guild { grid-area: guild; min-width: 0; }
 .room-sheet-guild[hidden] { display: none; }
 #screen-map[data-sheet="side"] .room-sheet-guild { flex: none; margin: 0 14px; }
@@ -1156,8 +1247,8 @@ button.map-status-retry {
     "foot foot";
 }
 
-/* A lock card, a refusal or a guild room grows the bottom sheet; MapScreen reads its height for the controls above it. */
-#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"]) {
+/* A lock card, a refusal, a guild room or a timed boss grows the bottom sheet; MapScreen reads its height for the controls above it. */
+#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"], [data-boss="1"]) {
   height: auto;
   min-height: 112px;
   max-height: min(300px, 60%);
@@ -1168,13 +1259,13 @@ button.map-status-retry {
 #screen-map:not([data-sheet="side"]) .room-sheet[data-notice="1"] .room-sheet-forecast {
   display: none;
 }
-#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"]) .room-sheet-buttons {
+#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"], [data-boss="1"]) .room-sheet-buttons {
   position: static;
   grid-area: foot;
   flex-wrap: wrap;
   gap: 6px 8px;
 }
-#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"]) .room-sheet-lock {
+#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"], [data-boss="1"]) .room-sheet-lock {
   flex-basis: 100%;
   max-height: none;
   justify-content: flex-start;
@@ -1182,7 +1273,7 @@ button.map-status-retry {
   font-size: var(--fs-xs);
 }
 
-#screen-map:not([data-sheet="side"]) .room-sheet[data-guild="1"]:not([data-lock="1"], [data-notice="1"]) .room-sheet-buttons {
+#screen-map:not([data-sheet="side"]) .room-sheet:is([data-guild="1"], [data-boss="1"]):not([data-lock="1"], [data-notice="1"]) .room-sheet-buttons {
   margin-left: 84px;
 }
 
@@ -1296,6 +1387,7 @@ button.room-sheet-close::before {
 }
 .room-sheet-forecast[hidden] { display: none; }
 .room-sheet-forecast-text { display: none; }
+.room-sheet-forecast-usual,
 .room-sheet-forecast-word {
   position: absolute;
   left: 0;
@@ -1304,6 +1396,11 @@ button.room-sheet-close::before {
   font-weight: 800;
   line-height: 13px;
   color: var(--text-2);
+}
+
+.room-sheet-forecast-usual {
+  top: -2px;
+  bottom: auto;
 }
 
 .room-status-chip::before {
@@ -1611,7 +1708,7 @@ button.room-view-action-harvest {
 .room-view-action-lock {
   margin-left: 6px;
 }
-#screen-map[data-sheet="side"] :is(.room-sheet-sub-action, .room-sheet-forecast-word) {
+#screen-map[data-sheet="side"] :is(.room-sheet-sub-action, .room-sheet-forecast-word, .room-sheet-forecast-usual) {
   display: none;
 }
 

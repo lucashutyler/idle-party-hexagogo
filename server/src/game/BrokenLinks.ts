@@ -97,6 +97,9 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
     keep(shop.services, service => recipes.has(service.recipeId));
     if (cosmetics) keep(shop.cosmetics, line => cosmetics.has(line.cosmeticId));
   }
+  for (const boss of snapshot.bossSchedules ?? []) {
+    if (wanted('bossSchedules', boss.id)) keep(boss.rewards, reward => items.has(reward.itemId));
+  }
   for (const npc of snapshot.npcs ?? []) {
     if (wanted('npcs', npc.id)) keep(npc.questIds, id => quests.has(id));
   }

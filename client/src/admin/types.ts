@@ -17,6 +17,7 @@ import type {
   SkillSlot,
   ContentNeeds,
   DesignNote,
+  BossSchedule,
   WorldEventDefinition,
   MapSceneryDefinition,
   CutsceneDefinition,
@@ -128,6 +129,7 @@ export interface ContentData {
   skillSlotSchedules: Record<string, SkillSlot[]>;
   designNotes: Record<string, DesignNote>;
   worldEvents: Record<string, WorldEventDefinition>;
+  bossSchedules: Record<string, BossSchedule>;
   mapScenery: Record<string, MapSceneryDefinition>;
   cutscenes: Record<string, CutsceneDefinition>;
   lore: Record<string, LoreDefinition>;
@@ -171,6 +173,7 @@ export type TabId =
   | 'tile-types'
   | 'dungeons'
   | 'world-events'
+  | 'boss-schedules'
   | 'guild-war'
   | 'game-rules'
   | 'cutscenes'
@@ -215,6 +218,7 @@ export const TABS: TabDef[] = [
   { id: 'tile-types', label: 'Tile Types', icon: '■' },
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
+  { id: 'boss-schedules', label: 'Timed Bosses', icon: '♛' },
   { id: 'guild-war',  label: 'Guild War',  icon: '⚐' },
   { id: 'game-rules', label: 'Game Rules', icon: '§' },
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },

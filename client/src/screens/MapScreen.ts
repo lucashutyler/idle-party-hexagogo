@@ -1,4 +1,5 @@
 import type {
+  ClientBoss,
   LockTarget,
   MapTransitionLink,
   OffsetCoord,
@@ -18,6 +19,9 @@ import type { ServerForecastMessage } from '@idle-party-rpg/shared';
 import { DEFAULT_COMBAT_PREFS } from '@idle-party-rpg/shared';
 import { RoomView } from '../ui/RoomView';
 import { guildWarFeed } from '../ui/guildWarFeed';
+import { bossCard, bossStateText, bossTakesOver, bossTitle, currentBosses, isBossUp } from '../ui/bossText';
+import type { BossCard } from '../ui/bossText';
+import { leadsParty } from '../ui/partyRole';
 import { guildRoomSummary } from '../ui/guildWarText';
 import type { GuildRoomSummary } from '../ui/guildWarText';
 import { openGuildWar } from '../ui/GuildWarWindow';
@@ -79,6 +83,7 @@ const UNVISITED_MAP_TEXT = "You haven't visited that map yet.";
 const ROOM_GONE_TEXT = 'That room is gone.';
 const OWN_TRAVEL_FOLLOW_MS = 5000;
 const MINUTE_MS = 60_000;
+const BOSS_REFRESH_MS = 15_000;
 /** How long Go and a door wait for the server's answer before the sheet closes and a refusal becomes a toast. */
 export const ORDER_ANSWER_MS = 5000;
 /** Quick taps across the map shouldn't each ask the server about a lock. */
@@ -161,6 +166,11 @@ export class MapScreen implements Screen {
   /** A harvest waiting for its answer, and the newest journal line before it. */
   private pendingHarvest: { name: string; lastLogId: number; sentAt: number } | null = null;
   private harvestTimer: ReturnType<typeof setTimeout> | undefined;
+  private bossTimer: ReturnType<typeof setTimeout> | undefined;
+  /** "Fight it again" was sent and waits for the push that shows it. */
+  private pendingChallenge: { id: string; startsAt: number } | null = null;
+  /** The room card opens once the map is built, when the pending focus room is the party's. */
+  private pendingOpenRoomId: string | null = null;
   /** The room the player moved the keyboard to or picked, kept while something else has focus; null follows the party. */
   private cursor: (OffsetCoord & { mapId: string }) | null = null;
   /** The map has the keyboard's focus, even while it is still loading. */
@@ -208,6 +218,10 @@ export class MapScreen implements Screen {
       if (code === 'travel_refused') this.onTravelRefused(message);
       if (code === 'harvest_refused') {
         this.pendingHarvest = null;
+        this.showMoveToast(message);
+      }
+      if (code === 'boss_refused') {
+        this.pendingChallenge = null;
         this.showMoveToast(message);
       }
       if (code === 'item_use_refused' && this.pendingBindRoomId) {
@@ -296,7 +310,8 @@ export class MapScreen implements Screen {
   private cursorKey(room: OffsetCoord): string {
     const info = this.map?.getTileInfo(room.col, room.row);
     const guildRoom = info?.isUnlocked && this.gameClient.lastState?.guildWarRooms?.find(mark => mark.roomId === info.tileId);
-    return JSON.stringify([this.map?.drawnMapId, room.col, room.row, info?.isCurrentTile, info?.isUnlocked, guildRoom || null]);
+    const boss = info?.isUnlocked && info.tileId ? this.bossIn(info.tileId) : undefined;
+    return JSON.stringify([this.map?.drawnMapId, room.col, room.row, info?.isCurrentTile, info?.isUnlocked, guildRoom || null, boss ? [boss.id, boss.startsAt, isBossUp(boss), boss.paid] : null]);
   }
 
   private moveCursor(direction: CursorDirection): void {
@@ -371,6 +386,14 @@ export class MapScreen implements Screen {
       return;
     }
     if (info && !info.isCurrentTile) this.selectRoom(info, false);
+  }
+
+  /** Like `focusRoom`, but the party's own room, which has no sheet, opens its card. */
+  openRoom(roomId: string): void {
+    if (!this.map) this.pendingOpenRoomId = roomId;
+    this.focusRoom(roomId);
+    const state = this.gameClient.lastState;
+    if (this.map && state && this.partyRoomId(state) === roomId) this.openCurrentRoom();
   }
 
   /** A searched room, with the party in view too when it is on the same map. */
@@ -464,7 +487,10 @@ export class MapScreen implements Screen {
     this.dismissSheet();
     this.closeLockDialog();
     clearTimeout(this.harvestTimer);
+    clearTimeout(this.bossTimer);
     this.pendingHarvest = null;
+    this.pendingChallenge = null;
+    this.pendingOpenRoomId = null;
     this.pendingTravel = null;
     this.pendingGoRoomId = null;
     this.roomView?.hide();
@@ -516,11 +542,7 @@ export class MapScreen implements Screen {
   }
 
   private canMove(): boolean {
-    const state = this.gameClient.lastState;
-    if (!state?.social?.party) return true;
-    const me = state.social.party.members.find(m => m.username === state.username);
-    if (!me) return true;
-    return me.role === 'owner' || me.role === 'leader';
+    return leadsParty(this.gameClient.lastState);
   }
 
   /** Returns whether the order went out. Coordinates ride along only on the party's map, for older servers. */
@@ -773,7 +795,10 @@ export class MapScreen implements Screen {
     const go = this.pendingGoRoomId === roomId;
     this.pendingFocusRoomId = null;
     this.pendingGoRoomId = null;
+    const open = this.pendingOpenRoomId === roomId;
+    this.pendingOpenRoomId = null;
     if (go) this.goToRoomById(roomId);
+    else if (open) this.openRoom(roomId);
     else this.focusRoom(roomId);
   }
 
@@ -805,6 +830,7 @@ export class MapScreen implements Screen {
     );
     this.roomView.onStop = () => this.stopTravel();
     this.roomView.onGuildRoom = (roomId) => { this.openGuildRoom(roomId); };
+    this.roomView.onChallengeBoss = () => { this.challengeBoss(); };
     this.roomSheet = new RoomSheet(
       this.container,
       {
@@ -982,6 +1008,7 @@ export class MapScreen implements Screen {
     const tileDef = this.worldCache.getTileOn(info.mapId, info.col, info.row);
     const route = this.routeTo(tileDef, state);
     const band = tileDef ? this.worldCache.getRoomLevels(tileDef) : undefined;
+    const boss = tileDef && info.isUnlocked ? this.bossIn(tileDef.id) : undefined;
     return {
       info,
       actions: info.isUnlocked && tileDef ? this.remoteRoomActions(tileDef, state) : [],
@@ -996,6 +1023,7 @@ export class MapScreen implements Screen {
       partyFog: !!info.partyFog,
       effects: roomEffectLines(tileDef, this.worldCache),
       station: stationOf(tileDef?.type, state, this.worldCache),
+      boss: boss && { title: bossTitle(boss), state: bossStateText(boss) },
       guildRoom: this.guildRoomOf(tileDef?.id, state) ?? undefined,
       lock: this.roomLock(tileDef, state),
       route,
@@ -1046,7 +1074,7 @@ export class MapScreen implements Screen {
 
   /** The server denies forecasts off the party's map, so none is asked for. */
   private remoteForecastTileId(info: TileClickInfo, tileDef: WorldTileDefinition | undefined, state: ServerStateMessage | null): string | null {
-    if (!tileDef?.id || !info.isUnlocked || !info.isTraversable) return null;
+    if (!tileDef?.id || !info.isUnlocked || !info.isTraversable || this.isBossNext(tileDef.id)) return null;
     return info.mapId === state?.currentMapId ? tileDef.id : null;
   }
 
@@ -1116,7 +1144,7 @@ export class MapScreen implements Screen {
     if (info.isCurrentTile) {
       this.roomView.actions = state ? [...this.currentRoomActions(state), ...(tileDef ? bindAction(tileDef, state) : [])] : [];
       this.roomView.blockedLines = [];
-      this.roomView.forecastTileId = tileDef?.id && info.isTraversable && !state?.dungeon ? tileDef.id : null;
+      this.roomView.forecastTileId = tileDef?.id && info.isTraversable && !state?.dungeon && !this.isBossNext(tileDef.id) ? tileDef.id : null;
     } else {
       const route = this.routeTo(tileDef, state);
       const routeBlocks = routeUnknown(route) && !this.partyHasOthers(state);
@@ -1133,6 +1161,7 @@ export class MapScreen implements Screen {
     this.roomView.effects = info.isUnlocked || info.isCurrentTile ? roomEffectLines(tileDef, this.worldCache) : [];
     this.roomView.station = info.isUnlocked || info.isCurrentTile ? stationNote(tileDef?.type, state, this.worldCache) : null;
     this.roomView.guildRoom = this.guildRoomOf(tileDef?.id, state);
+    this.roomView.boss = info.isUnlocked && tileDef ? this.bossCardOf(tileDef.id, state) : null;
     this.roomView.show(info);
   }
 
@@ -1285,6 +1314,60 @@ export class MapScreen implements Screen {
     if (wait > 0) this.harvestTimer = setTimeout(() => this.updateRoomStatus(this.gameClient.lastState), wait % MINUTE_MS || MINUTE_MS);
   }
 
+  private partyRoomId(state: ServerStateMessage): string | undefined {
+    return this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row)?.id;
+  }
+
+  private bossIn(roomId: string): ClientBoss | undefined {
+    return currentBosses(this.gameClient.lastState).find(({ tileId }) => tileId === roomId);
+  }
+
+  private isBossNext(roomId: string): boolean {
+    const boss = this.bossIn(roomId);
+    return !!boss && bossTakesOver(boss);
+  }
+
+  private bossCardOf(roomId: string, state: ServerStateMessage | null): BossCard | null {
+    const boss = this.bossIn(roomId);
+    if (!boss || !state) return null;
+    return bossCard(boss, {
+      here: this.partyRoomId(state) === roomId, travelling: isTravelling(state.party), leads: this.canMove(), inDungeon: !!state.dungeon,
+    });
+  }
+
+  private challengeBoss(): void {
+    const state = this.gameClient.lastState;
+    const roomId = state && this.partyRoomId(state);
+    const boss = roomId ? this.bossIn(roomId) : undefined;
+    if (!boss) return;
+    this.pendingChallenge = this.gameClient.sendChallengeBoss() ? { id: boss.id, startsAt: boss.startsAt } : null;
+    if (!this.pendingChallenge) this.showMoveToast(OFFLINE_NOTICE);
+  }
+
+  private confirmChallenge(state: ServerStateMessage): void {
+    const pending = this.pendingChallenge;
+    if (!pending) return;
+    const boss = state.bosses?.find(({ id, startsAt }) => id === pending.id && startsAt === pending.startsAt);
+    if (boss?.stoodDown) return;
+    this.pendingChallenge = null;
+    if (boss) this.showMoveToast(`Your party fights ${bossTitle(boss)} next.`);
+  }
+
+  /** Keeps the time on show right between pushes, on the map, in the sheet and in the room card. */
+  private refreshBosses(): void {
+    clearTimeout(this.bossTimer);
+    const state = this.gameClient.lastState;
+    const roomId = this.roomView?.isOpen ? this.roomView.roomId : null;
+    if (roomId) this.roomView!.updateBoss(roomId, this.bossCardOf(roomId, state));
+    if (!this.active || !state?.bosses) return;
+    this.bossTimer = setTimeout(() => {
+      this.map?.refreshBosses();
+      this.refreshSheet();
+      this.refreshCursor();
+      this.refreshBosses();
+    }, BOSS_REFRESH_MS);
+  }
+
   private bindHere(roomId: string): void {
     this.pendingBindRoomId = this.gameClient.sendBindTown() ? roomId : null;
     if (!this.pendingBindRoomId) this.showMoveToast(OFFLINE_NOTICE);
@@ -1430,6 +1513,7 @@ export class MapScreen implements Screen {
 
   private updateRoomStatus(state: ServerStateMessage | null): void {
     this.refreshHarvest(state);
+    this.refreshBosses();
     if (!this.roomStatus) return;
     const tile = state?.character
       ? this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row)
@@ -1748,6 +1832,7 @@ export class MapScreen implements Screen {
       this.refreshOpenRoomForecast();
       this.confirmBind(state);
       this.confirmHarvest(state);
+      this.confirmChallenge(state);
       this.updateRoomStatus(state);
       this.updateRouteChip(state);
       if (this.arrivedOrOnTheWay(state)) this.dismissSheet();

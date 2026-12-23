@@ -83,6 +83,20 @@ describe('monster entry', () => {
     expect(sectionText(el, 'Where it lives')).toBe("Where it lives You haven't found where it lives yet.");
   });
 
+  it('finds a monster of a timed boss in that boss\'s room, apart from where others live', () => {
+    const reply = codexReply({ bossRooms: [{ roomId: 'g_far', monsters: ['wall', 'wolf'] }, { roomId: 'g_secret', monsters: ['wall'] }] });
+    const el = render(codexEntryHtml({ kind: 'monster', id: 'wall' }, ctx(reply), false));
+    expect(sectionText(el, 'Where it lives')).toContain('with a timed boss');
+    expect(el.querySelector<HTMLElement>('[data-codex-go]')!.dataset.codexGo).toBe('g_far');
+    expect(links(el)).toEqual(['room:g_far']);
+    const room = render(codexEntryHtml({ kind: 'room', id: 'g_far' }, ctx(reply), false));
+    expect(sectionText(room, 'Timed boss fights')).toBe("Timed boss fights you've had here Stone Wall Wolf");
+    const wolf = render(codexEntryHtml({ kind: 'monster', id: 'wolf' }, ctx(reply), false));
+    expect(sectionText(wolf, 'Where it lives')).not.toContain('timed boss');
+    const here = ctx(codexReply({ bossRooms: [{ roomId: 'g_field', monsters: ['wall'] }] }));
+    expect(sectionText(render(codexEntryHtml({ kind: 'monster', id: 'wall' }, here, false)), 'Where it lives')).toContain('It comes with a timed boss here');
+  });
+
   it('lists ten rooms, then all of them once expanded', async () => {
     const tiles = Array.from({ length: 12 }, (_, i) => ({ id: `r${i}`, mapId: 'gull', col: 10 + i, row: 5, type: 'plains', zone: 'shore', zoneName: 'Shore', name: `Room ${i}` }));
     const w = await loadCodexWorld({ ...CODEX_WORLD, tiles: [...CODEX_WORLD.tiles, ...tiles] });

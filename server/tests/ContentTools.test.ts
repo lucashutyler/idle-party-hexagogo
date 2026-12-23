@@ -16,7 +16,7 @@ const tile = (id: string, col: number, extra: Partial<WorldTileDefinition> = {})
 /** One entry of every kind, all of it linked together and free of problems. */
 function makeSnapshot(): ContentSnapshot {
   return structuredClone({
-    monsters: [{ id: 'rat', name: 'Rat', hp: 5, damage: 1, level: 1, tier: 'trash', drops: [{ itemId: 'blade', chance: 0.1 }] }],
+    monsters: [{ id: 'rat', name: 'Rat', hp: 5, damage: 1, level: 1, tier: 'boss', drops: [{ itemId: 'blade', chance: 0.1 }] }],
     items: [{ id: 'blade', name: 'Blade', rarity: 'common', equipSlot: 'mainhand', value: 4, grantedSkillIds: [] }],
     zones: [{ id: 'isle', displayName: 'Isle', levelRange: [1, 2], encounterTable: [{ encounterId: 'rats', weight: 1 }] }],
     encounters: [{ id: 'rats', name: 'Rats', type: 'random', monsterPool: [{ monsterId: 'rat', min: 1, max: 2 }], roomMax: 4 }],
@@ -34,6 +34,10 @@ function makeSnapshot(): ContentSnapshot {
     worldEvents: [{
       id: 'moon', name: 'Moon', description: 'Red.', modifiers: { xpPercent: 10 },
       schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 },
+    }],
+    bossSchedules: [{
+      id: 'warden', name: 'Warden', description: 'Rises.', tileId: 'b', encounterId: 'rats',
+      schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 }, rewards: [{ itemId: 'blade', chance: 1 }],
     }],
     mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
     themes: [testTheme()],
@@ -65,6 +69,7 @@ describe('diffSnapshots', () => {
     (after.quests![0].objectives[0] as { tileId: string }).tileId = 'b2';
     after.cutscenes![0].triggers[0] = { kind: 'enter_room', roomId: 'b2' };
     after.lore![0].triggers[0] = { kind: 'room', roomId: 'c2' };
+    after.bossSchedules![0].tileId = 'b2';
     expect(diffSnapshots(makeSnapshot(), after)).toEqual([]);
     expect(after.world.tiles[0].id).toBe('a2');
   });
@@ -135,7 +140,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes', 'cosmetics', 'gameRules'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -154,6 +159,7 @@ describe('content problems and broken links', () => {
     snapshot.npcs![0].questIds!.push('gone');
     snapshot.dungeons![0].floors[0].rewards = [{ itemId: 'gone', chance: 1 }];
     snapshot.dungeons![0].firstClearRewards = [{ itemId: 'gone', chance: 1 }];
+    snapshot.bossSchedules![0].rewards!.push({ itemId: 'gone', chance: 1 });
     snapshot.zones[0].encounterTable.push({ encounterId: 'gone', weight: 1 });
     Object.assign(snapshot.world.tiles[1], { shopId: 'gone', npcId: 'gone', dungeonId: 'gone', transitions: [{ mapId: DEFAULT_MAP_ID, tileId: 'gone' }] });
   }
@@ -170,7 +176,7 @@ describe('content problems and broken links', () => {
     expect(issues.map(i => i.message)).toEqual(findContentProblems(snapshot));
     expect(issues.every(i => i.fixable)).toBe(true);
     expect(new Set(issues.map(i => `${i.type} ${i.id}`))).toEqual(new Set([
-      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade',
+      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade', 'bossSchedules warden',
     ]));
 
     expect(removeBrokenLinks(snapshot)).toBe(issues.length);

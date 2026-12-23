@@ -17,6 +17,7 @@ export const REPLACE_TEXT_FIELDS = {
   rooms: ['name', 'harvest.name', 'harvest.verb'],
   tileTypes: ['name', 'harvest.name', 'harvest.verb'],
   worldEvents: ['name', 'description'],
+  bossSchedules: ['name', 'description'],
   cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
   lore: ['title', 'text', 'series'],
   themes: ['name', 'description'],

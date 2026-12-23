@@ -21,7 +21,7 @@ import type {
   PixelCoord,
 } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
-import type { PlayerLook } from '@idle-party-rpg/shared';
+import type { ClientBoss, PlayerLook } from '@idle-party-rpg/shared';
 import { SceneryCache } from '../network/SceneryCache';
 import type { WorldCache } from '../network/WorldCache';
 import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
@@ -38,6 +38,7 @@ import type { QuestMarks, RoomAction } from './RoomActions';
 import { mainBeaconRooms, pendingVisitTargets, questMarkerKey } from './QuestTargets';
 import type { VisitTarget } from './QuestTargets';
 import { lockPreviewKey } from './RoomEntryCheck';
+import { bossIcon, bossLine, bossStateText, currentBosses, isBossUp } from './bossText';
 import { CONTESTED_ICON, GUILD_ROOM_ICON, contestedText, ownerText } from './guildWarText';
 import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, partyFogPath, sameRoomIds } from './partyFog';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
@@ -199,6 +200,7 @@ export class ThreeWorldMap {
   private partyInnerEl: HTMLDivElement;
   private partyFogEl: HTMLDivElement;
   private guildRoomsEl: HTMLDivElement;
+  private bossesEl: HTMLDivElement;
   private hoverEl: HTMLDivElement;
   private selectedEl: HTMLDivElement;
   private cursorEl: HTMLDivElement;
@@ -315,6 +317,10 @@ export class ThreeWorldMap {
   private partyFogGrid: HexGrid | null = null;
   private guildRoomsKey = '';
   private guildRoomsGrid: HexGrid | null = null;
+  private bosses: readonly ClientBoss[] = [];
+  private bossesKey = '';
+  private bossesGrid: HexGrid | null = null;
+  private bossesByRoom = new Map<string, ClientBoss>();
   private guildTagSpots: { x: number; y: number; chars: number }[] = [];
   private guildRoomLines = new Map<string, { tooltip: string; spoken: string }>();
   /** Rooms shaded as explored by the viewer but not by the whole party, keyed by "col,row". */
@@ -403,6 +409,8 @@ export class ThreeWorldMap {
     this.guildRoomsEl = this.addOverlayLayer('three-map-guild-rooms');
     this.guildRoomsEl.setAttribute('aria-hidden', 'true');
     this.locksEl.setAttribute('aria-hidden', 'true');
+    this.bossesEl = this.addOverlayLayer('three-map-bosses');
+    this.bossesEl.setAttribute('aria-hidden', 'true');
     this.labelsEl = this.addOverlayLayer('three-map-zone-labels');
     this.markersEl = this.addOverlayLayer('three-map-markers');
     this.flagsEl = this.addOverlayLayer('three-map-flags');
@@ -631,6 +639,7 @@ export class ThreeWorldMap {
         others: this.countOthersAt(room.col, room.row),
         partyFog: !!info.partyFog,
         guildRoom: this.guildRoomLines.get(key)?.spoken,
+        boss: this.spokenBoss(key),
       } : null,
       isCurrent: info.isCurrentTile,
       locked: this.lockedRooms.has(key),
@@ -781,7 +790,9 @@ export class ThreeWorldMap {
     const markersRebuilt = this.markersDirty;
     if (markersRebuilt) this.updateMarkersOverlay(state);
     const guildRoomsMoved = this.updateGuildRoomsOverlay(state.guildWarRooms ?? [], state.social?.guild?.id);
-    if (markersRebuilt || zoneChanged || partyMoved || guildRoomsMoved) this.refreshZoneLabels();
+    this.bosses = state.bosses ?? [];
+    const bossesMoved = this.updateBossesOverlay();
+    if (markersRebuilt || zoneChanged || partyMoved || guildRoomsMoved || bossesMoved) this.refreshZoneLabels();
     this.updateFlagsOverlay();
     this.updateBattleVisualClass();
     if (this.tooltipEl.style.display !== 'none') this.updateHover();
@@ -1468,6 +1479,8 @@ export class ThreeWorldMap {
 
     const questLines = [...mainLines, ...(this.questTargetsByRoom.get(key) ?? []).map(name => `${QUEST_TARGET_ICON} ${name}`)];
     const lines = [`${zoneName}: ${def?.name || 'Unexplored Room'}`, ...lockLine, ...partyFogLine];
+    const boss = this.bossesByRoom.get(key);
+    if (boss) lines.push(bossLine(boss));
     const guildLine = this.guildRoomLines.get(key)?.tooltip;
     if (guildLine) lines.push(guildLine);
     for (const action of this.roomActions.get(key) ?? []) {
@@ -1871,7 +1884,7 @@ export class ThreeWorldMap {
       if (!room.traversable || !this.worldCache.isUnlocked(room.col, room.row)) continue;
       const key = `${room.col},${room.row}`;
       const def = this.worldTileDefs.get(key);
-      const busy = this.roomActions.has(key) || this.lockedRooms.has(key) || this.guildRoomLines.has(key) || this.nearPartyToken(room.x, room.y);
+      const busy = this.roomActions.has(key) || this.lockedRooms.has(key) || this.guildRoomLines.has(key) || this.bossesByRoom.has(key) || this.nearPartyToken(room.x, room.y);
       explored.push({ zone: room.zone, zoneName: def?.zoneName ?? def?.zone ?? room.zone, x: room.x, y: room.y, busy });
     }
     this.zoneAnchors = zoneLabelAnchors(explored);
@@ -2096,6 +2109,44 @@ export class ThreeWorldMap {
     }
     this.guildRoomsEl.replaceChildren(layer);
     return true;
+  }
+
+  /** Follows the clock between pushes: nothing is sent when an announced boss rises. */
+  refreshBosses(): void {
+    if (this.updateBossesOverlay()) this.refreshZoneLabels();
+  }
+
+  /** A badge and outline on each found room with a timed boss. True when they were rebuilt. */
+  private updateBossesOverlay(): boolean {
+    const now = Date.now();
+    const marks = currentBosses({ bosses: [...this.bosses] }, now).map(boss => ({ boss, look: boss.paid ? 'paid' : isBossUp(boss, now) ? 'up' : 'coming' }));
+    const key = JSON.stringify(marks);
+    if (key === this.bossesKey && this.bossesGrid === this.grid) return false;
+    this.bossesKey = key;
+    this.bossesGrid = this.grid;
+    this.bossesByRoom.clear();
+    const layer = document.createDocumentFragment();
+    for (const { boss, look } of marks) {
+      const def = this.worldCache.getTileByGuid(boss.tileId);
+      const spot = def && `${def.col},${def.row}`;
+      if (!def || !spot || def.mapId !== this.gridMapId || !this.worldCache.isUnlocked(def.col, def.row) || this.bossesByRoom.has(spot)) continue;
+      this.bossesByRoom.set(spot, boss);
+      const p = cubeToPixel(offsetToCube(def));
+      const el = document.createElement('div');
+      el.className = 'three-map-boss';
+      el.dataset.look = look;
+      el.style.left = `${p.x}px`;
+      el.style.top = `${p.y}px`;
+      el.innerHTML = `${hexOutlineSvg(look === 'coming' ? ' stroke-dasharray="8 6"' : '')}<span class="three-map-boss-icon">${escapeHtml(bossIcon(boss))}</span>`;
+      layer.appendChild(el);
+    }
+    this.bossesEl.replaceChildren(layer);
+    return true;
+  }
+
+  private spokenBoss(key: string): string | undefined {
+    const boss = this.bossesByRoom.get(key);
+    return boss && `${boss.name}, ${bossStateText(boss)}`;
   }
 
   private buildGuildRoom({ owner, contested }: GuildWarRoomMark, p: PixelCoord, ownGuildId: string | undefined): HTMLElement {

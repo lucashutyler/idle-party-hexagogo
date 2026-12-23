@@ -54,6 +54,8 @@ A broadcast has a `topic`. `general` is the above. `world_event` uses `world_ann
 
 **World event starts.** When `WorldEvents` finds an event running, `BroadcastService.announceWorldEvents` sends a `world_event` broadcast by "World event" to everyone who has that news on, with its name, description and changes. Its id is `world-event:<event id>@<start time>`, and the log entry is written first, so each start is told once, across restarts too. It shares the limit of 3 in 24 hours with news from staff, and a start over the limit is not announced, not even after a restart when there is room again. It doesn't count toward `BROADCASTS_PER_HOUR`. An event with `announce: false` sends none, and shows no toasts. An event that is already running when it is deployed is announced then. Players in the game who have this news on in-app see the start toast (`client.md` → World events), so the client shows no second toast for this entry.
 
+**Timed bosses** are told by a server chat line only. A notification would hook onto `BossSchedules.onAnnounce` (`content.md` → Timed bosses).
+
 ## Summaries
 
 `preferences.cadence` is `instant` (the default), `hourly` or `daily`, for push and for email. In-app is always instant. An event on a channel that isn't instant goes to `NotificationOutbox` rather than the driver. `GameLoop` calls `NotificationService.flushDigests` every second, and a summary goes out an hour or a day after the first entry in it, at most `DIGESTS_PER_PASS` a second.

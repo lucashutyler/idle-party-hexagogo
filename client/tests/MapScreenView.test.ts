@@ -58,6 +58,7 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     setOnZoomPastEnd = vi.fn((fn: () => void) => { this.zoomPastEnd = fn; });
     setLockCheck = vi.fn();
     setMonsterLookup = vi.fn();
+    refreshBosses = vi.fn();
     focusWithParty = vi.fn(() => { this.isFollowing = false; });
     rebuildFromCache = vi.fn();
     trackedClick?: (tileId: string) => void;
@@ -189,6 +190,7 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     requestForecast: vi.fn(() => null),
     sendUseWaypoint: vi.fn(() => true),
     sendHarvest: vi.fn(() => true),
+    sendChallengeBoss: vi.fn(() => true),
     peekForecast: () => null,
   } as unknown as Mounted['gameClient'];
   const screen = new MapScreen('map-screen', gameClient, cache);
@@ -879,6 +881,50 @@ describe('The world view', () => {
     await openMaps();
     expect(document.querySelector('.map-list-world')).toBeNull();
     expect((await loadCache(oneMap)).roomsFoundByMap([]).size).toBe(1);
+  });
+});
+
+describe('a timed boss', () => {
+  const boss = (tileId: string, changes = {}) => ({ id: 'warden', name: 'Warden', description: 'x', tileId, roomName: 'x', startsAt: Date.now() - 1, endsAt: Date.now() + 24 * 60_000, ...changes });
+  const card = () => document.querySelector<HTMLElement>('.room-view-boss')!;
+  const send = (m: Mounted) => (m.gameClient as unknown as { sendChallengeBoss: ReturnType<typeof vi.fn> }).sendChallengeBoss;
+
+  it('is fought again from the card of the party\'s room, which the bar opens', async () => {
+    const lost = boss('v0', { stoodDown: true });
+    const m = await mount(partyState({ bosses: [lost] }), screen => screen.openRoom('v0'));
+    expect(card().hidden).toBe(false);
+    card().querySelector<HTMLElement>('.boss-card-retry')!.click();
+    expect(send(m)).toHaveBeenCalledTimes(1);
+    m.push(partyState({ bosses: [lost] }));
+    expect(toast()).toBeUndefined();
+    m.push(partyState({ bosses: [{ ...lost, stoodDown: undefined }] }));
+    expect(toast()).toBe('Your party fights 👹 Warden next.');
+    expect(card().querySelector('.boss-card-retry')).toBeNull();
+    m.push(partyState());
+    expect(card().hidden).toBe(true);
+    m.screen.onDeactivate();
+  });
+
+  it('says why it can\'t be fought again', async () => {
+    const m = await mount(partyState({ bosses: [boss('v0', { stoodDown: true })] }));
+    m.screen.openRoom('v0');
+    card().querySelector<HTMLElement>('.boss-card-retry')!.click();
+    m.serverError('No boss is up in this room.', 'boss_refused');
+    expect(toast()).toBe('No boss is up in this room.');
+    m.screen.onDeactivate();
+  });
+
+  it('is named in the sheet of a found room, never of an unfound one', async () => {
+    const line = () => document.querySelector('.room-sheet-boss')?.textContent;
+    const m = await mount(partyState({ bosses: [boss('v1')] }));
+    m.screen.openRoom('v1');
+    expect(line()).toBe('👹 Warden · 24 min left');
+    expect(document.querySelector<HTMLElement>('.room-sheet-forecast')!.hidden).toBe(true);
+    m.push(partyState({ bosses: [boss('v1', { paid: true })] }));
+    expect(document.querySelector<HTMLElement>('.room-sheet-forecast')!.hidden).toBe(false);
+    m.push(partyState({ bosses: [boss('v1')], unlocked: ['v0'] }));
+    expect(line()).toBeUndefined();
+    m.screen.onDeactivate();
   });
 });
 

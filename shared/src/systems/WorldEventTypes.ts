@@ -93,6 +93,14 @@ export function nextStart(schedule: WorldEventSchedule, now: number): number | n
   return weeklyStarts(schedule, now, 0, 7).find(start => start > now) ?? null;
 }
 
+/** Every run that is under way at some moment from `from` up to `to`, in order. */
+export function occurrencesBetween(schedule: WorldEventSchedule, from: number, to: number): EventOccurrence[] {
+  const runs = schedule.kind === 'once'
+    ? [{ startsAt: Date.parse(schedule.startsAt), endsAt: Date.parse(schedule.endsAt) }]
+    : weeklyStarts(schedule, from, -7, Math.ceil((to - from) / DAY_MS)).map(startsAt => ({ startsAt, endsAt: startsAt + schedule.durationMinutes * MINUTE_MS }));
+  return runs.filter(run => run.startsAt < to && run.endsAt > from);
+}
+
 /** The events under way at `now`, oldest start first. One that fails its checks never runs. */
 export function activeWorldEvents(events: readonly WorldEventDefinition[], now: number): ActiveWorldEvent[] {
   const active: ActiveWorldEvent[] = [];
@@ -141,7 +149,8 @@ function zonedTime(value: unknown): number {
   return typeof value === 'string' && ZONED_TIME_PATTERN.test(value) ? Date.parse(value) : NaN;
 }
 
-function scheduleProblems(raw: unknown): string[] {
+/** What is wrong with a schedule. Empty when it can be saved. */
+export function scheduleProblems(raw: unknown): string[] {
   const schedule = raw as WorldEventSchedule | null | undefined;
   if (schedule?.kind === 'once') {
     const startsAt = zonedTime(schedule.startsAt);

@@ -71,6 +71,7 @@ export function buildOutcomeReport(input: OutcomeReportInput): OutcomeReport {
       fights: [...current.classXp].reduce((sum, [key, cell]) => sum + (key.startsWith(`${className}|`) ? cell.xp ?? 0 : 0), 0),
       quests: current.rewardXp.get(`${className}|quest`)?.xp ?? 0,
       dungeons: current.rewardXp.get(`${className}|dungeon`)?.xp ?? 0,
+      bosses: current.rewardXp.get(`${className}|boss`)?.xp ?? 0,
     })),
     zones: fightRows(current.zones, label(labels.zone)),
     encounters: fightRows(current.encounters, label(labels.encounter)),

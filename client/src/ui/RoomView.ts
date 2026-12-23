@@ -14,6 +14,8 @@ import { lookBadgeHtml, lookTitleHtml } from './look';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
+import { bossCardHtml, usualForecastText } from './bossText';
+import type { BossCard } from './bossText';
 import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
 
@@ -52,6 +54,9 @@ export class RoomView {
   /** Who holds the room, when guilds fight over it. Set externally before showing. */
   guildRoom: GuildRoomSummary | null = null;
   onGuildRoom: (roomId: string) => void = () => {};
+  /** The timed boss that is up here or about to be. Set externally before showing. */
+  boss: BossCard | null = null;
+  onChallengeBoss: () => void = () => {};
   /** Whether the party is walking a route. Set externally before showing. */
   isTraveling = false;
   /** Stop here: end the route in whatever room the party has reached, which may be past this one. */
@@ -92,6 +97,7 @@ export class RoomView {
     }
     this.overlay.addEventListener('click', (e) => {
       if (e.target === this.overlay) this.hide();
+      else if ((e.target as Element).closest('.boss-card-retry')) this.onChallengeBoss();
       else if (this.roomId && (e.target as Element).closest('.guild-room-link')) this.onGuildRoom(this.roomId);
     });
     wireFocusOnInteract(this.overlay);
@@ -142,6 +148,25 @@ export class RoomView {
     this.guildRoom = summary;
     const slot = this.modal.querySelector<HTMLElement>('.room-view-guild');
     if (slot) deferWhilePressed(slot, () => setHtml(slot, guildRoomButtonHtml(summary)));
+  }
+
+  /** Follows the boss of the room on screen, whose time runs and whose state changes while the card is open. */
+  updateBoss(roomId: string, boss: BossCard | null): void {
+    if (this.overlay.style.display === 'none' || this.roomId !== roomId) return;
+    const relabel = !boss !== !this.boss;
+    this.boss = boss;
+    if (relabel && this.shownForecastTileId && this.forecastProvider) this.updateForecast(this.shownForecastTileId, this.forecastProvider(this.shownForecastTileId));
+    // On the modal, not the slot: a card that comes or goes moves every button below it.
+    deferWhilePressed(this.modal, () => this.fillBoss());
+  }
+
+  private fillBoss(): void {
+    const slot = this.modal.querySelector<HTMLElement>('.room-view-boss');
+    if (!slot) return;
+    const hadFocus = slot.contains(document.activeElement);
+    slot.hidden = !this.boss;
+    setHtml(slot, this.boss ? bossCardHtml(this.boss) : '');
+    if (hadFocus && !slot.contains(document.activeElement)) this.modal.querySelector<HTMLElement>('.room-view-close')?.focus({ preventScroll: true });
   }
 
   private guildRoomSlotHtml(): string {
@@ -210,6 +235,7 @@ export class RoomView {
     this.overlay.classList.toggle('room-view-overlay-current', isCurrent);
     bringToFront(this.overlay, () => this.hide(), { view: 'room' });
     this.initForecastSlot();
+    this.fillBoss();
     if (this.guildRoom) this.updateGuildRoom(this.guildRoom);
     this.watchScrolling();
 
@@ -276,6 +302,7 @@ export class RoomView {
           <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unnamed Room')}</div>
         </div>
         ${this.infoHtml(`
+          <div class="room-view-boss" hidden></div>
           ${this.forecastSlotHtml()}
           ${this.metMonstersHtml()}
           ${this.effectsHtml()}
@@ -351,6 +378,7 @@ export class RoomView {
       </div>
       ${this.infoHtml(`
         ${lockBlock}
+        ${info.isUnlocked ? '<div class="room-view-boss" hidden></div>' : ''}
         ${this.forecastSlotHtml()}
         ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.stationHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
         ${partiesBlock}
@@ -431,7 +459,7 @@ export class RoomView {
     const detailsId = `room-forecast-details-${this.shownForecastTileId ?? ''}`;
     setHtml(slot, `<button type="button" class="room-view-forecast-btn" aria-expanded="${this.forecastExpanded}" aria-controls="${this.escapeHtml(detailsId)}">`
       + renderForecastRing(state.result, { kind: 'room', stale: state.stale })
-      + `<span class="room-view-forecast-text">${this.escapeHtml(headline)}</span>`
+      + `<span class="room-view-forecast-text">${this.escapeHtml(this.boss ? usualForecastText(headline) : headline)}</span>`
       + '<span class="room-view-forecast-more" aria-hidden="true">ⓘ</span></button>'
       + `<div class="room-view-forecast-details" id="${this.escapeHtml(detailsId)}"${this.forecastExpanded ? '' : ' hidden'}>`
       + renderForecastPopover(state.result, {
