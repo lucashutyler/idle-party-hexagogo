@@ -161,6 +161,9 @@ async function busyWorld(): Promise<World> {
   refusal(pm.proposeTrade(OLD, 'Bo', [{ itemId: 'gem', quantity: 1 }], 5));
   refusal(pm.sendGift(OLD, 'Bo', 'gem', 1, 5));
   refusal(pm.sendGift('Bo', OLD, null, 0, 5));
+  expect(pm.market.list(OLD, 'gem', 1, 500)).toMatchObject({ ok: true });
+  const { listingId } = pm.market.list(OLD, 'gem', 1, 500);
+  expect(pm.market.buy('Bo', listingId!, 500)).toMatchObject({ ok: true });
   const job = { recipeId: 'r', choice: {}, escrow: [], tipGold: 1, createdAt: Date.now() };
   pm.commissions.add({ ...job, owner: OLD, crafter: 'Bo' });
   pm.commissions.add({ ...job, owner: 'Bo', crafter: OLD });
@@ -187,8 +190,17 @@ async function busyWorld(): Promise<World> {
   refusal(pm.inviteToParty('Bo', OLD));
   for (const [who, inviter] of [[OLD, 'Bo'], ['Cy', OLD]]) pm['trips'].set(who, { partyId: 'p', inviter, targetTileId: '' });
   pm['headings'].set('p', { target: OLD, orderedBy: OLD, pickUp: true, accept: [], targetTileId: '' });
+  const group = { dungeonId: 'den', roomId: 'keep', entries: [], expiresAt: 0 };
+  const { entries, offers, groups, declines, notes } = pm.dungeonFinder as unknown as { notes: Map<string, unknown>; entries: unknown[]; offers: Map<string, unknown>; groups: unknown[]; declines: Map<string, number[]> };
+  entries.push({ id: 'e', partyId: 'p', players: [OLD, 'Bo'], rooms: new Map(), since: 0 });
+  offers.set('o', { ...group, id: 'o', accepted: new Set([OLD]) });
+  groups.push({ ...group, id: 'g', partyId: 'p', origins: new Map([[OLD, 'p']]), asked: true, missed: [OLD], present: [OLD], check: { until: 0, ready: new Set([OLD]) } });
+  declines.set(OLD, [0]);
+  notes.set(OLD, { text: 'Hello.', at: 0 });
   for (const name of [OLD, 'Cy']) pm['friendInviteWaits'].set(name, { username: OLD } as never);
   w.session('Bo')['craftQueue'].jobs.push({ recipeId: 'r', commission: { id: 'c', owner: OLD } } as never);
+  w.guild(w.lanterns).level = { xp: 5, today: { day: 1, members: [{ username: OLD, xp: 5 }] } };
+  w.guild(w.lanterns).perks = ['bigger-bank'];
   refusal(pm.createGuildEvent(OLD, 'Raid night', Date.now() + 3 * 3_600_000));
   refusal(pm.answerGuildEvent('Bo', w.guild(w.lanterns).events![0].id, 'going'));
   refusal(w.assign(OLD, 'keep', OLD, 'Bo'));

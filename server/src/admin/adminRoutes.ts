@@ -14,7 +14,7 @@ import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
-  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems,
+  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
   TileTypeDefinition, TileTypeLook, CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
@@ -26,9 +26,8 @@ import { API_TOKEN_SCOPES, isApiTokenExpired } from '../auth/ApiTokenStore.js';
 import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
-import { findContentProblems, formatPublishRefusal } from '../game/ContentValidation.js';
+import { publishChecked } from '../game/PublishVersion.js';
 import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
-import { loadForChecks } from '../game/VersionChecks.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import type { AnalyticsService } from '../analytics/AnalyticsService.js';
@@ -43,9 +42,8 @@ import type { ThemeSubmissionService } from '../themes/ThemeSubmissionService.js
 import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import { assertSheetNotLive } from '../game/MapSheets.js';
 import { canSeeVersion, registerTransferRoutes } from './transferRoutes.js';
-import { needsProblem } from '../game/ContentNeeds.js';
 import { serverInfo } from '../serverInfo.js';
-import type { DeployScheduler } from '../game/DeployScheduler.js';
+import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
 import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
@@ -70,7 +68,7 @@ interface AdminRouteOptions {
   themeSubmissions?: ThemeSubmissionService;
   staff?: StaffTools;
   rebuildGrid: () => number;
-  deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number; warnings?: string[] }>;
+  deployVersion: (versionId: string) => Promise<DeployResult>;
   deploySchedule?: DeployScheduler;
 }
 
@@ -552,6 +550,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       cutscenes: content.getAllCutscenes(),
       lore: content.getAllLore(),
       themes: content.getAllThemes(),
+      gameRules: content.getGameRules(),
       world: content.getWorld(),
     });
   });
@@ -1095,6 +1094,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
       res.json({ success: true, shops: toRecord(result.entries) });
     } else {
+      const problems = shopPriceProblems(shop);
+      if (problems.length > 0) { res.status(400).json({ error: `Shop '${shop.id}' ${problems.join(' ')}` }); return; }
       const content = getContentStore();
       await content.addOrUpdateShop(shop);
       res.json({ success: true, shops: content.getAllShops() });
@@ -1462,6 +1463,27 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const result = await content.deleteLore(req.params.id);
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       res.json({ success: true, lore: content.getAllLore() });
+    }
+  });
+
+  // ── Game rules ──────────────────────────────────────────
+
+  router.get('/game-rules', (_req, res) => {
+    res.json({ gameRules: getContentStore().getGameRules() });
+  });
+
+  /** Change the sections given: null turns one off. Supports ?versionId= for draft editing. */
+  router.put('/game-rules', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.setGameRules(versionId, req.body);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, gameRules: result.gameRules });
+    } else {
+      const content = getContentStore();
+      const result = await content.setGameRules(req.body);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, gameRules: content.getGameRules() });
     }
   });
 
@@ -2061,7 +2083,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */
@@ -2100,22 +2122,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   /** Publish a draft version (freeze it). */
   router.post('/versions/:id/publish', async (req, res) => {
-    const versions = getVersionStore();
-    const tooNew = needsProblem(versions.get(req.params.id)?.needs);
-    if (tooNew) {
-      res.status(409).json({ error: tooNew });
-      return;
-    }
-    if (versions.get(req.params.id)?.status === 'draft') {
-      const problems = findContentProblems(await loadForChecks(versions, req.params.id, getContentStore()));
-      if (problems.length > 0) {
-        res.status(400).json({ error: formatPublishRefusal(problems), problems });
-        return;
-      }
-    }
-    const result = await versions.publish(req.params.id);
+    const result = await publishChecked(getVersionStore(), req.params.id, getContentStore());
     if (!result.success) {
-      res.status(400).json({ error: result.error });
+      res.status(result.status).json({ error: result.error, problems: result.problems });
       return;
     }
     res.json({ success: true, version: result.version });
@@ -2168,7 +2177,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: result.error });
       return;
     }
-    res.json({ success: true, relocated: result.relocated, warnings: result.warnings });
+    res.json({ success: true, relocated: result.relocated, warnings: result.warnings, backup: result.backup });
   });
 
   // Last, so it sees errors thrown by every upload route above — including the

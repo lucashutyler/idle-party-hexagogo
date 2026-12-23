@@ -130,6 +130,7 @@ export const EN = {
   'cutscene.picture': 'Picture: {description}',
   'cutscene.partyInvite': 'Party invite',
   'cutscene.joinRequest': 'Request to join your party',
+  'cutscene.dungeonGroup': 'Your dungeon group is waiting for you',
   'cutscene.loadFailed': "The cutscene couldn't be loaded. Check your connection and try again.",
   'cutscene.gone': 'This cutscene is no longer available.',
   'settings.colours': 'Colours',

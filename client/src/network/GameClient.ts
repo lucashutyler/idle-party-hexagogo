@@ -5,7 +5,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerThemeSubmissionsMessage, ThemeDesign,
-  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage,
+  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage, MarketQuery, MarketRules, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
 } from '@idle-party-rpg/shared';
 import type {
   ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerLorePageMessage, ServerPlayerLocationsMessage,
@@ -73,9 +73,12 @@ type LorePageListener = (message: ServerLorePageMessage) => void;
 type CutsceneListener = (message: ServerCutsceneMessage) => void;
 type CutsceneWatchedListener = (showing: CutsceneShowing) => void;
 type GuildBankListener = (message: ServerGuildBankMessage) => void;
+type MarketPageListener = (message: ServerMarketPageMessage) => void;
+type MarketResultListener = (message: ServerMarketResultMessage) => void;
 type GuildWarListener = (message: ServerGuildWarMessage) => void;
 type GuildWarHistoryListener = (message: ServerGuildWarHistoryMessage) => void;
 type GuildAchievementsListener = (message: ServerGuildAchievementsMessage) => void;
+type GuildProgressListener = (message: ServerGuildProgressMessage) => void;
 type GuildLogListener = (message: ServerGuildLogMessage) => void;
 type RecapListener = (recap: AwayLedger | null) => void;
 
@@ -147,9 +150,12 @@ export class GameClient {
   private cutsceneWatchedListeners = new Set<CutsceneWatchedListener>();
   private cutsceneAcks = new CutsceneAcks();
   private guildBankListeners = new Set<GuildBankListener>();
+  private marketPageListeners = new Set<MarketPageListener>();
+  private marketResultListeners = new Set<MarketResultListener>();
   private guildWarListeners = new Set<GuildWarListener>();
   private guildWarHistoryListeners = new Set<GuildWarHistoryListener>();
   private guildAchievementsListeners = new Set<GuildAchievementsListener>();
+  private guildProgressListeners = new Set<GuildProgressListener>();
   private guildLogListeners = new Set<GuildLogListener>();
   private recapListeners = new Set<RecapListener>();
   private combatViewRequested = false;
@@ -476,12 +482,37 @@ export class GameClient {
             console.error('[GameClient] error in guild bank listener:', err);
           }
         }
+      } else if (msg.type === 'market_page') {
+        if (this.itemNamer) msg.itemDefinitions = this.itemNamer(msg.itemDefinitions, this.lastState?.unlocked ?? []);
+        for (const listener of this.marketPageListeners) {
+          try {
+            listener(msg as ServerMarketPageMessage);
+          } catch (err) {
+            console.error('[GameClient] error in Market page listener:', err);
+          }
+        }
+      } else if (msg.type === 'market_result') {
+        for (const listener of this.marketResultListeners) {
+          try {
+            listener(msg as ServerMarketResultMessage);
+          } catch (err) {
+            console.error('[GameClient] error in Market result listener:', err);
+          }
+        }
       } else if (msg.type === 'guild_achievements') {
         for (const listener of this.guildAchievementsListeners) {
           try {
             listener(msg as ServerGuildAchievementsMessage);
           } catch (err) {
             console.error('[GameClient] error in guild achievements listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_progress') {
+        for (const listener of this.guildProgressListeners) {
+          try {
+            listener(msg as ServerGuildProgressMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild progress listener:', err);
           }
         }
       } else if (msg.type === 'guild_war') {
@@ -974,16 +1005,18 @@ export class GameClient {
 
   // --- Shop ---
 
-  sendShopBuy(itemId: string): boolean {
-    return this.sendRaw({ type: 'shop_buy', itemId });
+  /** `seenPrice` is the price the player was shown: a purchase that would now cost more is refused. */
+  sendShopBuy(itemId: string, seenPrice: number): boolean {
+    return this.sendRaw({ type: 'shop_buy', itemId, seenPrice });
   }
 
-  sendShopSell(itemId: string, quantity: number): boolean {
-    return this.sendRaw({ type: 'shop_sell', itemId, quantity });
+  /** `seenPercent` is the rate the player was shown: a sale that would now pay less is refused. */
+  sendShopSell(itemId: string, quantity: number, seenPercent: number): boolean {
+    return this.sendRaw({ type: 'shop_sell', itemId, quantity, seenPercent });
   }
 
-  sendShopSellMany(lines: SellLine[]): boolean {
-    return this.sendRaw({ type: 'shop_sell_many', lines });
+  sendShopSellMany(lines: SellLine[], seenPercent: number): boolean {
+    return this.sendRaw({ type: 'shop_sell_many', lines, seenPercent });
   }
 
   sendSalvageItems(itemId: string, quantity: number): boolean {
@@ -1343,6 +1376,33 @@ export class GameClient {
     return () => { this.guildBankListeners.delete(listener); };
   }
 
+  sendRequestMarket(view: MarketView, query?: Partial<MarketQuery>): boolean {
+    return this.sendRaw({ type: 'request_market', view, ...(query ? { query } : {}) });
+  }
+
+  /** `price` is for the whole lot. `seen` is what the player was shown: a lot that would now get worse is refused. */
+  sendMarketList(itemId: string, quantity: number, price: number, { feePercent, hours }: Pick<MarketRules, 'feePercent' | 'hours'>): boolean {
+    return this.sendRaw({ type: 'market_list', itemId, quantity, price, feePercent, hours });
+  }
+
+  sendMarketBuy(listingId: string, price: number): boolean {
+    return this.sendRaw({ type: 'market_buy', listingId, price });
+  }
+
+  sendMarketCancel(listingId: string): boolean {
+    return this.sendRaw({ type: 'market_cancel', listingId });
+  }
+
+  onMarketPage(listener: MarketPageListener): () => void {
+    this.marketPageListeners.add(listener);
+    return () => { this.marketPageListeners.delete(listener); };
+  }
+
+  onMarketResult(listener: MarketResultListener): () => void {
+    this.marketResultListeners.add(listener);
+    return () => { this.marketResultListeners.delete(listener); };
+  }
+
   sendRequestGuildAchievements(): boolean {
     return this.sendRaw({ type: 'request_guild_achievements' });
   }
@@ -1350,6 +1410,19 @@ export class GameClient {
   onGuildAchievements(listener: GuildAchievementsListener): () => void {
     this.guildAchievementsListeners.add(listener);
     return () => { this.guildAchievementsListeners.delete(listener); };
+  }
+
+  sendRequestGuildProgress(guildId: string): boolean {
+    return this.sendRaw({ type: 'request_guild_progress', guildId });
+  }
+
+  sendBuyGuildPerk(guildId: string, perkId: string, cost: number): boolean {
+    return this.sendRaw({ type: 'buy_guild_perk', guildId, perkId, cost });
+  }
+
+  onGuildProgress(listener: GuildProgressListener): () => void {
+    this.guildProgressListeners.add(listener);
+    return () => { this.guildProgressListeners.delete(listener); };
   }
 
   sendRequestGuildWar(): boolean {
@@ -1506,8 +1579,8 @@ export class GameClient {
     this.sendRaw({ type: 'transfer_party_ownership', username });
   }
 
-  sendAcceptPartyInvite(partyId: string): void {
-    this.sendRaw({ type: 'accept_party_invite', partyId });
+  sendAcceptPartyInvite(partyId: string): boolean {
+    return this.sendRaw({ type: 'accept_party_invite', partyId });
   }
 
   sendDeclinePartyInvite(partyId: string): void {
@@ -1520,6 +1593,22 @@ export class GameClient {
 
   sendStopPartyTrip(): void {
     this.sendRaw({ type: 'stop_party_trip' });
+  }
+
+  sendJoinDungeonFinder(dungeonIds: string[], minSize?: number): boolean {
+    return this.sendRaw({ type: 'join_dungeon_finder', dungeonIds, ...(minSize === undefined ? {} : { minSize }) });
+  }
+
+  sendLeaveDungeonFinder(): boolean {
+    return this.sendRaw({ type: 'leave_dungeon_finder' });
+  }
+
+  sendAnswerDungeonOffer(groupId: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'answer_dungeon_offer', groupId, accept });
+  }
+
+  sendReadyDungeonGroup(groupId: string, ready: boolean): boolean {
+    return this.sendRaw({ type: 'ready_dungeon_group', groupId, ready });
   }
 
   sendRequestPartyJoin(username: string): void {
@@ -1542,6 +1631,10 @@ export class GameClient {
       ...(opts.pickUp ? { pickUp: true } : {}),
       ...(opts.accept?.length ? { accept: [...opts.accept] } : {}),
     });
+  }
+
+  sendSetMentor(enabled: boolean): void {
+    this.sendRaw({ type: 'set_mentor', enabled });
   }
 
   sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): void {
@@ -1742,7 +1835,10 @@ export class GameClient {
     this.cutsceneWatchedListeners.clear();
     this.guildLogListeners.clear();
     this.guildBankListeners.clear();
+    this.marketPageListeners.clear();
+    this.marketResultListeners.clear();
     this.guildAchievementsListeners.clear();
+    this.guildProgressListeners.clear();
     this.guildWarListeners.clear();
     this.guildWarHistoryListeners.clear();
     this.guildListListeners.clear();

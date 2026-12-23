@@ -38,6 +38,8 @@ import { NotificationCenter } from './ui/NotificationCenter';
 import { pushTargets } from './network/PushTargets';
 import { RecapModal } from './ui/RecapModal';
 import { OpenedBanner } from './ui/OpenedBanner';
+import { DungeonFinderCard } from './ui/DungeonFinderCard';
+import { openDungeonFinder } from './ui/DungeonFinderWindow';
 import { DungeonResultModal } from './ui/DungeonResultModal';
 import { DungeonRunBanner } from './ui/DungeonRunBanner';
 import { ArrivalToasts } from './ui/ArrivalToasts';
@@ -50,6 +52,7 @@ import { forgetMissingAssets } from './ui/assets';
 import { dismissModals } from './ui/ModalStack';
 import { showMapToast } from './ui/MapToast';
 import { createItemNamer } from './ui/runes';
+import { openMarket } from './ui/MarketWindow';
 import { refreshTheme } from './ui/theme';
 import { createCodexOpener, installCodexDelegate } from './ui/codexLinks';
 import type { CodexModal } from './ui/codex/CodexModal';
@@ -109,6 +112,7 @@ export class App {
   private openDungeonRecords?: (dungeonId: string) => void;
   private dungeonResultModal?: DungeonResultModal;
   private dungeonRunBanner?: DungeonRunBanner;
+  private dungeonFinderCard?: DungeonFinderCard;
   private masteryToasts?: MasteryToasts;
   private arrivalToasts?: ArrivalToasts;
   private worldEventToasts?: WorldEventToasts;
@@ -464,6 +468,8 @@ export class App {
     this.chatPopout?.close();
     this.cutsceneDirector?.destroy();
     this.cutsceneDirector = undefined;
+    this.dungeonFinderCard?.destroy();
+    this.dungeonFinderCard = undefined;
     this.removeShellListeners?.();
     this.removeShellListeners = undefined;
     this.cancelPrebuild?.();
@@ -629,6 +635,10 @@ export class App {
         case 'crafting':
           navigate('craft', 'commissions');
           break;
+        case 'market':
+          navigate('items', 'gear');
+          openMarket(this.gameClient, this.worldCache, { tab: 'mine' });
+          break;
         case 'none':
           break;
       }
@@ -734,6 +744,14 @@ export class App {
     });
     const resultModal = this.dungeonResultModal;
     if (!viewing) this.cutsceneDirector = new CutsceneDirector(this.gameClient, this.worldCache, { resultPending: () => resultModal.pending() });
+    this.dungeonFinderCard?.destroy();
+    this.dungeonFinderCard = new DungeonFinderCard(this.gameClient, {
+      opensItself: !viewing,
+      getDungeon: id => this.worldCache.getDungeon(id),
+      openChoice: () => openDungeonFinder(this.gameClient, this.worldCache),
+      goToRoom,
+      showBattle: () => navigate('combat'),
+    });
     this.dungeonRunBanner?.destroy();
     this.dungeonRunBanner = new DungeonRunBanner(
       this.gameClient,

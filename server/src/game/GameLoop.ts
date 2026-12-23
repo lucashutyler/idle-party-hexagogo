@@ -14,6 +14,8 @@ import type { DungeonRecordStore } from './DungeonRecordStore.js';
 import { JsonGuildWarStore } from './GuildWarStore.js';
 import type { GuildWarStore } from './GuildWarStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
+import { JsonMarketStore } from './social/MarketStore.js';
+import type { MarketStore } from './social/MarketStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
 import { JsonSaveJournalStore, replaySaveJournal } from './SaveJournal.js';
@@ -30,6 +32,7 @@ import { createDeployScheduleStore } from './DeployScheduleStore.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { needsProblem } from './ContentNeeds.js';
+import { diffSnapshots } from './ContentDiff.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import { seedDevContent, seedDevPlayers } from './DevSeed.js';
@@ -53,6 +56,7 @@ export class GameLoop {
   private guildScoreStore: GuildScoreStore;
   private readonly dungeonRecordStore: DungeonRecordStore = new JsonDungeonRecordStore();
   private readonly guildWarStore: GuildWarStore = new JsonGuildWarStore();
+  private readonly marketStore: MarketStore = new JsonMarketStore();
   private tradeStore: TradeStore;
   private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
@@ -65,6 +69,7 @@ export class GameLoop {
   private friendInviteInterval?: ReturnType<typeof setInterval>;
   private saveChain: Promise<void> = Promise.resolve();
   private deployChain: Promise<unknown> = Promise.resolve();
+  private stopping = false;
   private grids!: WorldGrids;
 
   constructor(store: GameStateStore) {
@@ -152,7 +157,7 @@ export class GameLoop {
     this.grids = new WorldGrids(this.contentStore);
     console.log(`[Startup] World grids built (${this.grids.totalSize()} tiles across ${this.grids.mapIds().length} map(s)) in ${(performance.now() - t).toFixed(1)}ms`);
 
-    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore, guildWar: this.guildWarStore });
+    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore, guildWar: this.guildWarStore, market: this.marketStore });
     if (replayed) console.log('[Startup] Finished a save that was cut short');
 
     // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
@@ -178,6 +183,7 @@ export class GameLoop {
       this.tradeStore,
       this.commissionStore,
       this.guildWarStore,
+      this.marketStore,
     );
     this.playerManager.guildWar.restore(savedGuildWar);
     this.playerManager.partyBattles.setForecaster(this.forecaster);
@@ -198,6 +204,7 @@ export class GameLoop {
 
     const savedCommissions = await this.commissionStore.load();
     this.playerManager.commissions.restore(savedCommissions);
+    this.playerManager.market.system.restore(await this.marketStore.load());
 
     t = performance.now();
     const saves = await this.store.loadAll();
@@ -295,6 +302,7 @@ export class GameLoop {
     await this.playerManager.guildWar.stop();
     clearInterval(this.friendInviteInterval);
     await this.deploySchedule.stop();
+    this.stopping = true;
     await this.deployChain;
     this.forecaster.stop();
     // Drain craft completions one last time so jobs that finished between ticks aren't lost.
@@ -311,6 +319,7 @@ export class GameLoop {
    * Deploys run one at a time. With `onlyIfLive` it is refused unless that version is still the live one.
    */
   deployVersion(versionId: string, options: { onlyIfLive?: string | null } = {}): Promise<DeployResult> {
+    if (this.stopping) return Promise.resolve({ success: false, error: 'The server is shutting down, so nothing was deployed. Try again in a minute.' });
     const deploy = this.deployChain.then(() => this.runDeploy(versionId, options.onlyIfLive));
     this.deployChain = deploy.catch(() => {});
     return deploy;
@@ -325,13 +334,14 @@ export class GameLoop {
     const live = this.versionStore.getActive();
     if (onlyIfLive !== undefined && (live?.id ?? null) !== onlyIfLive) {
       const expected = (onlyIfLive && this.versionStore.get(onlyIfLive)?.name) || 'a deleted version';
-      return { success: false, error: `The live version changed after this was scheduled: it was "${expected}" and is now "${live?.name ?? 'none'}".` };
+      return { success: false, error: `The live version is not the one expected: it was "${expected}" and is now "${live?.name ?? 'none'}".` };
     }
 
     // 1. Load snapshot and preserve live GUIDs where tiles match by (map, col, row).
     //    This keeps player unlock data valid after deploying an old snapshot.
     const snapshot = await this.versionStore.loadSnapshot(versionId);
     await checkSceneryAhead(snapshot.mapScenery);
+    const backup = await this.keepUnsavedLive(version.name);
     const liveWorld = this.contentStore.getWorld();
     preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore);
     await this.contentStore.replaceAll(snapshot);
@@ -364,7 +374,21 @@ export class GameLoop {
     }
 
     console.log(`[GameLoop] Deployed version "${version.name}" (${versionId}), relocated ${relocated} parties`);
-    return { success: true, relocated, ...(warnings.length > 0 ? { warnings } : {}) };
+    return { success: true, relocated, ...(warnings.length > 0 ? { warnings } : {}), ...(backup ? { backup } : {}) };
+  }
+
+  /** Saves the live content as a version when the active one doesn't hold all of it, such as after an edit made straight to the live game. */
+  private async keepUnsavedLive(replacedBy: string): Promise<DeployResult['backup']> {
+    const active = this.versionStore.getActive();
+    const live = this.contentStore.toSnapshot();
+    const saved = active && await this.versionStore.loadSnapshot(active.id).catch((err: unknown) => {
+      console.error('[GameLoop] Could not read the active version:', err);
+      return undefined;
+    });
+    if (saved && diffSnapshots(saved, live).length === 0) return undefined;
+    const { id, name } = await this.versionStore.createDraft(`Live before "${replacedBy}"`, active?.id ?? null, live);
+    await this.versionStore.publish(id);
+    return { id, name };
   }
 
   /**

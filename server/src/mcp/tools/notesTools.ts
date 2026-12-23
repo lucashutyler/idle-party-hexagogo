@@ -100,8 +100,8 @@ export function registerNotesTools(server: McpServer, deps: McpToolDeps): void {
         'Pass fromVersionId to clone an existing version\'s snapshot, or omit it to seed ' +
         'the draft from the currently-live content. Returns the created version, whose ' +
         '"id" field is the versionId every subsequent write/notes tool call needs. ' +
-        'A human admin must still publish and deploy the draft via the World Manager ' +
-        'admin dashboard — this never touches live content.',
+        'This never touches live content: the draft reaches players once it is published ' +
+        'and deployed, with publish_version and deploy_version or in the World Manager.',
       inputSchema: {
         name: z.string().describe('Display name for the new draft version.'),
         fromVersionId: z.string().optional().describe('Existing version id to clone content from. Omit to start from live content.'),

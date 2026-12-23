@@ -46,6 +46,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   cutscenes: 'cutscenes',
   lore: 'lore',
   themes: 'themes',
+  gameRules: 'game-rules',
   designNotes: 'versions',
 };
 
@@ -54,6 +55,7 @@ import { OverviewTab } from './tabs/OverviewTab';
 import { AnalyticsTab } from './tabs/AnalyticsTab';
 import { AccountsTab } from './tabs/AccountsTab';
 import { InviteListTab } from './tabs/InviteListTab';
+import { MarketTab } from './tabs/MarketTab';
 import { MonstersTab } from './tabs/MonstersTab';
 import { ItemsTab } from './tabs/ItemsTab';
 import { SetsTab } from './tabs/SetsTab';
@@ -68,6 +70,7 @@ import { TileTypesTab } from './tabs/TileTypesTab';
 import { DungeonsTab } from './tabs/DungeonsTab';
 import { WorldEventsTab } from './tabs/WorldEventsTab';
 import { GuildWarTab } from './tabs/GuildWarTab';
+import { GameRulesTab } from './tabs/GameRulesTab';
 import { CutscenesTab } from './tabs/CutscenesTab';
 import { LoreTab } from './tabs/LoreTab';
 import { ThemesTab } from './tabs/ThemesTab';
@@ -105,6 +108,7 @@ export class AdminApp implements AdminContext {
     'reports':    new ReportsTab(),
     'gifts':      new GiftsTab(),
     'broadcast':  new BroadcastTab(),
+    'market':     new MarketTab(),
     'invite-list': new InviteListTab(),
     'monsters':   new MonstersTab(),
     'items':      new ItemsTab(),
@@ -120,6 +124,7 @@ export class AdminApp implements AdminContext {
     'dungeons':   new DungeonsTab(),
     'world-events': new WorldEventsTab(),
     'guild-war':  new GuildWarTab(),
+    'game-rules': new GameRulesTab(),
     'cutscenes':  new CutscenesTab(),
     'lore':       new LoreTab(),
     'themes':     new ThemesTab(),

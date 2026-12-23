@@ -52,6 +52,11 @@ export const GUILD_WAR_LIMIT: RequestLimit = { limit: 40, windowMs: 10 * 60_000 
 export const GUILD_WAR_LIMIT_REFUSAL = 'You\'ve changed that a lot. Try again in a few minutes.';
 export const JOIN_REQUEST_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const JOIN_REQUEST_LIMIT_REFUSAL = 'You\'ve asked to join a lot of parties. Try again in a few minutes.';
+export const DUNGEON_FINDER_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const DUNGEON_FINDER_LIMIT_REFUSAL = 'You\'ve looked for a lot of groups. Try again in a few minutes.';
+/** Answers to an offer and presses of Ready, counted together: each one refreshes the whole group. */
+export const DUNGEON_GROUP_LIMIT: RequestLimit = { limit: 40, windowMs: 60_000 };
+export const DUNGEON_GROUP_LIMIT_REFUSAL = 'You\'ve changed your answer a lot. Wait a minute.';
 /** First messages to players the sender has no conversation or tie with. */
 export const NEW_CONTACT_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const NEW_CONTACT_LIMIT_REFUSAL = 'You\'ve messaged a lot of new players. Try again in a few minutes.';

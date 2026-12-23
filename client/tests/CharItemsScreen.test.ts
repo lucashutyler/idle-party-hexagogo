@@ -211,6 +211,15 @@ describe('CharItemsScreen', () => {
     t.screen.onDeactivate();
   });
 
+  it('offers only to take what the Market sent', () => {
+    setup('Knight', {}, EMPTY, { mailbox: [
+      { id: 'a', fromUsername: 'Market', gold: 95, sentAt: 0, returned: true, market: 'sold' },
+      { id: 'b', fromUsername: 'Market', itemId: 'rusty_sword', quantity: 1, sentAt: 0, returned: true, market: 'unsold' },
+    ] });
+    expect([...document.querySelectorAll('.mailbox-note')].map(el => el.textContent)).toEqual(['(for something you sold)', '(didn\'t sell)']);
+    expect([...document.querySelectorAll<HTMLElement>('.mailbox-actions [data-mb-action]')].map(el => el.dataset.mbAction)).toEqual(['accept', 'accept']);
+  });
+
   it('shows a renamed item in the mailbox', () => {
     const gift = { id: 'g1', itemId: 'old_boot', quantity: 1, fromUsername: 'friend' };
     const t = setup('Knight', {}, { mainhand: 'rusty_sword' }, { mailbox: [gift] });
@@ -677,7 +686,7 @@ describe('CharItemsScreen', () => {
       expect(q('.items-modal-total')!.textContent).toBe('Total: 3 gold');
 
       q('.items-modal-confirm')!.click();
-      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('old_boot', 3);
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('old_boot', 3, 100);
       expect(q('.item-popup')).toBeNull();
     });
 
@@ -688,7 +697,27 @@ describe('CharItemsScreen', () => {
       expect(q('.items-modal-count-row')).toBeNull();
       expect(q('.items-modal-total')!.textContent).toBe('Total: 1 gold');
       q('.items-modal-confirm')!.click();
-      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('rusty_sword', 1);
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('rusty_sword', 1, 100);
+    });
+
+    it('shows what selling pays here, and sends the rate the prompt was made with', () => {
+      const t = setup('Knight', { crown: 2 }, EMPTY);
+      const at = (sellPercent: number) => {
+        const state = makeState('Knight', { crown: 2 }, EMPTY);
+        t.push({ ...state, sellPercent, itemDefinitions: { ...state.itemDefinitions, crown: { id: 'crown', name: 'Crown', rarity: 'common', value: 90 } } });
+      };
+      at(50);
+      t.openInventoryItem('crown');
+      expect(q('.popup-action-sell')!.textContent).toBe('Sell (45g each)');
+      at(25);
+      expect(q('.popup-action-sell')!.textContent).toBe('Sell (22g each)');
+      at(50);
+      q('.popup-action-sell')!.click();
+      q('.items-modal-max')!.click();
+      expect(q('.items-modal-total')!.textContent).toBe('Total: 90 gold');
+      at(25);
+      q('.items-modal-confirm')!.click();
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('crown', 2, 50);
     });
 
     it('goes back to the item when a sale is cancelled', () => {
@@ -953,7 +982,7 @@ describe('dragging items', () => {
     expect(document.querySelector('.items-modal-warning')!.textContent).toContain('In a loadout');
     document.querySelector<HTMLElement>('.items-modal-plus')!.click();
     document.querySelector<HTMLElement>('.items-modal-confirm')!.click();
-    expect(t.gameClient.sendShopSell).toHaveBeenCalledExactlyOnceWith('old_boot', 2);
+    expect(t.gameClient.sendShopSell).toHaveBeenCalledExactlyOnceWith('old_boot', 2, 100);
   });
 
   it('takes no quest item for sale', () => {

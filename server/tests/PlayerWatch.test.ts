@@ -157,6 +157,18 @@ describe('viewing a player', () => {
     ]);
   });
 
+  it('lets staff browse the Market but not use it', async () => {
+    const page = vi.spyOn(world.pm.market, 'page').mockReturnValue({ type: 'market_page' } as never);
+    const buy = vi.spyOn(world.pm.market, 'buy');
+    const { ws } = await open();
+    ws.say({ type: 'request_market', view: 'browse', query: { text: 'vest' } });
+    expect(page).toHaveBeenCalledWith('Anna', 'browse', { text: 'vest' });
+    expect(ws.of('market_page')).toHaveLength(1);
+    ws.say({ type: 'market_buy', listingId: 'mkt_1', price: 5 });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    expect(buy).not.toHaveBeenCalled();
+  });
+
   it('answers what the guild room windows ask, as the player, without using up their requests', async () => {
     const war = vi.spyOn(world.pm, 'buildGuildWar').mockReturnValue({ type: 'guild_war' } as never);
     const history = vi.spyOn(world.pm, 'buildGuildWarHistory').mockReturnValue('Not found.');
@@ -219,6 +231,17 @@ describe('viewing a player', () => {
     expect(ws.of('state')[0].social.mailbox).toEqual([{ id: 'g', fromUsername: 'Bert', sentAt: 1, gold: 5 }]);
     expect(JSON.stringify(ws.sent)).not.toContain('SECRET');
     expect(JSON.stringify(ws.sent)).not.toContain('@x.test');
+  });
+
+  it('shows what the dungeon finder is doing for the player, and what mentoring offers them', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    const dungeonFinder = { step: 'queued', dungeonIds: ['crypt'], since: 1 } as const;
+    const mentoring = { on: true, minLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({
+      ...real, dungeonFinder: { ...dungeonFinder, dungeonIds: ['crypt'] }, dungeonFinderNote: 'Bye.', social: { ...real.social!, mentoring },
+    });
+    const { ws } = await open();
+    expect(ws.of('state')[0]).toMatchObject({ dungeonFinder, dungeonFinderNote: 'Bye.', social: { mentoring } });
   });
 
   it('opens a view only for the super admin who asked for it', async () => {

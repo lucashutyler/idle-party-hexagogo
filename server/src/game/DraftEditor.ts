@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { changeGuildWarSettings, changedMap, defendableProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
+import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, guildLevelsProblems, mapsWithout, roomRewarding, shopPriceProblems } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -27,6 +27,7 @@ import type {
   CutsceneStep,
   LoreDefinition,
   ThemeDefinition,
+  GameRules,
   WorldTileDefinition,
   WorldMapChange,
   WorldEdit,
@@ -78,6 +79,8 @@ export type DraftSkillSlotsResult =
 type DraftLoadFailure = { success: false; status: 404 | 400; error: string };
 
 export type DraftSceneryResult = { success: true; scenery: MapSceneryDefinition } | DraftLoadFailure;
+
+export type DraftGameRulesResult = { success: true; gameRules: GameRules } | DraftLoadFailure;
 
 export type DraftBrokenLinksResult = { success: true; removed: number } | DraftLoadFailure;
 
@@ -360,6 +363,8 @@ export class DraftEditor {
   // --- Shop CRUD ---
 
   private upsertShopCore(snapshot: ContentSnapshot, shop: ShopDefinition): string | null {
+    const problems = shopPriceProblems(shop);
+    if (problems.length > 0) return `Shop '${shop.id}' ${problems.join(' ')}`;
     if (!snapshot.shops) snapshot.shops = [];
     const idx = snapshot.shops.findIndex(s => s.id === shop.id);
     if (idx >= 0) snapshot.shops[idx] = shop; else snapshot.shops.push(shop);
@@ -368,7 +373,8 @@ export class DraftEditor {
 
   upsertShop(versionId: string, shop: ShopDefinition): Promise<DraftResult<ShopDefinition>> {
     return this.editDraft<DraftResult<ShopDefinition>>(versionId, async snapshot => {
-      this.upsertShopCore(snapshot, shop);
+      const err = this.upsertShopCore(snapshot, shop);
+      if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: snapshot.shops ?? [] };
     });
@@ -913,6 +919,24 @@ export class DraftEditor {
     });
   }
 
+  // --- Game rules ---
+
+  /** The rules that would be live after deploying the snapshot. */
+  gameRulesOf(snapshot: ContentSnapshot): GameRules {
+    return { ...this.liveContent().getGameRules(), ...snapshot.gameRules };
+  }
+
+  /** Changes the sections given; null turns one off. A section the draft doesn't hold still follows the live one. */
+  setGameRules(versionId: string, patch: unknown): Promise<DraftGameRulesResult> {
+    return this.editDraft<DraftGameRulesResult>(versionId, async snapshot => {
+      const change = changeGameRules(this.gameRulesOf(snapshot), patch);
+      if ('error' in change) return { success: false, status: 400, error: change.error };
+      snapshot.gameRules = { ...snapshot.gameRules, ...change.changed };
+      await this.persist(versionId, snapshot);
+      return { success: true, gameRules: this.gameRulesOf(snapshot) };
+    });
+  }
+
   // --- Theme CRUD ---
 
   private themesOf(snapshot: ContentSnapshot): ThemeDefinition[] {
@@ -1298,15 +1322,18 @@ export class DraftEditor {
       if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
       if (borrowed.includes('lore')) this.loreOf(snapshot);
       if (borrowed.includes('themes')) snapshot.themes = structuredClone(this.themesOf(snapshot));
+      const borrowsPerks = types.includes('guildPerks') && snapshot.gameRules?.guildLevels === undefined;
+      if (borrowsPerks) snapshot.gameRules = { ...snapshot.gameRules, guildLevels: structuredClone(this.gameRulesOf(snapshot).guildLevels) };
       const plan = planTextReplace(snapshot, find, replace, types);
       for (const type of borrowed) if (!plan.changes.some(c => c.type === type)) delete snapshot[type];
+      if (borrowsPerks && !plan.changes.some(c => c.type === 'guildPerks')) delete snapshot.gameRules!.guildLevels;
       if (dryRun || plan.changes.length === 0) {
         return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
       }
       plan.apply();
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
-        ?? this.changedHarvestProblems(snapshot, plan.changes);
+        ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1324,6 +1351,11 @@ export class DraftEditor {
       if (errors.length > 0) return `Skill "${skill.id}" would fail validation: ${errors.join(' ')}`;
     }
     return null;
+  }
+
+  private changedGuildPerkProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const problems = changes.some(c => c.type === 'guildPerks') ? guildLevelsProblems(snapshot.gameRules?.guildLevels) : [];
+    return problems.length > 0 ? `Guild levels would fail validation: ${problems.join(' ')}` : null;
   }
 
   private changedCutsceneProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {

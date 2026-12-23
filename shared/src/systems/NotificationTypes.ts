@@ -62,6 +62,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'party_ownership_transferred', category: 'party', label: 'Became party owner', defaultChannels: ['in_app'] },
   { eventKey: 'party_member_joined', category: 'party', label: 'Member joined your party', defaultChannels: [] },
   { eventKey: 'party_member_left', category: 'party', label: 'Member left your party', defaultChannels: [] },
+  { eventKey: 'dungeon_group_found', category: 'party', label: 'The dungeon finder found you a group', defaultChannels: ['in_app'] },
+  { eventKey: 'dungeon_group_ready', category: 'party', label: 'Your dungeon group is waiting for you to press Ready', defaultChannels: ['in_app'] },
   { eventKey: 'guild_invite_received', category: 'guild', label: 'Guild invite received', defaultChannels: ['in_app'] },
   { eventKey: 'guild_kicked', category: 'guild', label: 'Removed from guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_became_leader', category: 'guild', label: 'Became guild leader', defaultChannels: ['in_app'] },
@@ -72,6 +74,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_muted', category: 'guild', label: 'Muted in guild chat', defaultChannels: ['in_app'] },
   { eventKey: 'guild_member_joined', category: 'guild', label: 'Someone joined your guild', defaultChannels: [] },
   { eventKey: 'guild_achievement', category: 'guild', label: 'Your guild earned an achievement', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_level', category: 'guild', label: 'Your guild reached a new level', defaultChannels: ['in_app'] },
   { eventKey: 'guild_event_reminder', category: 'guild', label: 'A guild event you answered starts soon', defaultChannels: ['in_app'] },
   { eventKey: 'guild_war_assigned', category: 'guild_combat', label: 'You were put on a team for a guild room', defaultChannels: [] },
   { eventKey: 'guild_war_won', category: 'guild_combat', label: 'Your guild won or kept a guild room', defaultChannels: [] },
@@ -95,6 +98,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'commission_received', category: 'trade', label: 'Someone asked you to work on their item', defaultChannels: ['in_app'] },
   { eventKey: 'commission_answered', category: 'trade', label: 'A crafter took on or turned down your request', defaultChannels: ['in_app'] },
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
+  { eventKey: 'market_sold', category: 'trade', label: 'Something you listed on the Market sold', defaultChannels: ['in_app'] },
+  { eventKey: 'market_unsold', category: 'trade', label: 'Something you listed on the Market didn\'t sell', defaultChannels: ['in_app'] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
   { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
   { eventKey: 'theme_decided', category: 'system', label: 'Staff looked at a theme you sent in', defaultChannels: ['in_app'] },
@@ -249,6 +254,7 @@ export type NotificationNavigationTarget =
   | { kind: 'trade'; tradeId: string }
   | { kind: 'options' }
   | { kind: 'crafting' }
+  | { kind: 'market' }
   | { kind: 'none' };
 
 /**
@@ -291,6 +297,9 @@ export function resolveNotificationNavigation(
     case 'commission_answered':
     case 'commission_finished':
       return { kind: 'crafting' };
+    case 'market_sold':
+    case 'market_unsold':
+      return { kind: 'market' };
     default:
       return { kind: 'none' };
   }

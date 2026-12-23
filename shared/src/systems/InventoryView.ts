@@ -21,6 +21,8 @@
  * Pure functions, no state. Safe to call from client or server.
  */
 
+import { baseItemId } from './ItemVariants.js';
+
 type Inventory = Record<string, number>;
 type Equipment = Record<string, string | null>;
 
@@ -62,6 +64,11 @@ export function ownsItem(itemId: string, inventory: Inventory, equipment: Equipm
   return hasUnequipped(itemId, inventory) || hasItemEquipped(itemId, equipment);
 }
 
+/** True iff the player holds the item or any enhanced copy of it, worn or in the bags. `baseId` is a content item id. */
+export function holdsAnyCopy(baseId: string, inventory: Inventory, equipment: Equipment): boolean {
+  return [...getOwnedItemIds(inventory, equipment)].some(key => baseItemId(key) === baseId);
+}
+
 // ── Sets ─────────────────────────────────────────────────────────────────────
 
 /** Set of distinct item IDs currently equipped (deduped across slots). */
@@ -71,6 +78,11 @@ export function getEquippedItemIds(equipment: Equipment): Set<string> {
     if (id) ids.add(id);
   }
   return ids;
+}
+
+/** Content item ids currently equipped: an enhanced copy counts as its base item. */
+export function getEquippedBaseIds(equipment: Equipment): Set<string> {
+  return new Set([...getEquippedItemIds(equipment)].map(baseItemId));
 }
 
 /** Set of distinct item IDs the player owns (unequipped + equipped). */

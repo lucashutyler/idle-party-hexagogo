@@ -2,6 +2,8 @@ import type { ContentStore } from '../../game/ContentStore.js';
 import type { VersionStore } from '../../game/VersionStore.js';
 import type { DraftEditor } from '../../game/DraftEditor.js';
 import type { AssetStore } from '../../game/AssetStore.js';
+import type { DeployResult } from '../../game/DeployScheduler.js';
+import type { ScheduledDeploy } from '../../game/DeployScheduleStore.js';
 import type { BalanceStats } from '../BalanceStats.js';
 import type { SimulationRunner } from '../SimulationRunner.js';
 
@@ -16,6 +18,10 @@ export interface McpToolDeps {
   draftEditor: DraftEditor;
   /** Imagery store. Stateless like the others — artwork lives outside content versions. */
   assetStore: AssetStore;
+  /** Puts a published version live; refused when `onlyIfLive` is not the live one. */
+  deploy?: (versionId: string, options: { onlyIfLive: string }) => Promise<DeployResult>;
+  /** The deploy waiting for its time, which is refused once another version goes live. */
+  scheduledDeploy?: () => ScheduledDeploy | undefined;
   /** Kept across requests, for its cache and call limit. */
   balance?: BalanceStats;
   /** Kept across requests, for its queue and call limit. */

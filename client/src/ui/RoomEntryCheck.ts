@@ -9,7 +9,7 @@ import type {
   ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { getEquippedItemIds, isRoomGateEmpty, resolveTileRequirements, validateRoomEntryAll } from '@idle-party-rpg/shared';
+import { getEquippedBaseIds, isRoomGateEmpty, resolveTileRequirements, validateRoomEntryAll } from '@idle-party-rpg/shared';
 import type { WorldCache } from '../network/WorldCache';
 
 export const UNKNOWN_QUEST_LOCK_TEXT = 'Opens later in the story';
@@ -142,7 +142,7 @@ function completedQuestIds(state: ServerStateMessage): ReadonlySet<string> {
 
 /** The map reads this on every push, so a character without its gear yet must not throw. */
 function equippedIds(character: Pick<ClientCharacterState, 'equipment'>): Set<string> {
-  return getEquippedItemIds(character.equipment ?? {});
+  return getEquippedBaseIds(character.equipment ?? {});
 }
 
 function otherMembers(state: ServerStateMessage): GamePartyMember[] {

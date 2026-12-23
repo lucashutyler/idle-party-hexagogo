@@ -49,6 +49,7 @@ import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
 import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
 import { ItemDrag } from '../ui/ItemDrag';
 import { itemWarning } from '../ui/bulkSale';
+import { openMarket } from '../ui/MarketWindow';
 import { canSalvage, salvageConfirm, salvageLimit } from '../ui/salvage';
 import { doorHiresText } from '../ui/travelWarnings';
 import { ELEMENT_RESIST_TOOLTIPS } from '../ui/damageTypes';
@@ -336,7 +337,10 @@ export class CharItemsScreen implements Screen {
           <div class="hero-inventory">
             <div class="hero-consumables"></div>
             <div class="items-search-sort">
-              <div class="items-section-label">Inventory <span class="items-section-count"></span></div>
+              <div class="hero-inv-head">
+                <div class="items-section-label">Inventory <span class="items-section-count"></span></div>
+                <button type="button" class="social-action-btn hero-market-btn">Market</button>
+              </div>
               <input type="text" class="items-search-input" placeholder="Search..." aria-label="Search items" enterkeyhint="search" />
               <select class="items-sort-select" aria-label="Sort items">
                 <option value="type">Type</option>
@@ -393,6 +397,7 @@ export class CharItemsScreen implements Screen {
     });
     this.renderSegmentBar();
     wireRoleButtons(this.contentEl);
+    this.container.querySelector('.hero-market-btn')!.addEventListener('click', () => openMarket(this.gameClient, this.worldCache));
     for (const btn of this.container.querySelectorAll('.hero-loadouts-btn')) {
       btn.addEventListener('click', () => this.loadoutsModal.open());
     }
@@ -542,7 +547,7 @@ export class CharItemsScreen implements Screen {
       el.classList.add(this.canUse(def) ? 'item-drop-ok' : 'item-drop-blocked');
     }
     const kept = this.questKeptItemIds.has(itemId);
-    this.sellZone.textContent = kept ? 'Needed for a quest' : `Drop here to sell (${itemSellValue(def)}g each)`;
+    this.sellZone.textContent = kept ? 'Needed for a quest' : `Drop here to sell (${this.sellPrice(def)}g each)`;
     this.sellZone.classList.toggle('item-drop-ok', !kept);
     this.sellZone.hidden = false;
   }
@@ -637,6 +642,7 @@ export class CharItemsScreen implements Screen {
     if (!char) return;
 
     this.noteItemDefinitions(state.itemDefinitions ?? {});
+    this.patchSellLabel();
     this.setDefs = state.setDefinitions ?? {};
     this.lastEquipment = { ...char.equipment };
     this.lastInventory = { ...char.inventory };
@@ -1378,6 +1384,7 @@ export class CharItemsScreen implements Screen {
       const willOverflow = !!itemId && held + quantity > MAX_STACK;
       const note = entry.commission
         ? '<span class="mailbox-note">(back from a commission)</span>'
+        : entry.market ? `<span class="mailbox-note">(${entry.market === 'sold' ? 'for something you sold' : 'didn\'t sell'})</span>`
         : entry.returned ? '<span class="mailbox-note">(returned)</span>' : '';
       const purseFull = this.purseTooFull(entry);
       const overflow = willOverflow
@@ -1402,7 +1409,7 @@ export class CharItemsScreen implements Screen {
         </div>
         <div class="mailbox-actions">
           <button class="social-action-btn add-friend" data-mb-action="accept" data-entry-id="${escapeHtml(entry.id)}"${willOverflow || purseFull ? ' disabled' : ''}>Accept</button>
-          ${entry.commission ? '' : refuse}
+          ${entry.commission || entry.market ? '' : refuse}
         </div>
         ${message ? `<div class="mailbox-message">${escapeHtml(message)}</div>` : ''}
       </div>`;
@@ -1578,7 +1585,8 @@ export class CharItemsScreen implements Screen {
       if (this.questKeptItemIds.has(itemId)) {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
-        actionsHtml += `<button class="popup-action-sell">Sell (${itemSellValue(def)}g each)</button>`;
+        actionsHtml += `<button class="popup-action-sell" data-item="${escapeHtml(itemId)}">${this.sellLabel(def)}</button>`;
+        if (count > 0) actionsHtml += '<button class="popup-action-market">Sell on Market</button>';
         if (count > 0 && canSalvage(def, this.itemDefs)) actionsHtml += '<button class="popup-action-salvage">Salvage</button>';
         actionsHtml += `<button class="popup-action-destroy danger" data-item="${escapeHtml(itemId)}" data-max="${count}">Destroy</button>`;
       }
@@ -1647,6 +1655,11 @@ export class CharItemsScreen implements Screen {
     this.modalOverlay.querySelector('.popup-action-salvage')?.addEventListener('click', () => this.startSalvage(itemId, def));
 
     this.modalOverlay.querySelector('.popup-action-sell')?.addEventListener('click', () => this.startSell(itemId, def, backToItem));
+
+    this.modalOverlay.querySelector('.popup-action-market')?.addEventListener('click', () => {
+      this.hideModal();
+      openMarket(this.gameClient, this.worldCache, { sellItemId: itemId });
+    });
 
     const destroyBtn = this.modalOverlay.querySelector('.popup-action-destroy') as HTMLElement | null;
     if (destroyBtn) {
@@ -1734,7 +1747,23 @@ export class CharItemsScreen implements Screen {
     if (go) this.gameClient.sendUsePortal(itemId);
   }
 
+  private sellLabel(def: ItemDefinition): string {
+    return `Sell (${this.sellPrice(def)}g each)`;
+  }
+
+  /** The rate moves with the party while an item's window is open. */
+  private patchSellLabel(): void {
+    const button = this.modalOverlay.querySelector<HTMLElement>('.popup-action-sell');
+    const def = this.itemDefs[button?.dataset.item ?? ''];
+    if (button && def && button.textContent !== this.sellLabel(def)) button.textContent = this.sellLabel(def);
+  }
+
+  private sellPrice(def: ItemDefinition): number {
+    return itemSellValue(def, this.gameClient.lastState?.sellPercent);
+  }
+
   private startSell(itemId: string, def: ItemDefinition, onCancel: () => void): void {
+    const seenPercent = this.gameClient.lastState?.sellPercent ?? 100;
     const loadoutItems = new Set((this.gameClient.lastState?.character?.loadouts ?? []).flatMap(l => Object.values(l.equipment)));
     const warning = itemWarning(itemId, def, loadoutItems, getEquippedItemIds(this.lastEquipment));
     this.showCountModal({
@@ -1742,9 +1771,9 @@ export class CharItemsScreen implements Screen {
       max: this.lastInventory[itemId] ?? 0,
       verb: 'Sell',
       danger: warning !== null,
-      unitGold: itemSellValue(def),
+      unitGold: itemSellValue(def, seenPercent),
       warning: warning ? `${warning}. You can't get sold items back.` : undefined,
-      onConfirm: (n) => this.whenNotQuestKept(itemId, () => this.gameClient.sendShopSell(itemId, n)),
+      onConfirm: (n) => this.whenNotQuestKept(itemId, () => this.gameClient.sendShopSell(itemId, n, seenPercent)),
       onCancel,
     });
   }

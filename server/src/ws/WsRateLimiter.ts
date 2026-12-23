@@ -36,6 +36,7 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_theme_submissions: SNAPSHOT_REQUEST,
   sync_chat: SNAPSHOT_REQUEST,
   view_player: SNAPSHOT_REQUEST,
+  request_market: SNAPSHOT_REQUEST,
   request_guild_war: SNAPSHOT_REQUEST,
   request_guild_war_history: SNAPSHOT_REQUEST,
 
@@ -44,8 +45,12 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   propose_trade: REACHES_ANOTHER_PLAYER,
   counter_trade: REACHES_ANOTHER_PLAYER,
   commission_request: REACHES_ANOTHER_PLAYER,
+  market_list: REACHES_ANOTHER_PLAYER,
+  market_buy: REACHES_ANOTHER_PLAYER,
+  market_cancel: REACHES_ANOTHER_PLAYER,
   invite_party: REACHES_ANOTHER_PLAYER,
   request_party_join: REACHES_ANOTHER_PLAYER,
+  join_dungeon_finder: REACHES_ANOTHER_PLAYER,
 };
 
 interface Bucket {

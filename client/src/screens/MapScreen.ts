@@ -31,7 +31,7 @@ import type { RoomAction, RoomActionLookups, RoomContents } from '../ui/RoomActi
 import { previewRoomLock, previewTravelLock, roomLockLines, roomRequirements } from '../ui/RoomEntryCheck';
 import { ShopPopup } from '../ui/ShopPopup';
 import { roomEffectLines } from '../ui/worldEffects';
-import { stationNote } from '../ui/craftStation';
+import { stationNote, stationOf } from '../ui/craftStation';
 import { RoomSheet } from '../ui/RoomSheet';
 import type { RoomSheetModel } from '../ui/RoomSheet';
 import { lockCardKey, lockCardTitle, showLockDialog } from '../ui/LockCard';
@@ -41,6 +41,7 @@ import { kickConfirmOptions } from '../ui/partyInviteActions';
 import type { ThreeWorldMap, TileClickInfo } from '../ui/ThreeWorldMap';
 import { NpcTalkPopup } from '../ui/NpcTalkPopup';
 import { DungeonEntryPopup } from '../ui/DungeonEntryPopup';
+import { openDungeonFinder } from '../ui/DungeonFinderWindow';
 import type { MapList } from '../ui/MapList';
 import type { MapSearch } from '../ui/MapSearch';
 import type { WorldView } from '../ui/WorldView';
@@ -792,7 +793,9 @@ export class MapScreen implements Screen {
 
     this.shopPopup = new ShopPopup(this.gameClient, this.worldCache);
     this.npcTalkPopup = new NpcTalkPopup(this.gameClient, this.worldCache);
-    this.dungeonEntryPopup = new DungeonEntryPopup(this.gameClient, dungeonId => this.onOpenRecords?.(dungeonId));
+    this.dungeonEntryPopup = new DungeonEntryPopup(
+      this.gameClient, dungeonId => this.onOpenRecords?.(dungeonId), dungeonId => openDungeonFinder(this.gameClient, this.worldCache, dungeonId),
+    );
     this.roomView = new RoomView(
       this.container,
       (info) => { this.goFromRoomView(info); },
@@ -992,7 +995,7 @@ export class MapScreen implements Screen {
       mainStory: info.mainStory?.[0] ?? null,
       partyFog: !!info.partyFog,
       effects: roomEffectLines(tileDef, this.worldCache),
-      station: stationNote(tileDef?.type, state, this.worldCache),
+      station: stationOf(tileDef?.type, state, this.worldCache),
       guildRoom: this.guildRoomOf(tileDef?.id, state) ?? undefined,
       lock: this.roomLock(tileDef, state),
       route,

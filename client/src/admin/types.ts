@@ -22,6 +22,7 @@ import type {
   CutsceneDefinition,
   LoreDefinition,
   ThemeDefinition,
+  GameRules,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -130,6 +131,7 @@ export interface ContentData {
   cutscenes: Record<string, CutsceneDefinition>;
   lore: Record<string, LoreDefinition>;
   themes: Record<string, ThemeDefinition>;
+  gameRules: GameRules;
   world: WorldData;
 }
 
@@ -152,6 +154,7 @@ export type TabId =
   | 'reports'
   | 'gifts'
   | 'broadcast'
+  | 'market'
   | 'invite-list'
   | 'monsters'
   | 'items'
@@ -167,6 +170,7 @@ export type TabId =
   | 'dungeons'
   | 'world-events'
   | 'guild-war'
+  | 'game-rules'
   | 'cutscenes'
   | 'lore'
   | 'themes'
@@ -193,6 +197,7 @@ export const TABS: TabDef[] = [
   { id: 'reports',    label: 'Reports',    icon: '⚑' },
   { id: 'gifts',      label: 'Gifts',      icon: '♥' },
   { id: 'broadcast',  label: 'Broadcast',  icon: '◉' },
+  { id: 'market',     label: 'Market',     icon: '⇄' },
   { id: 'invite-list', label: 'Invite List', icon: '✉' },
   { id: 'monsters',   label: 'Monsters',   icon: '☠' },
   { id: 'items',      label: 'Items',      icon: '❖' },
@@ -208,6 +213,7 @@ export const TABS: TabDef[] = [
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
   { id: 'guild-war',  label: 'Guild War',  icon: '⚐' },
+  { id: 'game-rules', label: 'Game Rules', icon: '§' },
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
   { id: 'lore',       label: 'Lore',       icon: '¶' },
   { id: 'themes',     label: 'Themes',     icon: '◐' },

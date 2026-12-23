@@ -1,10 +1,10 @@
 import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, stationBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
-import type { MailboxContents } from '@idle-party-rpg/shared';
+import type { MailboxContents, MailboxEntry } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
-import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
+import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, ServerCutsceneMessage, ServerLorePageMessage, ServerCutsceneWatchedMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, ServerStateMessage, TradeOffer, TradeState, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession, withoutCommissionJobs } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -26,6 +26,8 @@ import type { TradeStore } from './social/TradeStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
 import { MailboxSystem, mailboxesAfterRename, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import { CommissionSystem } from './social/CommissionSystem.js';
+import { Market } from './social/Market.js';
+import type { MarketStore } from './social/MarketStore.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
 import { NotificationSystem } from './social/NotificationSystem.js';
 import { NotificationService, GUILD_APPLICATION_NOTICE_WINDOW_MS, GUILD_INVITE_NOTICE_WINDOW_MS, MENTION_NOTICE_WINDOW_MS, PARTY_INVITE_NOTICE_WINDOW_MS, TRADE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
@@ -47,16 +49,17 @@ import { prepareStatePush, encodeStatePush } from './StatePush.js';
 import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
-import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
+import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, activeGuildLevels, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
 import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ReportedGuildEvent, ServerChatRemovedMessage, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 import {
   GUILD_BANK_LIMIT, GUILD_BANK_LIMIT_REFUSAL, GUILD_EVENT_ANSWER_LIMIT, GUILD_EVENT_ANSWER_LIMIT_REFUSAL, GUILD_EVENT_LIMIT, GUILD_EVENT_LIMIT_REFUSAL,
 } from './social/ChatRateLimiter.js';
-import { GIFT_EXPIRY_MS, MAX_GOLD, MAX_GOLD_GIFTS_WAITING, MAX_STACK, RECALL_COOLDOWN_MS, outranks } from '@idle-party-rpg/shared';
-import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage } from '@idle-party-rpg/shared';
+import { GIFT_EXPIRY_MS, MARKET_SENDER, MAX_GOLD, MAX_GOLD_GIFTS_WAITING, MAX_STACK, RECALL_COOLDOWN_MS, outranks } from '@idle-party-rpg/shared';
+import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
 import { WorldEvents } from './WorldEvents.js';
 import { GuildAchievements } from './social/GuildAchievements.js';
+import { ANOTHER_GUILD, GuildLevels, NO_GUILD_LEVELS } from './social/GuildLevels.js';
 import { GuildBanks } from './social/GuildBank.js';
 import type { GuildBankMove } from './social/GuildBank.js';
 import { GuildEvents } from './social/GuildEvents.js';
@@ -80,6 +83,9 @@ import { FRIEND_INVITE_LIMIT, FRIEND_INVITE_LIMIT_REFUSAL } from './social/ChatR
 import type { FriendInvites } from './social/FriendInvites.js';
 import type { FriendInvite } from './social/FriendInviteStore.js';
 import { ChatSpamGuard } from './social/ChatSpamGuard.js';
+import { DungeonFinder } from './social/DungeonFinder.js';
+import type { FinderGathering, FinderWorld } from './social/DungeonFinder.js';
+import { DUNGEON_FINDER_LIMIT, DUNGEON_FINDER_LIMIT_REFUSAL, DUNGEON_GROUP_LIMIT, DUNGEON_GROUP_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
 export const COMBAT_BACKPRESSURE_BYTES = 256 * 1024;
@@ -116,7 +122,6 @@ export const GUILD_WAR_REQUEST_BURST = 10;
 export const GUILD_WAR_REQUEST_GAP_MS = 1_000;
 export const GUILD_BANK_REQUEST_BURST = 10;
 export const GUILD_BANK_REQUEST_GAP_MS = 1_000;
-const GUILD_BANK_CHANGED_GUILD = 'You\'re not in that guild any more.';
 const GUILD_CHECK_MS = 60_000;
 const CHAT_ENTRY_LAG_MS = 1_000;
 /** Location replies one player may ask for at once, and the wait for one more after that. */
@@ -254,6 +259,7 @@ export class PlayerManager {
   private dungeonRecordsBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildBankBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildAchievementsBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private guildProgressBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildWarBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildWarHistoryBudget = new WeakMap<PlayerSession, TokenBucket>();
   private locationsBudget = new WeakMap<PlayerSession, TokenBucket>();
@@ -289,6 +295,8 @@ export class PlayerManager {
   private readonly guildWarReadyLimits = new RequestLimiter(GUILD_WAR_LIMIT);
   private readonly guildWarTeamLimits = new RequestLimiter(GUILD_WAR_LIMIT);
   private readonly joinRequestLimits = new RequestLimiter(JOIN_REQUEST_LIMIT);
+  private readonly dungeonFinderLimits = new RequestLimiter(DUNGEON_FINDER_LIMIT);
+  private readonly dungeonGroupLimits = new RequestLimiter(DUNGEON_GROUP_LIMIT);
   private readonly newContactLimits = new RequestLimiter(NEW_CONTACT_LIMIT);
   private readonly reactionLimits = REACTION_LIMITS.map(limit => new RequestLimiter(limit));
   private trips = new Map<string, PartyTrip>();
@@ -309,6 +317,8 @@ export class PlayerManager {
   private unsavedWarDays: (() => void)[] = [];
   /** `GuildWar.snapshot().changes` as last written to its own file. */
   private savedWarChanges = 0;
+  /** `market.system.changes` as last written to its own file. */
+  private savedMarketChanges = 0;
   /** Being suspended: their save is already being taken, so nothing may move into or out of their session. */
   private readonly suspending = new Set<string>();
   /** Suspended while their save failed: written with the next pass that works. */
@@ -330,15 +340,18 @@ export class PlayerManager {
   private readonly guildWarViews: GuildWarViews;
   readonly worldEvents: WorldEvents;
   readonly guildAchievements: GuildAchievements;
+  readonly guildLevels: GuildLevels;
   readonly chat: ChatSystem;
   readonly parties: PartySystem;
   readonly trades: TradeSystem;
   readonly mailboxes: MailboxSystem;
   readonly commissions = new CommissionSystem();
+  readonly market: Market;
   readonly notifications: NotificationSystem;
   readonly notify: NotificationService;
   readonly outbox: NotificationOutbox;
   readonly partyBattles: PartyBattleManager;
+  readonly dungeonFinder: DungeonFinder;
   private friendInvites?: FriendInvites;
   private readonly friendInviteLimits = new RequestLimiter(FRIEND_INVITE_LIMIT);
   /** By new player: what they wait for before they join the player who invited them. */
@@ -348,7 +361,7 @@ export class PlayerManager {
   private outcomes?: GameOutcomeSink;
   private readonly serverVersion = Date.now().toString();
 
-  constructor(grids: WorldGrids, content: ContentStore, private readonly guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore, private readonly saveJournal?: SaveJournalStore, private readonly tradeStore?: Pick<TradeStore, 'save'>, private readonly commissionStore?: Pick<CommissionStore, 'save'>, private readonly guildWarStore?: GuildWarStore) {
+  constructor(grids: WorldGrids, content: ContentStore, private readonly guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore, private readonly saveJournal?: SaveJournalStore, private readonly tradeStore?: Pick<TradeStore, 'save'>, private readonly commissionStore?: Pick<CommissionStore, 'save'>, private readonly guildWarStore?: GuildWarStore, private readonly marketStore?: Pick<MarketStore, 'save'>) {
     this.mailboxStore = mailboxStore;
     this.grids = grids;
     this.content = content;
@@ -362,6 +375,8 @@ export class PlayerManager {
     this.guildBanks = new GuildBanks(this.guilds);
     this.guildEvents = new GuildEvents(this.guilds);
     this.guildAchievements = new GuildAchievements(this.guilds, () => Object.keys(content.getAllDungeons()));
+    this.guildLevels = new GuildLevels(this.guilds, () => activeGuildLevels(content.getGameRules()));
+    this.guilds.limitsOf = guild => this.guildLevels.limitsOf(guild);
     this.parties = new PartySystem();
     this.trades = new TradeSystem();
     this.mailboxes = new MailboxSystem();
@@ -379,6 +394,21 @@ export class PlayerManager {
         ? `One of your guild rooms has no team. Teams lock in ${minutes} min.`
         : `${rooms} of your guild rooms have no team. Teams lock in ${minutes} min.`),
       locked: () => this.sendStateToEveryoneOnline(),
+    });
+    this.market = new Market({
+      content,
+      session: fighter,
+      isSuspended: username => accountStore.findByUsername(username)?.deactivated === true,
+      giveItem: (username, itemId, quantity) => {
+        if (fighter(username)?.takeFromBank(itemId, quantity)) return true;
+        this.mailboxes.addEntry(username, MARKET_SENDER, itemId, quantity, { returned: true, market: 'unsold' });
+        return false;
+      },
+      giveGold: (username, gold) => this.giveBackGold(username, MARKET_SENDER, gold, 'gold_market_earned', 'sold'),
+      saveTogether: (...usernames) => this.saveTogether(...usernames),
+      notify: (username, eventKey, vars) => this.notify.notify(username, eventKey, vars),
+      refresh: username => this.sendStateToPlayer(username),
+      outcomes: () => this.outcomes,
     });
     this.guildWarViews = new GuildWarViews({ war: this.guildWar, guilds: this.guilds, content, session: username => this.sessions.get(username), store: guildWarStore });
     this.notifications = new NotificationSystem();
@@ -423,8 +453,10 @@ export class PlayerManager {
     this.partyBattles.setFullClearListener((dungeon, clear) => this.dungeonRecords.recordClear(dungeon, clear));
     this.partyBattles.setKillListener((members, tiers) => this.creditKills(members, tiers));
     this.partyBattles.setNotifier((username, eventKey, vars) => this.notify.notify(username, eventKey, vars));
+    this.dungeonFinder = new DungeonFinder(this.finderWorld());
     this.usernameKeyed = [
-      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.dungeonRecords,
+      this.dungeonFinder, this.dungeonFinderLimits, this.dungeonGroupLimits,
+      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.market, this.dungeonRecords,
       this.notifications, this.notify, this.outbox, this.chatLimits, this.chatSpam,
       this.guildInviteLimits, this.guildApplyLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
       this.guildMemberRankLimits, this.guildBankLimits, this.guildEventLimits, this.guildEventAnswerLimits, this.guildWarReadyLimits, this.guildWarTeamLimits,
@@ -573,6 +605,7 @@ export class PlayerManager {
       if (partner) this.sendStateToPlayer(partner);
     }
     this.sessions.get(username)?.cancelCommissionJobs();
+    this.market.takeDownAll(username);
     this.suspending.add(username);
     this.guilds.dropFromWar(username);
     try {
@@ -1245,7 +1278,7 @@ export class PlayerManager {
         lastActiveAt: lastActive ? Date.parse(lastActive) : 0,
       };
     };
-    return { type: 'guild_list', query, ...findGuilds(this.guilds.getAll(), factsOf, query, now) };
+    return { type: 'guild_list', query, ...findGuilds(this.guilds.getAll(), factsOf, query, now, guild => this.guildLevels.levelOf(guild)) };
   }
 
   buildGuildLeaderboard(username: string, now = Date.now()): ServerGuildLeaderboardMessage | string {
@@ -1419,6 +1452,22 @@ export class PlayerManager {
     }
   }
 
+  private announceGuildLevel(guild: GuildData, reached: number | null): void {
+    if (reached === null) return;
+    this.sayInGuildChat(guild, `Your guild reached level ${reached}!`);
+    const points = this.guildLevels.spendablePoints(guild);
+    const toSpend = points > 0 ? ` You have ${points} ${points === 1 ? 'point' : 'points'} to spend on perks.` : '';
+    for (const { username } of guild.members) {
+      this.notify.notify(username, 'guild_level', {
+        title: 'Guild level up',
+        body: `${guild.info.name} is now level ${reached}.${username === guild.info.leaderUsername ? toSpend : ''}`,
+        payload: { guildId: guild.info.id, level: reached },
+      });
+    }
+    // Called while a victory is still being settled, so the push waits for it.
+    queueMicrotask(() => this.sendStateToGuild(guild));
+  }
+
   private sayInGuildChat(guild: GuildData, text: string): void {
     const recipients = guild.members.map(({ username }) => ({ username, send: (m: ChatMessage) => this.sendChatToPlayer(username, m) }));
     this.chat.sendMessage('Server', 'guild', guild.info.id, text, recipients);
@@ -1463,11 +1512,15 @@ export class PlayerManager {
     for (const guild of this.guildsAmong(members)) {
       this.guildScores.addClear(guild.info.id);
       this.announceAchievements(guild, this.guildAchievements.addClear(guild, dungeonId));
+      this.announceGuildLevel(guild, this.guildLevels.addClear(guild, members));
     }
   }
 
   private creditKills(members: readonly string[], tiers: readonly MonsterTier[]): void {
-    for (const guild of this.guildsAmong(members)) this.announceAchievements(guild, this.guildAchievements.addKills(guild, tiers));
+    for (const guild of this.guildsAmong(members)) {
+      this.announceAchievements(guild, this.guildAchievements.addKills(guild, tiers));
+      this.announceGuildLevel(guild, this.guildLevels.addKills(guild, members, tiers));
+    }
   }
 
   /** Each guild with a member among these players, once. */
@@ -1604,7 +1657,7 @@ export class PlayerManager {
     if (!session?.hasCharacter()) return 'Pick a class first.';
     const guild = this.guilds.getPlayerGuild(username);
     if (!guild) return NOT_IN_A_GUILD;
-    if (guild.info.id !== guildId || this.suspending.has(username)) return GUILD_BANK_CHANGED_GUILD;
+    if (guild.info.id !== guildId || this.suspending.has(username)) return ANOTHER_GUILD;
     if (!isWholeItemCount(amount)) return 'Pick a whole number.';
     if (!this.guildBankLimits.allows(username)) return GUILD_BANK_LIMIT_REFUSAL;
 
@@ -1655,7 +1708,7 @@ export class PlayerManager {
     const session = this.sessions.get(username);
     const guild = this.guilds.getPlayerGuild(username);
     if (!session || !guild) return NOT_IN_A_GUILD;
-    if (guild.info.id !== guildId) return GUILD_BANK_CHANGED_GUILD;
+    if (guild.info.id !== guildId) return ANOTHER_GUILD;
     if (!answering && !takeToken(this.guildBankBudget, session, now, GUILD_BANK_REQUEST_BURST, GUILD_BANK_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
     const items = guild.bank?.items ?? [];
     const itemDefinitions: Record<string, ItemDefinition> = {};
@@ -1670,6 +1723,7 @@ export class PlayerManager {
       gold: guild.bank?.gold ?? 0,
       items,
       itemDefinitions,
+      slots: this.guilds.limitsOf(guild).bankSlots,
       left: this.guildBanks.leftToday(guild, username),
       ...(log ? { log: this.guildBanks.log(guild) } : {}),
     };
@@ -1760,6 +1814,23 @@ export class PlayerManager {
     if (!session || !guild) return NOT_IN_A_GUILD;
     if (!takeToken(this.guildAchievementsBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
     return { type: 'guild_achievements', guildId: guild.info.id, achievements: this.guildAchievements.view(guild) };
+  }
+
+  /** Only a purchase that went through counts as a guild edit, so the progress after a refusal has the limit of a request. */
+  buyGuildPerk(username: string, guildId: string, perkId: string, cost: number): { refusal: string | null; progress: ServerGuildProgressMessage | null } {
+    const refusal = this.editGuild(username, () => this.guildLevels.buy(username, guildId, perkId, cost));
+    const progress = this.buildGuildProgress(username, guildId, { answering: refusal === null });
+    return { refusal, progress: typeof progress === 'string' ? null : progress };
+  }
+
+  /** `answering` skips the request limit. */
+  buildGuildProgress(username: string, guildId: string, { answering = false } = {}, now = Date.now()): ServerGuildProgressMessage | string {
+    const session = this.sessions.get(username);
+    const guild = this.guilds.getPlayerGuild(username);
+    if (!session || !guild) return NOT_IN_A_GUILD;
+    if (guild.info.id !== guildId) return ANOTHER_GUILD;
+    if (!answering && !takeToken(this.guildProgressBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    return this.guildLevels.view(guild, username) ?? NO_GUILD_LEVELS;
   }
 
   /** The guild's log for one of its members, or why not. */
@@ -1859,7 +1930,7 @@ export class PlayerManager {
 
     const partial = ready.filter(ws => !this.wholeStateSockets.has(ws));
     if (partial.length > 0) {
-      const fields = prepareStatePush({ type: 'state', ...session.getState([]), ...this.guildWarMarks(username), serverVersion: this.serverVersion });
+      const fields = prepareStatePush({ type: 'state', ...session.getState([]), ...this.guildWarMarks(username), ...this.finderFields(username), serverVersion: this.serverVersion });
       const zone = session.getZone();
       for (const ws of partial) {
         ws.send(encodeStatePush(fields, this.sentStateFieldsOf(ws), this.rosters.encodeFor(ws, zone)));
@@ -1884,6 +1955,7 @@ export class PlayerManager {
       ...session.getState(this.getOtherPlayers(session.username)),
       social: this.getSocialState(session.username),
       ...this.guildWarMarks(session.username),
+      ...this.finderFields(session.username),
       serverVersion: this.serverVersion,
     };
   }
@@ -1891,6 +1963,10 @@ export class PlayerManager {
   private guildWarMarks(username: string): { guildWarRooms?: GuildWarRoomMark[] } {
     const guildWarRooms = this.guildWarViews.marksFor(username);
     return guildWarRooms ? { guildWarRooms } : {};
+  }
+
+  private finderFields(username: string): Pick<ServerStateMessage, 'dungeonFinder' | 'dungeonFinderNote'> {
+    return { dungeonFinder: this.dungeonFinder.viewFor(username), dungeonFinderNote: this.dungeonFinder.noteFor(username) };
   }
 
   private rosterSnapshot(): RosterSnapshot {
@@ -2216,6 +2292,7 @@ export class PlayerManager {
       guildMutes: guildData ? this.guilds.mutesFor(username) : [],
       guildBankRev: guildData?.bank?.rev,
       guildWarRev: this.guildWar.enabled ? this.guildWar.revFor(guildData) : undefined,
+      guildLevel: guildData ? this.guildLevels.levelOf(guildData) : undefined,
       guildEvents: guildData ? this.guildEvents.view(guildData) : [],
       party: partyData && {
         ...partyData,
@@ -2230,6 +2307,7 @@ export class PlayerManager {
       outgoingJoinRequest: this.ownJoinRequest(username, session),
       partyHeadingTo: partyData ? this.headingInfo(partyData.id) : null,
       partyAutoAccept: session?.getPartyAutoAccept(),
+      mentoring: session?.getMentoring(),
       friendInviteWait: this.friendInviteWaits.get(username),
       privacy: session?.contacts.getPrivacy(),
       recentPartyMembers: this.recentPartyMembers(session),
@@ -2276,14 +2354,14 @@ export class PlayerManager {
   private tripCheck(session: PlayerSession, toPartyId: string, cached: TripCheck | undefined): TripCheck | null {
     const fromPartyId = session.getPartyId();
     const from = fromPartyId ? this.partyBattles.getTile(fromPartyId) : null;
-    const to = this.partyBattles.getTile(toPartyId);
-    if (!fromPartyId || !from || !to) return null;
+    const toRoomId = this.joiningRoom(session.username, toPartyId);
+    if (!fromPartyId || !from || !toRoomId) return null;
     const key = [
-      this.content.contentEpoch, from.id, to.id, session.getLevel(),
+      this.content.contentEpoch, from.id, toRoomId, session.getLevel(),
       session.quests.getCompletedQuestIds().size, [...session.getEquippedItemIds()].sort().join(','),
     ].join('|');
     if (cached?.key === key) return cached;
-    const failure = this.partyBattles.tripFailure(session.username, fromPartyId, toPartyId);
+    const failure = this.joiningFailure(session.username, fromPartyId, toPartyId);
     return failure ? { key, blocked: tripBlockedText(failure) } : { key };
   }
 
@@ -2496,6 +2574,7 @@ export class PlayerManager {
         level: this.sessions.get(u)?.getLevel(),
         guildTag: tags.get(u),
         ...(this.wantsParty(u) ? { wantsParty: true as const } : {}),
+        ...(this.sessions.get(u)?.isMentor() ? { mentor: true as const } : {}),
       }));
   }
 
@@ -2620,6 +2699,7 @@ export class PlayerManager {
   /** Hire into the player's party, or swap out `replaceInstanceId`. Returns the hire or an error string. */
   hireHenchman(username: string, henchmanId: string, mapId: string, replaceInstanceId?: string): HiredHenchman | string {
     this.settleBeforeRosterChange(username);
+    if (!replaceInstanceId && !this.hasSeatBeyondGroup(username)) return 'The free places in your party are for your dungeon group.';
     const hireLevel = this.content.getHenchman(henchmanId)?.level ?? 0;
     const topLevel = this.partyTopLevel(username);
     if (!isHireWithinLevelLimit(hireLevel, topLevel)) return hireLevelLimitText(hireLevel, topLevel);
@@ -2699,7 +2779,20 @@ export class PlayerManager {
   /** Joining happens in the party's room: a joiner from elsewhere travels there first. */
   joinPolicy(username: string, partyId: string): true | string {
     const from = this.partyIdOf(username);
-    return from && this.partyBattles.isSameRoom(from, partyId) ? true : 'You need to reach the party\'s room to join it.';
+    if (!from || !this.partyBattles.isSameRoom(from, partyId)) return 'You need to reach the party\'s room to join it.';
+    return this.hasSeatFor(username, partyId) ? true : 'The free places in that party are for its dungeon group.';
+  }
+
+  /** Whether the party has a place that isn't kept for its dungeon group. Always true without such a group. */
+  private hasSeatFor(username: string | undefined, partyId: string): boolean {
+    const held = this.dungeonFinder.seatsHeld(partyId, username);
+    const party = this.parties.getParty(partyId);
+    return held === 0 || !party || party.members.length + (party.henchmen?.length ?? 0) + held < MAX_PARTY_SIZE;
+  }
+
+  private hasSeatBeyondGroup(username: string): boolean {
+    const partyId = this.partyIdOf(username);
+    return !partyId || this.hasSeatFor(undefined, partyId);
   }
 
   areMutualFriends(a: string, b: string): boolean {
@@ -2729,6 +2822,7 @@ export class PlayerManager {
     }
     this.removeNotices(target, n => n.eventKey === 'party_invite_received'
       && (n.payload?.partyId === invite.partyId || n.payload?.inviterUsername === invite.inviterUsername));
+    this.dungeonFinder.noteRemoved(username, target, invite.partyId);
     this.sendStateToPlayer(target);
     this.sendStateToPartyMembers(invite.partyId);
     this.checkHeading(invite.partyId);
@@ -2778,6 +2872,144 @@ export class PlayerManager {
   tickPartyTrips(): void {
     for (const username of [...this.trips.keys()]) this.checkTrip(username);
     for (const partyId of [...this.headings.keys()]) this.checkHeading(partyId);
+    this.dungeonFinder.tick();
+  }
+
+  // --- Dungeon finder. See docs/architecture/social.md → Dungeon finder ---
+
+  joinDungeonFinder(username: string, dungeonIds: readonly string[], minSize?: number): string | null {
+    if (!this.dungeonFinderLimits.allows(username)) return DUNGEON_FINDER_LIMIT_REFUSAL;
+    const refused = this.dungeonFinder.join(username, dungeonIds, minSize);
+    if (!refused) this.dungeonFinderLimits.take(username);
+    return refused;
+  }
+
+  leaveDungeonFinder(username: string): string | null {
+    return this.dungeonFinder.leave(username);
+  }
+
+  answerDungeonOffer(username: string, groupId: string, accept: boolean): string | null {
+    return this.asDungeonGroup(username, () => this.dungeonFinder.answer(username, groupId, accept));
+  }
+
+  readyDungeonGroup(username: string, groupId: string, ready: boolean): string | null {
+    return this.asDungeonGroup(username, () => this.dungeonFinder.setReady(username, groupId, ready));
+  }
+
+  private asDungeonGroup(username: string, act: () => string | null): string | null {
+    if (!this.dungeonGroupLimits.allows(username)) return DUNGEON_GROUP_LIMIT_REFUSAL;
+    this.dungeonGroupLimits.take(username);
+    return act();
+  }
+
+  private finderWorld(): FinderWorld {
+    const membersOf = (partyId: string): string[] => this.parties.getParty(partyId)?.members.map(m => m.username) ?? [];
+    return {
+      dungeon: dungeonId => this.content.getDungeon(dungeonId),
+      partyOf: username => {
+        const id = this.partyIdOf(username);
+        return id ? { id, members: membersOf(id) } : null;
+      },
+      membersOf,
+      player: username => {
+        const session = this.sessions.get(username);
+        const className = session?.getClassName();
+        return session && className ? { username, className, level: session.getLevel() } : null;
+      },
+      isOnline: username => this.playerConnections.has(username),
+      isPresent: username => this.hasVisibleSocket(username),
+      isBlocked: (a, b) => this.isTradeBlocked(a, b),
+      canLead: username => {
+        const partyId = this.partyIdOf(username);
+        return !!partyId && this.parties.canAnswerRequests(username, partyId);
+      },
+      isInDungeon: partyId => this.partyBattles.isInDungeonRun(partyId),
+      isAtEntrance: (partyId, dungeonId) => this.partyBattles.isAtEntrance(partyId, dungeonId),
+      isAtRoom: (username, roomId) => {
+        const partyId = this.partyIdOf(username);
+        return !!partyId && this.partyBattles.getTile(partyId)?.id === roomId;
+      },
+      hasFoundEntrance: (username, dungeonId) => this.foundEntrances(username, dungeonId).length > 0,
+      entrancesFor: (username, dungeonId) => this.dungeonEntrancesFor(username, dungeonId),
+      hasInvite: (username, partyId) => this.parties.getPendingInvites(username).some(invite => invite.partyId === partyId),
+      gather: gathering => this.gatherDungeonGroup(gathering),
+      withdrawInvite: (username, partyId) => this.withdrawFinderInvite(username, partyId),
+      leaveParty: username => { this.leaveParty(username); },
+      entryProblem: (partyId, dungeonId) => this.partyBattles.dungeonEntryProblem(partyId, dungeonId),
+      enter: (partyId, dungeonId) => {
+        const result = this.partyBattles.enterDungeon(partyId, dungeonId);
+        return result.success ? null : result.error;
+      },
+      tell: (username, line) => this.sessions.get(username)?.addLogEntry(line, 'move'),
+      notify: (username, eventKey, body, groupId) => {
+        const title = eventKey === 'dungeon_group_found' ? 'Dungeon group found' : 'Are you ready?';
+        this.notify.notify(username, eventKey, { title, body, payload: { groupId } });
+      },
+      clearNotices: (username, groupId) => this.removeNotices(username, n => n.payload?.groupId === groupId),
+      changed: username => this.sendStateToPlayer(username),
+    };
+  }
+
+  private foundEntrances(username: string, dungeonId: string): WorldTileDefinition[] {
+    const session = this.sessions.get(username);
+    if (!session || !this.content.getDungeon(dungeonId)) return [];
+    return this.content.getWorld().tiles.filter(tile => tile.dungeonId === dungeonId && session.isTileIdUnlocked(tile.id));
+  }
+
+  private dungeonEntrancesFor(username: string, dungeonId: string): string[] | string {
+    const partyId = this.partyIdOf(username);
+    const found = this.foundEntrances(username, dungeonId);
+    const dungeon = this.content.getDungeon(dungeonId);
+    if (!partyId || !dungeon) return 'That dungeon isn\'t there any more.';
+
+    const { minPartySize: _min, maxPartySize: _max, minDistinctClasses: _fewest, maxDistinctClasses: _most, ...ownRules } = dungeon.entryRequirements ?? {};
+    const problem = this.partyBattles.dungeonRulesProblem({ ...dungeon, entryRequirements: ownRules }, [username]);
+    if (problem) return problem;
+
+    const failures = found.map(tile => this.partyBattles.roomTripFailure(username, partyId, tile.id));
+    const reachable = found.filter((_, i) => failures[i] === null).map(tile => tile.id);
+    if (reachable.length > 0) return reachable;
+    const gate = failures.find(failure => failure !== 'unreachable');
+    return `${username} can't get to the entrance of ${dungeon.name} from here.${gate ? ` ${gate.reason}` : ''}`;
+  }
+
+  /** The host party loses its hires and heads for the entrance; the guests set off to join it there. */
+  private gatherDungeonGroup({ dungeon, hostPartyId, guests, roomId }: FinderGathering): void {
+    const host = this.parties.getParty(hostPartyId)?.members.find(m => m.role === 'owner')?.username;
+    if (!host) return;
+    this.settleBeforeRosterChange(host);
+    if (this.parties.dismissAllHenchmen(hostPartyId).length > 0) this.partyBattles.henchmenChanged(hostPartyId);
+    this.noteOwnTravelOrder(host);
+    if (this.partyBattles.getTile(hostPartyId)?.id !== roomId) this.partyBattles.handleMoveToRoom(hostPartyId, roomId, ROUTE_WARNING_KINDS, { throughFog: true });
+    this.logToParty(hostPartyId, `Your dungeon group meets at the entrance to ${dungeon.name}.`);
+    for (const guest of guests) {
+      const invited = this.parties.inviteToParty(host, guest, this.partyIdOf, (a, b) => this.invitePolicy(a, b), Date.now(), false, false, true);
+      if (invited !== true) {
+        this.dungeonFinder.callOff(hostPartyId, `Your dungeon group is over. ${invited}`);
+        break;
+      }
+      const refused = this.acceptPartyInvite(guest, hostPartyId);
+      if (refused) this.sessions.get(guest)?.addLogEntry(refused, 'move');
+    }
+    this.sendStateToPartyMembers(hostPartyId);
+  }
+
+  private withdrawFinderInvite(username: string, partyId: string): void {
+    if (this.trips.get(username)?.partyId === partyId) this.endTrip(username, null, { keepInvite: false, stop: true });
+    else if (this.parties.getPendingInvites(username).some(invite => invite.partyId === partyId)) this.parties.declineInvite(username, partyId);
+    this.sendStateToPlayer(username);
+    this.sendStateToPartyMembers(partyId);
+  }
+
+  /** The room a player heads for to join a party: where it stands, or where their dungeon group meets. */
+  private joiningRoom(username: string, partyId: string): string | undefined {
+    return this.dungeonFinder.meetingRoom(username, partyId) ?? this.partyBattles.getTile(partyId)?.id;
+  }
+
+  private joiningFailure(username: string, fromPartyId: string, partyId: string): RoomEntryFailure | 'unreachable' | null {
+    const meetingRoom = this.dungeonFinder.meetingRoom(username, partyId);
+    if (meetingRoom) return this.partyBattles.roomTripFailure(username, fromPartyId, meetingRoom, { throughFog: true });
+    return this.partyBattles.tripFailure(username, fromPartyId, partyId);
   }
 
   /**
@@ -2926,6 +3158,19 @@ export class PlayerManager {
     this.sendStateToPlayer(username);
   }
 
+  /** The fight under way keeps the roster it began with, so the bonus starts or stops with the next one. */
+  setMentor(username: string, enabled: boolean): string | null {
+    const session = this.sessions.get(username);
+    if (!session) return null;
+    const refusal = session.setMentor(enabled);
+    if (refusal) return refusal;
+    this.rosters.invalidate();
+    const partyId = session.getPartyId();
+    if (partyId) this.sendStateToPartyMembers(partyId);
+    else this.sendStateToPlayer(username);
+    return null;
+  }
+
   private readonly partyIdOf = (username: string): string | null => this.sessions.get(username)?.getPartyId() ?? null;
 
   private afterInvite(inviter: string, target: string, partyId: string, requested: boolean, byLink = false): void {
@@ -3028,7 +3273,7 @@ export class PlayerManager {
   private startTrip(username: string, invite: PartyInvite): string | null {
     const fromPartyId = this.partyIdOf(username);
     if (!fromPartyId) return INVITE_NO_LONGER_VALID;
-    const failure = this.partyBattles.tripFailure(username, fromPartyId, invite.partyId);
+    const failure = this.joiningFailure(username, fromPartyId, invite.partyId);
     if (failure === 'unreachable') return `You can't find a way to ${invite.inviterUsername}'s party from here.`;
     if (failure) return `You can't reach ${invite.inviterUsername}'s party yet: ${failure.reason}`;
 
@@ -3062,11 +3307,11 @@ export class PlayerManager {
   private routeTrip(username: string): string | null {
     const trip = this.trips.get(username);
     const fromPartyId = this.partyIdOf(username);
-    const targetTileId = trip ? this.partyBattles.getTile(trip.partyId)?.id : undefined;
+    const targetTileId = trip ? this.joiningRoom(username, trip.partyId) : undefined;
     if (!trip || !fromPartyId || !targetTileId) return INVITE_NO_LONGER_VALID;
     trip.targetTileId = targetTileId;
-    if (this.partyBattles.isSameRoom(fromPartyId, trip.partyId)) return null;
-    const result = this.partyBattles.travelToParty(fromPartyId, trip.partyId);
+    if (this.partyBattles.isSameRoom(fromPartyId, trip.partyId) || this.partyBattles.getTile(fromPartyId)?.id === targetTileId) return null;
+    const result = this.partyBattles.handleMoveToRoom(fromPartyId, targetTileId, ROUTE_WARNING_KINDS, { throughFog: true });
     if (result.success) return null;
     if ('blocked' in result && result.blocked) return `You can't reach ${trip.inviter}'s party yet: ${result.blocked.reason}`;
     return `You can't find a way to ${trip.inviter}'s party from here.`;
@@ -3088,12 +3333,13 @@ export class PlayerManager {
       if (refused) this.endTrip(username, `You reached ${trip.inviter}'s party but couldn't join: ${refused}`, { keepInvite: true, stop: false });
       return;
     }
-    const targetTileId = this.partyBattles.getTile(trip.partyId)?.id;
+    const targetTileId = this.joiningRoom(username, trip.partyId);
     if (targetTileId !== trip.targetTileId) {
       const refused = this.routeTrip(username);
       if (refused) this.endTrip(username, `${refused} Their invite is still open.`, { keepInvite: true, stop: true });
       return;
     }
+    if (this.partyBattles.getTile(fromPartyId)?.id === targetTileId) return;
     if (!this.partyBattles.getDestinationId(fromPartyId)) {
       this.endTrip(username, `Your party stopped on the way to ${trip.inviter}'s party. Their invite is still open.`, { keepInvite: true, stop: false });
     }
@@ -3313,6 +3559,7 @@ export class PlayerManager {
       body: 'You were removed from your party.',
       payload: {},
     });
+    if (partyId) this.dungeonFinder.noteRemoved(username, target, partyId);
     return null;
   }
 
@@ -3378,8 +3625,12 @@ export class PlayerManager {
       return 'You must be at the dungeon entrance.';
     }
 
+    const askedReady = this.dungeonFinder.enterInstead(partyId, dungeonId);
+    if (askedReady !== undefined) return askedReady;
+
     const result = this.partyBattles.enterDungeon(partyId, dungeonId);
     if (!result.success) return result.error;
+    this.dungeonFinder.noteEntered(username, partyId);
 
     // State for every member is pushed by enterDungeon's broadcast.
     return null;
@@ -3544,6 +3795,7 @@ export class PlayerManager {
   tickAllCrafting(now: number = Date.now()): void {
     this.expireCommissions(now);
     this.returnExpiredGifts(now);
+    this.market.tick(now);
     for (const [username, session] of this.sessions) {
       if (session.processCraftCompletions(now)) {
         if (this.playerConnections.has(username)) {
@@ -3594,6 +3846,7 @@ export class PlayerManager {
       expiresAt: partyInviteExpiresAt(invite),
       ...(invite.requested ? { requested: true } : {}),
       ...(invite.byLink ? { byLink: true } : {}),
+      ...(invite.finder ? { finder: true } : {}),
       ...(invite.accepted ? { accepted: true } : {}),
     }));
     if (invites.length > 0) data.partyInvites = invites;
@@ -3852,6 +4105,7 @@ export class PlayerManager {
           expiresAt: accepted ? Math.min(saved.expiresAt, now + PARTY_INVITE_TTL_MS) : Math.min(saved.expiresAt, saved.timestamp + PARTY_INVITE_TTL_MS),
           ...(saved.requested === true ? { requested: true } : {}),
           ...(saved.byLink === true ? { byLink: true } : {}),
+          ...(saved.finder === true ? { finder: true } : {}),
           ...(accepted ? { accepted: true } : {}),
         }, now);
         if (restored && this.parties.getAcceptedInvite(data.username, now)?.partyId === partyId) {
@@ -3997,6 +4251,8 @@ export class PlayerManager {
     const startTile = this.defaultGrid().getTile(startCoord);
     if (!startTile) throw new Error('Invalid starting position for master reset');
 
+    this.dungeonFinder.clear();
+
     // Destroy all party battle entries
     for (const partyId of this.partyBattles.getAllPartyIds()) {
       this.partyBattles.destroyEntry(partyId);
@@ -4007,6 +4263,7 @@ export class PlayerManager {
       this.trades.cancelTrade(trade.id, trade.initiator.username);
     }
     this.commissions.restore([]);
+    this.market.clear();
     this.guildBanks.emptyAll();
     this.guildWar.reset();
     this.mailboxes.dropPlayerGifts();
@@ -4527,7 +4784,7 @@ export class PlayerManager {
     if (!session.hasCharacter()) return 'Choose a class before you take a gift';
     if (entry.gold && entry.gold > this.goldRoom(username)) return 'You can\'t carry that much gold. Spend some first.';
     if (entry.itemId && !session.addToInventory(entry.itemId, entry.quantity ?? 1)) return 'Inventory full for that item (max 99)';
-    if (entry.gold) session.grantGold(entry.gold, entry.staffGiftId !== undefined ? 'gold_gifts' : entry.war ? 'gold_guild_rooms' : entry.returned ? 'gold_gifts_returned' : 'gold_gifts_received');
+    if (entry.gold) session.grantGold(entry.gold, entry.staffGiftId !== undefined ? 'gold_gifts' : entry.war ? 'gold_guild_rooms' : entry.market ? 'gold_market_earned' : entry.returned ? 'gold_gifts_returned' : 'gold_gifts_received');
 
     this.mailboxes.removeEntry(username, entryId);
     session.noteGiftClaimed(entryId);
@@ -4543,6 +4800,7 @@ export class PlayerManager {
     if (!entry) return GIFT_NOT_FOUND;
     const returnTo = this.accountStore.findByUsername(entry.fromUsername)?.username;
     if (entry.commission) return 'Items back from a commission can\'t be sent back. Take it once you have room.';
+    if (entry.market) return 'Things from the Market can\'t be sent back or thrown away. Take them once you have room.';
     const thrownAway = entry.returned || entry.war || entry.staffGiftId !== undefined;
     if (entry.returned && !discard) return 'That gift already came back to you. Take it, or reload the page to throw it away.';
     if (!thrownAway && !returnTo) return 'That gift can\'t be sent back';
@@ -4579,12 +4837,12 @@ export class PlayerManager {
   }
 
   /** Into the purse as far as it fits; the rest waits in the mailbox. */
-  private giveBackGold(username: string, fromUsername: string, gold: number, reason: 'gold_trades_returned' | 'gold_tips_returned'): void {
+  private giveBackGold(username: string, fromUsername: string, gold: number, reason: 'gold_trades_returned' | 'gold_tips_returned' | 'gold_market_earned', market?: MailboxEntry['market']): void {
     if (gold <= 0) return;
     const session = this.suspending.has(username) ? undefined : this.sessions.get(username);
     const fits = session?.hasCharacter() ? Math.min(gold, this.goldRoom(username)) : 0;
     if (fits > 0) session?.grantGold(fits, reason);
-    if (gold > fits) this.mailboxes.addContents(username, fromUsername, { gold: gold - fits }, { returned: true });
+    if (gold > fits) this.mailboxes.addContents(username, fromUsername, { gold: gold - fits }, { returned: true, ...(market ? { market } : {}) });
     this.saveTogether(username);
   }
 
@@ -4684,7 +4942,7 @@ export class PlayerManager {
     }
   }
 
-  /** What a settled day pays may only be written behind a journal, so only players with no part in anything shared are saved. */
+  /** What a settled day pays, and what the Market moved, may only be written behind a journal, so only players with no part in anything shared are saved. */
   private async saveUninvolved(store: GameStateStore, data: readonly PlayerSaveData[], together: ReadonlySet<string>): Promise<void> {
     const alone = data.filter(({ username, claimedGiftIds }) => !together.has(username) && !claimedGiftIds?.length);
     if (alone.length > 0) await store.saveAll(alone);
@@ -4870,7 +5128,7 @@ export class PlayerManager {
     return session.getInventoryCount(itemId) >= quantity;
   }
 
-  /** Saves every session, the mailboxes, the trades, the commissions and, with a journal, the guilds. See docs/architecture/persistence.md → Save journal. */
+  /** Saves every session, the mailboxes, the trades, the commissions, the Market and, with a journal, the guilds. See docs/architecture/persistence.md → Save journal. */
   saveAll(store: GameStateStore): Promise<void> {
     return this.inSaveOrder(async () => {
       this.pruneExpiredInvites();
@@ -4891,12 +5149,13 @@ export class PlayerManager {
       this.savedTogether = new Set();
       const war = this.guildWarStore ? this.guildWar.snapshot() : null;
       const warDays = [...this.unsavedWarDays];
+      const market = this.marketStore && this.market.system.changes !== this.savedMarketChanges ? this.market.system.snapshot() : null;
       const removed = this.mailboxes.takeRemoved();
       // New entries land before player files change, and old ones go after, so a crash mid-pass can't lose a gift.
       const onDiskOrRemoved = mailboxesWithEntriesFrom(this.savedMailboxes, removed);
       const withNewEntries = mailboxesWithEntriesFrom(onDiskOrRemoved, boxes, sentBack);
       try {
-        if (guilds && (together.size > 0 || this.journalOnDisk || warDays.length > 0 || staleSaves.length > 0)) {
+        if (guilds && (together.size > 0 || this.journalOnDisk || warDays.length > 0 || market || staleSaves.length > 0)) {
           const journalFault = await this.writeJournal({
             guilds,
             players: data.filter(({ username }) => together.has(username)),
@@ -4905,24 +5164,24 @@ export class PlayerManager {
             trades,
             commissions,
             ...(war && war.changes !== this.savedWarChanges ? { guildWar: war.state } : {}),
+            ...(market ? { market: market.state } : {}),
             ...(renamedPlayers.length > 0 ? { renamed: renamedPlayers } : {}),
           });
-          if (warDays.length > 0) {
-            if (journalFault !== undefined) {
-              await this.saveUninvolved(store, data, together);
-              throw journalFault;
-            }
-            this.announceWarDays(warDays);
+          if (journalFault !== undefined && (warDays.length > 0 || market)) {
+            await this.saveUninvolved(store, data, together);
+            throw journalFault;
           }
+          this.announceWarDays(warDays);
         }
         const mailboxesSaved = await this.writeMailboxes(withNewEntries, since);
         // Without a journal on disk, nothing that must be saved together follows a part that failed.
         const canRepair = this.journalOnDisk || together.size === 0 || !this.saveJournal;
         const tradeFault = this.tradeStore && (mailboxesSaved || canRepair) ? await faultOf(this.tradeStore.save(trades)) : undefined;
+        const marketFault = market ? await this.saveMarket(market) : undefined;
         const guildsMayGo = canRepair || (mailboxesSaved && tradeFault === undefined);
         const guildFault = guilds && guildsMayGo ? await faultOf(this.guildStore.save(guilds)) : undefined;
         const warFault = war && guildsMayGo && war.changes !== this.savedWarChanges ? await this.saveGuildWar(war) : undefined;
-        const fault = guildFault ?? tradeFault ?? warFault;
+        const fault = guildFault ?? tradeFault ?? marketFault ?? warFault;
         const halfSaved = (fault !== undefined || !mailboxesSaved) && !canRepair;
         const players = halfSaved ? data.filter(({ username }) => !together.has(username)) : data;
         if (players.length > 0) await store.saveAll(players);
@@ -4951,6 +5210,12 @@ export class PlayerManager {
     });
   }
 
+  private async saveMarket({ state, changes }: ReturnType<Market['system']['snapshot']>): Promise<unknown> {
+    const fault = await faultOf(this.marketStore!.save(state));
+    if (fault === undefined) this.savedMarketChanges = changes;
+    return fault;
+  }
+
   private async saveGuildWar({ state, changes }: ReturnType<GuildWar['snapshot']>): Promise<unknown> {
     const fault = await faultOf(this.guildWarStore!.save(state));
     if (fault === undefined) this.savedWarChanges = changes;
@@ -4961,6 +5226,7 @@ export class PlayerManager {
    * Add a "Server shutting down" log entry to all sessions before saving.
    */
   addShutdownLog(): void {
+    this.market.tellSellers(Infinity);
     for (const session of this.sessions.values()) {
       session.addLogEntry('Server shutting down — saving state...', 'battle');
     }

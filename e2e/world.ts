@@ -2,15 +2,16 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { offsetToCube } from '../shared/src/hex/HexUtils';
 import { DEFAULT_MAP_ID } from '../shared/src/hex/MapSchema';
+import { guildBankDay } from '../shared/src/systems/GuildBankTypes';
 import { GAME_PORT } from './ports';
 
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'vendor', 'shopper'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'vendor', 'shopper'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -28,10 +29,58 @@ export const FOUND_COLOR = '#7a4fb0';
 export const UNFOUND_COLOR = '#b04f7a';
 export const UNFOUND_ROOM = { col: 4, row: 1 };
 
-/** A fight against elements, found only by the hero who starts there. */
+/** A fight against elements, found by the hero who starts there and by the vendor. */
 const ELEMENT_ROOM = { col: 4, row: 3 };
 export const ELEMENT_RING = 'e2e_ember_ring';
 export const ELEMENT_WOLF = 'e2e_frost_wolf';
+
+/** Worn by the mate alone: nobody else has the gem set in it. */
+export const ENHANCED_VEST = 'leather_vest~u1~se2e_ruby';
+
+/** What the vendor puts on the Market. */
+export const MARKET_VEST = 'leather_vest~u2';
+
+/** Where the visitor stands, beside the crowded room. These rooms are away from every other hero, who would find them by fighting nearby, and on the seed map, or a hero saved there starts in town. */
+const OLD_ROAD = { col: 7, row: 2 };
+
+/** A room with everything a room can have. */
+const CROWDED_ROOM = { col: 8, row: 2 };
+export const CROWDED_NAME = 'Old Dwarven Smelting Hall Crossroads';
+
+/** A room with five buttons, as many as an ordinary busy room has. */
+const BUSY_ROOM = { col: 10, row: 2 };
+export const BUSY_NAME = 'Market Cross';
+
+/** Pays no XP, and its only exit leads to a room nobody has found. */
+const NO_XP_ROOM = { col: 9, row: 2 };
+export const NO_XP_NAME = 'Old Mill';
+
+/** Behind one of the crowded room's doors, and found by nobody. */
+export const UNFOUND_CELLAR_NAME = 'Secret Cellar';
+const UNFOUND_CELLAR = { col: 1, row: 3 };
+
+/** The heroes' level is enough to mentor. */
+const HERO_LEVEL = 12;
+export const NOVICE_LEVEL = 4;
+export const MENTORING = { mentorMinLevel: HERO_LEVEL, newcomerMaxLevel: 5, xpPercent: 10 };
+
+/** Kills pay nothing, so what a guild has earned stays put while its heroes fight. */
+export const GUILD_LEVELS = {
+  killXp: {}, clearXp: 50, memberDailyCap: 2_000, levels: [{ xp: 1_000 }, { xp: 3_000, points: 2 }, { xp: 12_500 }],
+  perks: [
+    { id: 'shelves', name: 'Sturdier Shelves', description: 'The old shelves were about to give way.', icon: '📦', level: 2, cost: 2, effect: { kind: 'bank_slots', amount: 20 } },
+    { id: 'calendar', name: 'The Quartermaster\'s Long Reckoning', description: 'Plan further ahead, with everyone\'s name on the wall and a nail for every evening of the season.', level: 2, cost: 1, effect: { kind: 'event_slots', amount: 5 } },
+    { id: 'cellar', name: 'Deep Cellar', description: 'Dug under the shelves.', icon: '🕳️', level: 3, cost: 2, requires: ['shelves'], effect: { kind: 'bank_slots', amount: 100 } },
+    { id: 'vault', name: 'Iron Vault', description: 'Nobody remembers who has the key.', icon: '🗝️', level: 4, cost: 1, requires: ['cellar'], effect: { kind: 'bank_slots', amount: 50 } },
+  ],
+};
+/** Level 3, with 3 points. */
+const GUILD_XP = 4_250;
+export const GUILD_XP_TODAY = 1_120;
+/** Worth enough that each rate pays a different amount for it. */
+export const CROWN = { id: 'e2e_crown', name: 'Crown of the Forgotten Harbormaster', value: 90 };
+export const BAG_SALE_PERCENT = 25;
+export const BUYBACK_PERCENT = 50;
 
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
@@ -39,7 +88,30 @@ const HARVEST_ROOM = { col: 3, row: 2 };
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM] };
+
+/** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
+export const FINDER_DUNGEONS = [
+  { id: 'e2e_vault_1', name: 'The Vault of the Forgotten Harbormaster', room: { col: 4, row: 2 } },
+  { id: 'e2e_vault_2', name: 'The Drowned Archive', room: { col: 5, row: 2 } },
+  { id: 'e2e_vault_3', name: 'The Salt Mine', room: { col: 5, row: 1 } },
+];
+const FINDER_ROLES: readonly HeroRole[] = ['seeker', 'ally', 'stranger'];
+
+export function finderDungeon(project: string): typeof FINDER_DUNGEONS[number] {
+  return FINDER_DUNGEONS[PROJECTS.findIndex(name => name === project)];
+}
+
+function roomOf(role: HeroRole, project: string): { col: number; row: number } {
+  if (role === 'ally' || role === 'stranger') return finderDungeon(project).room;
+  return HERO_ROOMS[role] ?? START;
+}
+
+function foundRooms(role: HeroRole): { col: number; row: number }[] {
+  if (FINDER_ROLES.includes(role)) return [...EXPLORED, ...FINDER_DUNGEONS.map(({ room }) => room)];
+  return [...EXPLORED, ...(EXTRA_ROOMS[role] ?? [])];
+}
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -65,30 +137,47 @@ export function writePlayers(dataDir: string): void {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
       accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
-      const partner = role === 'people' || role === 'mate';
+      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : null;
+      const owner = role === 'people' || role === 'mentor';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
         battleCount: 0,
         combatLog: [],
-        unlockedKeys: (role === 'elements' ? [...EXPLORED, ELEMENT_ROOM] : EXPLORED).map(cubeKey),
-        position: HERO_ROOMS[role] ?? START,
+        unlockedKeys: foundRooms(role).map(cubeKey),
+        position: roomOf(role, project),
         target: null,
         movementQueue: [],
         partyAutoRun: false,
         ...(role === 'elements' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
         character: {
-          className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : {}) },
+          className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
-            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
+            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'vendor' ? { [MARKET_VEST]: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
-        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : {}),
-        ...(partner ? { partyId: `party_${project}`, partyRole: role === 'people' ? 'owner' : 'member', partyGridPosition: role === 'people' ? 4 : 1 } : {}),
+        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : {}),
+        ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
       }));
     }
   }
   writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify(accounts));
   writeOldBattle(dataDir);
+}
+
+export function patronGuild(project: string, retry: number): { id: string; name: string } {
+  const place = PROJECTS.findIndex(name => name === project);
+  return { id: `e2e_patrons_${place}_${retry}`, name: `Patrons ${place} ${retry}` };
+}
+
+function patronGuilds(now: number): unknown[] {
+  return PROJECTS.flatMap(project => [0, 1].map((retry) => {
+    const [patron, pupil] = (['patron', 'pupil'] as const).map(role => heroName(role, project, retry));
+    return {
+      info: { ...patronGuild(project, retry), leaderUsername: patron, createdAt: now },
+      members: [{ username: patron, joinedAt: now, role: 'leader' }, { username: pupil, joinedAt: now, role: 'member' }],
+      level: { xp: GUILD_XP, today: { day: guildBankDay(now), members: [{ username: patron, xp: GUILD_XP_TODAY }] } },
+    };
+  }));
 }
 
 /** The veterans' guild won a battle for a guild room today, against a guild that is gone. */
@@ -104,7 +193,7 @@ function writeOldBattle(dataDir: string): void {
   mkdirSync(path.join(dataDir, 'guild-war', 'battles'), { recursive: true });
   writeFileSync(path.join(dataDir, 'guilds.json'), JSON.stringify([{
     info: { id: veterans.guildId, name: veterans.name, tag: veterans.tag, leaderUsername: hero, createdAt: now }, members,
-  }]));
+  }, ...patronGuilds(now)]));
   writeFileSync(path.join(dataDir, 'guild-war', 'state.json'), JSON.stringify({
     nextAt: null, lastDay: day, seed: 'e2e', owners: [], nextId: 2,
     standings: [{ guild: veterans, daysHeld: 3, mostRooms: 1 }, { guild: rivals, daysHeld: 2, mostRooms: 1 }],
@@ -146,14 +235,16 @@ export async function writeContent(): Promise<void> {
   const { token } = await login.json() as { token: string };
   const verified = await fetch(`${base}/auth/verify?token=${token}`);
   const cookie = verified.headers.getSetCookie().map(line => line.split(';')[0]).join('; ');
-  const put = async (route: string, body: unknown): Promise<void> => {
+  const put = async (route: string, body: unknown): Promise<unknown> => {
     const res = await fetch(`${base}/api/admin/${route}`, { method: 'PUT', headers: { ...headers, cookie }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`Test content ${route}: ${res.status} ${await res.text()}`);
+    return res.json();
   };
   for (const rarity of ['epic', 'legendary'] as const) {
     const id = RARITY_SAMPLES[rarity];
     await put(`items/${id}`, { id, name: `Test ${rarity} ring`, rarity, equipSlot: 'ring', value: 5 });
   }
+  await put('items/e2e_ruby', { id: 'e2e_ruby', name: 'Test Ruby', rarity: 'rare', socketable: true, bonusAttackMin: 1, bonusAttackMax: 1 });
   await put('skills/e2e_embers', {
     id: 'e2e_embers', name: 'Test Embers', description: 'Hits leave a small fire.', className: 'Knight', type: 'passive', unlockLevel: null, sortOrder: 99,
     damageType: 'fire', passiveEffects: [{ kind: 'dot_on_auto', dotPercent: 0.1 }],
@@ -171,12 +262,16 @@ export async function writeContent(): Promise<void> {
     skills: [{ skillId: 'fireball', value: 3, cooldown: 3, castTime: 0, damageType: 'dark' }],
   });
   await put(`encounters/${ELEMENT_WOLF}`, { id: ELEMENT_WOLF, name: 'Test Wolf', type: 'random', roomMax: 1, monsterPool: [{ monsterId: ELEMENT_WOLF, min: 1, max: 1 }] });
-  await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin', price: 20 }, { itemId: 'iron_battleaxe', price: 99999 }] });
+  await put('monsters/e2e_husk', { id: 'e2e_husk', name: 'Straw Husk', hp: 20, damage: 1, damageType: 'physical', xp: 0, goldMin: 1, goldMax: 1, level: 1 });
+  await put('encounters/e2e_husk', { id: 'e2e_husk', name: 'Test Husk', type: 'random', roomMax: 1, monsterPool: [{ monsterId: 'e2e_husk', min: 1, max: 1 }] });
+  await put(`items/${CROWN.id}`, { ...CROWN, rarity: 'common' });
+  await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', markupPercent: 2000, buybackPercent: BUYBACK_PERCENT, inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin' }, { itemId: 'iron_battleaxe', price: 99999 }] });
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   await put(`themes/${TEST_THEME.id}`, TEST_THEME);
+  await put('game-rules', { mentoring: MENTORING, economy: { bagSalePercent: BAG_SALE_PERCENT }, guildLevels: GUILD_LEVELS });
   await put('tile-types/e2e_forge', { id: 'e2e_forge', name: 'Old Dwarven Smelting Hall', icon: '🔥', color: '#883300', traversable: true });
   await put('recipes/e2e_vest', {
     id: 'e2e_vest', name: 'Vest from the Forge', durationSeconds: 600, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'leather_vest', quantity: 1 },
@@ -185,6 +280,31 @@ export async function writeContent(): Promise<void> {
   await put('items/e2e_rune', { id: 'e2e_rune', name: 'Teleport Rune', rarity: 'uncommon', value: 25, consumable: true, rune: true, iconEmoji: '🌀' });
   await put('recipes/e2e_carve', { id: 'e2e_carve', name: 'Carve a Teleport Rune', durationSeconds: 1, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'e2e_rune', quantity: 1 } });
   for (const room of ROOMS) await put('world/tile', room);
+  await put('dungeons/e2e_vault', {
+    id: 'e2e_vault', name: 'Test Vault', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: ELEMENT_WOLF, weight: 1 }] }],
+  });
+  const { world } = await put('world/tile', { ...UNFOUND_CELLAR, type: 'forest', zone: 'hatchetmill', name: UNFOUND_CELLAR_NAME }) as { world: { tiles: { id: string; col: number; row: number }[] } };
+  const doorTo = ({ col, row }: { col: number; row: number }) => ({ mapId: DEFAULT_MAP_ID, tileId: world.tiles.find(tile => tile.col === col && tile.row === row)!.id });
+  await put('world/tile', {
+    ...CROWDED_ROOM, type: 'e2e_forge', zone: 'hatchetmill', name: CROWDED_NAME, npcId: 'e2e_npc', shopId: 'e2e_shop', dungeonId: 'e2e_vault', waypoint: { cost: 0 },
+    harvest: { name: 'Iron vein', icon: '⛏️', verb: 'Mine', waitMinutes: 90, loot: [{ itemId: 'mangy_pelt', chance: 1 }] },
+    transitions: [doorTo(UNFOUND_CELLAR), doorTo(START)],
+    effects: [{ name: 'Choking Smoke', target: { kind: 'party' }, speedPercent: -5 }],
+    defendable: { gold: 250, to: 'bank' },
+  });
+  await put('world/tile', { ...OLD_ROAD, type: 'plains', zone: 'hatchetmill', name: 'Old Road' });
+  await put('world/tile', {
+    ...BUSY_ROOM, type: 'plains', zone: 'hatchetmill', name: BUSY_NAME, npcId: 'e2e_npc', shopId: 'e2e_shop', dungeonId: 'e2e_vault', waypoint: { cost: 0 },
+    transitions: [doorTo(START)],
+  });
+  await put('world/tile', { ...NO_XP_ROOM, type: 'plains', zone: 'hatchetmill', name: NO_XP_NAME, encounterTable: [{ encounterId: 'e2e_husk', weight: 1 }], transitions: [doorTo(UNFOUND_CELLAR)] });
+  for (const { id, name, room } of FINDER_DUNGEONS) {
+    await put(`dungeons/${id}`, {
+      id, name, entryRequirements: { minLevel: 5, maxPartySize: 3 },
+      floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: ELEMENT_WOLF, weight: 1 }] }],
+    });
+    await put('world/tile', { ...room, type: 'forest', zone: 'darkwood', name: `Way to ${name}`, dungeonId: id });
+  }
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {
     ...harbor, id: 'e2e_lore_1', order: 1, title: 'The Night the Bells Stopped Ringing Over the Water', triggers: [{ kind: 'item', itemId: 'cracked_idol' }],
@@ -195,10 +315,10 @@ export async function writeContent(): Promise<void> {
   await put('lore/e2e_lore_4', { id: 'e2e_lore_4', series: 'HarborLedger'.repeat(5), title: 'A Ledger', text: 'Ropes, two. Bells, none.', triggers: [{ kind: 'item', itemId: 'waterskin' }] });
   const halfADayAway = new Date(Date.now() + 12 * 60 * 60_000).toISOString().slice(11, 16);
   await put('world/guild-war', { battleTime: halfADayAway, minMemberHours: 0, minGuildMembers: 1, minFighterLevel: 1 });
-  const foundRooms = [START, STORY_ROOM].map(({ col, row }) => [col, row]);
+  const coloredRooms = [START, STORY_ROOM].map(({ col, row }) => [col, row]);
   await put(`map-scenery/${DEFAULT_MAP_ID}`, {
     styles: [
-      { where: { rooms: foundRooms }, over: [{ kind: 'fill', color: FOUND_COLOR }] },
+      { where: { rooms: coloredRooms }, over: [{ kind: 'fill', color: FOUND_COLOR }] },
       { where: { rooms: [[UNFOUND_ROOM.col, UNFOUND_ROOM.row]] }, over: [{ kind: 'fill', color: UNFOUND_COLOR }] },
     ],
   });

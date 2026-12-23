@@ -485,9 +485,10 @@ export function isWholeItemCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 }
 
-/** Gold a shop pays for one of this item. */
-export function itemSellValue(def: ItemDefinition): number {
-  return Math.max(0, Math.floor(def.value ?? 1));
+/** Gold for selling one of this item, at a percent of its value. Only an item worth nothing sells for nothing. */
+export function itemSellValue(def: ItemDefinition, percent = 100): number {
+  const value = Math.max(0, Math.floor(def.value ?? 1));
+  return percent >= 100 || value === 0 ? value : Math.max(1, Math.floor(value * percent / 100));
 }
 
 /** Add one item to inventory. Returns false if stack is already at MAX_STACK. */

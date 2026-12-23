@@ -16,13 +16,17 @@ describe('resolveNotificationNavigation', () => {
     }
   });
 
+  it('opens the Market for news from it', () => {
+    for (const eventKey of ['market_sold', 'market_unsold']) expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'market' });
+  });
+
   it('opens the quest log for quest events', () => {
     expect(resolveNotificationNavigation({ category: 'quest', eventKey: 'quest_ready' })).toEqual({ kind: 'quests' });
   });
 
   it('routes every guild-category event to the guild target', () => {
     const guildEvents = NOTIFICATION_EVENT_REGISTRY.filter(d => d.category === 'guild').map(d => d.eventKey);
-    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_promoted', 'guild_demoted', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined', 'guild_achievement', 'guild_event_reminder']);
+    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_promoted', 'guild_demoted', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined', 'guild_achievement', 'guild_level', 'guild_event_reminder']);
     for (const eventKey of guildEvents) {
       expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'guild' });
     }

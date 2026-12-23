@@ -20,13 +20,17 @@ import {
   getItemsDisplacedByEquip,
   isWholeItemCount,
   itemSellValue,
+  activeEconomy,
+  pricedShop,
+  salePercent,
   EQUIP_SLOTS,
   isTwoHandedEquipped,
   getOwnedItemIds,
   getEquippedItemIds,
-  hasItemEquipped as inventoryHasItemEquipped,
+  getEquippedBaseIds,
+  holdsAnyCopy,
   getZone,
-  setAppliesToClass,
+  getSetsWithPieces,
   createDefaultSkillLoadout,
   findAttackSkill,
   isActionSkill,
@@ -49,7 +53,6 @@ import {
   MAX_CRAFT_QUEUE,
   craftXpFor,
   baseItemId,
-  parseItemKey,
   isTileTraversable,
   canClassEquipItem,
   emptyPotionBelt,
@@ -69,6 +72,7 @@ import {
   DEFAULT_COMBAT_PREFS,
   sanitizeCombatPrefs,
   sanitizePartyAutoAccept,
+  activeMentoring,
   isAutoAcceptOn,
   masteryRank,
   masteryBonus,
@@ -116,6 +120,7 @@ import type {
   ClientXpGauge,
   CombatPrefs,
   PartyAutoAccept,
+  ClientMentoring,
   DungeonRunState,
   DungeonRunResult,
   AwayLedger,
@@ -155,6 +160,7 @@ import type {
   ChatChannelType,
   ItemDefinition,
   SetDefinition,
+  PricedShop,
   ShopDefinition,
   SkillLoadout,
   SkillContent,
@@ -183,6 +189,7 @@ import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition 
 import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
+import { addItemWithParts } from './ItemDefinitions.js';
 import type { PlayerSaveData } from './GameStateStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -291,6 +298,7 @@ export class PlayerSession {
   private lastPlace: PlayerPlace | null = null;
   private combatPrefs: CombatPrefs = { ...DEFAULT_COMBAT_PREFS };
   private partyAutoAccept: PartyAutoAccept = sanitizePartyAutoAccept(undefined);
+  private offersMentoring = false;
   private autoRetreatNotified = false;
   private awayLedger: AwayLedger | null = null;
   private pendingRecap: AwayLedger | null = null;
@@ -425,7 +433,7 @@ export class PlayerSession {
   getCombatInfo(gridPosition?: PartyGridPosition): PartyCombatantInit {
     if (!this.character) throw new Error('getCombatInfo called on characterless session');
     const { className, level, equipment, skillLoadout, inventory } = this.character;
-    return buildPlayerCombatant({
+    const info = buildPlayerCombatant({
       username: this.username,
       className,
       level,
@@ -438,6 +446,8 @@ export class PlayerSession {
       potionBelt: this.potionBelt,
       inventory,
     }, this.combatContent());
+    if (this.isMentor()) info.mentor = true;
+    return info;
   }
 
   /** For a guild room battle: the character as it stands, without what is drunk or carried. */
@@ -873,7 +883,7 @@ export class PlayerSession {
     const now: RoomEntryMemberInfo = {
       username: this.username,
       level: this.character.level,
-      equippedItemIds: this.getEquippedItemIds(),
+      equippedItemIds: this.getEquippedBaseIds(),
       completedQuestIds: completed,
     };
     const was: RoomEntryMemberInfo = { ...now, level: before.level, completedQuestIds: before.completed };
@@ -1000,12 +1010,8 @@ export class PlayerSession {
       if (def) defs[itemId] = def;
     };
 
-    // Owned items (unequipped + equipped, deduped), with the gems and enchants set in them
     for (const itemId of getOwnedItemIds(this.character.inventory, this.character.equipment)) {
-      addDef(itemId);
-      const parts = parseItemKey(itemId);
-      if (parts) [parts.baseId, ...parts.sockets, parts.enchantId].forEach(addDef);
-      for (const entry of defs[itemId]?.salvage ?? []) addDef(entry.itemId);
+      addItemWithParts(defs, itemId, id => this.content.getItem(id));
     }
     for (const job of this.craftQueue.jobs) {
       addDef(job.targetKey);
@@ -1061,17 +1067,8 @@ export class PlayerSession {
    */
   private getOwnedSetDefinitions(): Record<string, SetDefinition> {
     if (!this.character) return {};
-    const ownedItemIds = getOwnedItemIds(this.character.inventory, this.character.equipment);
-
-    const allSets = this.content.getAllSets();
-    const result: Record<string, SetDefinition> = {};
-    for (const [id, set] of Object.entries(allSets)) {
-      if (!setAppliesToClass(set, this.character.className)) continue;
-      if (set.itemIds.some(itemId => ownedItemIds.has(itemId))) {
-        result[id] = set;
-      }
-    }
-    return result;
+    const { inventory, equipment, className } = this.character;
+    return getSetsWithPieces(getOwnedItemIds(inventory, equipment), this.content.getAllSets(), className);
   }
 
   /** Shop for the player's current room. Resolve rooms by GUID — col/row repeat across maps. */
@@ -1081,6 +1078,18 @@ export class PlayerSession {
     const tileDef = this.content.getTileById(tileId);
     if (!tileDef?.shopId) return undefined;
     return this.content.getShop(tileDef.shopId);
+  }
+
+  /** The same shop with every price filled in, which is what players see and pay. */
+  getPricedShop(): PricedShop | undefined {
+    const shop = this.getCurrentShop();
+    return shop && pricedShop(shop, id => this.content.getItem(id));
+  }
+
+  /** What selling pays, as a percent of an item's value: in this room, and from the bags anywhere else. */
+  private sellPercents(): { here: number; bag: number } {
+    const economy = activeEconomy(this.content.getGameRules());
+    return { here: salePercent(economy, this.getCurrentShop()), bag: salePercent(economy) };
   }
 
   getShopServiceRecipes(): Record<string, RecipeDefinition> | undefined {
@@ -1456,6 +1465,7 @@ export class PlayerSession {
     const setDefs = this.getOwnedSetDefinitions();
     const recap = this.pendingRecap ? this.recapBlock(this.pendingRecap) : {};
     const social = this.getSocialState?.();
+    const sell = this.sellPercents();
 
     return {
       ...recap,
@@ -1474,7 +1484,9 @@ export class PlayerSession {
       social,
       itemDefinitions: this.getOwnedItemDefinitions(setDefs, social),
       setDefinitions: setDefs,
-      shopDefinition: this.getCurrentShop(),
+      shopDefinition: this.getPricedShop(),
+      sellPercent: sell.here === 100 ? undefined : sell.here,
+      bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
       shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
@@ -2212,9 +2224,9 @@ export class PlayerSession {
   private codexBackfill(runDungeonId: unknown): CodexBackfill {
     const items = new Set<string>();
     if (this.character) {
-      for (const itemId of Object.keys(this.character.inventory)) items.add(itemId);
+      for (const itemId of Object.keys(this.character.inventory)) items.add(baseItemId(itemId));
       for (const itemId of Object.values(this.character.equipment)) {
-        if (typeof itemId === 'string') items.add(itemId);
+        if (typeof itemId === 'string') items.add(baseItemId(itemId));
       }
     }
     const dungeons = [...this.clearedDungeons];
@@ -2392,6 +2404,30 @@ export class PlayerSession {
 
   setPartyAutoAccept(value: unknown): void {
     this.partyAutoAccept = sanitizePartyAutoAccept(value);
+  }
+
+  /** Why the offer can't be made, or null once it is saved. Withdrawing it always works. */
+  setMentor(enabled: boolean): string | null {
+    if (enabled) {
+      if (!this.character) return 'Pick a class first.';
+      const rules = activeMentoring(this.content.getGameRules());
+      if (!rules) return 'There is no mentoring in this world.';
+      if (this.character.level < rules.mentorMinLevel) return `You can mentor from level ${rules.mentorMinLevel}.`;
+    }
+    this.offersMentoring = enabled;
+    return null;
+  }
+
+  isMentor(): boolean {
+    if (!this.offersMentoring || !this.character) return false;
+    const rules = activeMentoring(this.content.getGameRules());
+    return rules !== null && this.character.level >= rules.mentorMinLevel;
+  }
+
+  getMentoring(): ClientMentoring | undefined {
+    const rules = activeMentoring(this.content.getGameRules());
+    if (!rules) return undefined;
+    return { on: this.offersMentoring, minLevel: rules.mentorMinLevel, newcomerMaxLevel: rules.newcomerMaxLevel, xpPercent: rules.xpPercent };
   }
 
   // ── While you were away ──────────────────────────────────────
@@ -2772,6 +2808,7 @@ export class PlayerSession {
       partyAutoAccept: isAutoAcceptOn(this.partyAutoAccept.invites) || isAutoAcceptOn(this.partyAutoAccept.requests)
         ? this.getPartyAutoAccept()
         : undefined,
+      mentor: this.offersMentoring || undefined,
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
@@ -2896,6 +2933,7 @@ export class PlayerSession {
     session.syncLore();
     session['combatPrefs'] = sanitizeCombatPrefs(data.combatPrefs);
     session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
+    session['offersMentoring'] = data.mentor === true;
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;
     const level = data.character?.level ?? 0;
     session['awayLedger'] = sanitizeLedger(data.awayLedger, level);
@@ -2944,7 +2982,7 @@ export class PlayerSession {
   handleEquipItem(itemId: string): boolean {
     if (!this.character) return false;
     const def = this.content.getItem(itemId);
-    if (!def || !def.equipSlot) return false;
+    if (!def || !def.equipSlot || this.equipLockRefusal(itemId)) return false;
 
     const result = equipItem(this.character.inventory, this.character.equipment, itemId, this.content.itemTable(), this.character.className);
     if (result.success) {
@@ -2966,19 +3004,23 @@ export class PlayerSession {
     );
   }
 
-  /** Check if the player has a specific item equipped in any slot. */
-  hasItemEquipped(itemId: string): boolean {
-    if (!this.character) return false;
-    return inventoryHasItemEquipped(itemId, this.character.equipment);
+  /** Whether the player holds the item or any enhanced copy of it, worn or in the bags. */
+  holdsAnyCopy(baseId: string): boolean {
+    return !!this.character && holdsAnyCopy(baseId, this.character.inventory, this.character.equipment);
   }
 
-  /** Every item ID currently equipped — used to evaluate room entry gates. */
+  /** What is worn, by base item: what room entry gates look at. */
+  getEquippedBaseIds(): Set<string> {
+    return getEquippedBaseIds(this.character?.equipment ?? {});
+  }
+
+  /** Exact keys of what is worn, enhanced copies included. */
   getEquippedItemIds(): Set<string> {
     if (!this.character) return new Set();
     return getEquippedItemIds(this.character.equipment);
   }
 
-  /** Get item IDs locked by the current tile and remaining path (required for traversal). */
+  /** Get base item IDs locked by the current tile and remaining path (required for traversal). */
   getLockedItemIds(): string[] {
     const locked = new Set<string>();
     const tile = this.getCurrentTile?.();
@@ -2990,20 +3032,37 @@ export class PlayerSession {
     return [...locked];
   }
 
-  handleUnequipItem(slot: EquipSlot): { success: boolean; lockedByTile?: boolean } {
-    if (!this.character) return { success: false };
-    if (!EQUIP_SLOTS.includes(slot)) return { success: false };
+  /** Why the party's room or route keeps the player from putting this on, because of what would come off. */
+  equipLockRefusal(itemId: string): ServerErrorMessage | null {
+    if (!this.character) return null;
+    const { inventory, equipment, className } = this.character;
+    const after = { ...equipment };
+    equipItemForceDestroy({ ...inventory }, after, itemId, this.content.itemTable(), className);
+    const kept = getEquippedBaseIds(after);
+    const worn = this.getEquippedBaseIds();
+    const lost = this.getLockedItemIds().find(id => worn.has(id) && !kept.has(id));
+    return lost ? this.routeLockRefusal(lost) : null;
+  }
+
+  private routeLockRefusal(baseId: string): ServerErrorMessage {
+    return plainError(`Cannot unequip ${this.content.getItem(baseId)?.name ?? 'this item'} — required for this route`);
+  }
+
+  /** Null once taken off. */
+  handleUnequipItem(slot: EquipSlot): ServerErrorMessage | null {
+    if (!this.character || !EQUIP_SLOTS.includes(slot)) return plainError('Cannot unequip item');
 
     // Check if the equipped item in this slot is locked by tile traversal
     const equippedInSlot = this.character.equipment[slot];
     if (equippedInSlot) {
-      const lockedIds = this.getLockedItemIds();
-      if (lockedIds.includes(equippedInSlot)) return { success: false, lockedByTile: true };
+      const baseId = baseItemId(equippedInSlot);
+      if (this.getLockedItemIds().includes(baseId)) return this.routeLockRefusal(baseId);
     }
 
     const result = unequipItem(this.character.inventory, this.character.equipment, slot, this.content.itemTable());
-    if (result.success) this.reconcileLoadoutAfterEquipmentChange();
-    return { success: result.success };
+    if (!result.success) return plainError('Cannot unequip item');
+    this.reconcileLoadoutAfterEquipmentChange();
+    return null;
   }
 
   /** Save what is worn and equipped now under `name`. Null once saved. */
@@ -3130,6 +3189,8 @@ export class PlayerSession {
     const def = this.content.getItem(itemId);
     if (!def || !def.equipSlot) return plainError('Cannot equip item');
 
+    const locked = this.equipLockRefusal(itemId);
+    if (locked) return locked;
     const displaced = getItemsDisplacedByEquip(def, this.character.equipment);
     for (const destroyedId of displaced) {
       const kept = this.protectedItemRefusal(destroyedId);
@@ -3156,11 +3217,13 @@ export class PlayerSession {
     return null;
   }
 
-  handleShopBuy(itemId: string): ServerErrorMessage | null {
-    const shop = this.getCurrentShop();
+  /** Null once bought. An older page sends no `seenPrice`. */
+  handleShopBuy(itemId: string, seenPrice?: unknown): ServerErrorMessage | null {
+    const shop = this.getPricedShop();
     if (!shop) return plainError('No shop here');
     const shopItem = shop.inventory.find(si => si.itemId === itemId);
     if (!shopItem) return plainError('Item not available in this shop');
+    if (typeof seenPrice === 'number' && shopItem.price > seenPrice) return plainError('The price has gone up since you looked');
     if (this.getGold() < shopItem.price) return plainError('Not enough gold');
     if (!this.addOneToInventory(itemId)) return plainError('Inventory full');
 
@@ -3171,17 +3234,25 @@ export class PlayerSession {
     return null;
   }
 
-  /** Sell at the item's sell value; no shop is needed in the room. Null once sold. */
-  handleSellItems(itemId: string, quantity: number): ServerErrorMessage | null {
+  /** Why a sale can't go ahead at today's rate: the player was shown a better one. An older page sends none. */
+  private salePriceRefusal(seenPercent: unknown): ServerErrorMessage | null {
+    if (typeof seenPercent !== 'number' || this.sellPercents().here >= seenPercent) return null;
+    return { type: 'error', message: 'Prices have changed since you looked. Nothing was sold.', code: 'sale_repriced' };
+  }
+
+  /** Sell at this room's rate; no shop is needed in the room. Null once sold. */
+  handleSellItems(itemId: string, quantity: number, seenPercent?: unknown): ServerErrorMessage | null {
     if (!isWholeItemCount(quantity)) return plainError('Invalid quantity');
     if (this.getInventoryCount(itemId) < quantity) return plainError('Not enough items');
     const def = this.content.getItem(itemId);
     if (!def) return plainError('Unknown item');
     const kept = this.protectedItemRefusal(itemId);
     if (kept) return kept;
+    const repriced = this.salePriceRefusal(seenPercent);
+    if (repriced) return repriced;
     if (!this.removeFromInventory(itemId, quantity)) return plainError('Failed to remove items');
 
-    const gold = itemSellValue(def) * quantity;
+    const gold = itemSellValue(def, this.sellPercents().here) * quantity;
     this.grantGold(gold, 'gold_sold');
     this.noteItem(itemId, 'sold', quantity);
     const sold = quantity > 1 ? `${def.name} x${quantity}` : def.name;
@@ -3189,8 +3260,8 @@ export class PlayerSession {
     return null;
   }
 
-  /** Sell every line or none, at the items' sell values. Null once sold. */
-  handleSellMany(raw: unknown): ServerErrorMessage | null {
+  /** Sell every line or none, at this room's rate. Null once sold. */
+  handleSellMany(raw: unknown, seenPercent?: unknown): ServerErrorMessage | null {
     if (!Array.isArray(raw) || raw.length === 0) return plainError('Nothing to sell');
     if (raw.length > MAX_SELL_LINES) return plainError(`Sell at most ${MAX_SELL_LINES} kinds of item at once.`);
 
@@ -3209,12 +3280,15 @@ export class PlayerSession {
       if (kept) return kept;
       lines.push({ itemId, quantity, def });
     }
+    const repriced = this.salePriceRefusal(seenPercent);
+    if (repriced) return repriced;
 
+    const { here } = this.sellPercents();
     let gold = 0;
     for (const { itemId, quantity, def } of lines) {
       this.removeFromInventory(itemId, quantity);
       this.noteItem(itemId, 'sold', quantity);
-      gold += itemSellValue(def) * quantity;
+      gold += itemSellValue(def, here) * quantity;
     }
     this.grantGold(gold, 'gold_sold');
     const names = lines.slice(0, SOLD_NAMES_IN_LOG).map(l => (l.quantity > 1 ? `${l.def.name} x${l.quantity}` : l.def.name));
@@ -3232,7 +3306,7 @@ export class PlayerSession {
     return this.protectedItemRefusal(itemId);
   }
 
-  /** Items from a guild bank. False, with nothing added, when the bags have no room for all of them. */
+  /** Items from a guild bank or the Market. False, with nothing added, when the bags have no room for all of them. */
   takeFromBank(itemId: string, quantity: number): boolean {
     if (!this.addToInventory(itemId, quantity)) return false;
     this.refreshCollectQuests();

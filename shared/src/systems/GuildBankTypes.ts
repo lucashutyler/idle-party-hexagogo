@@ -104,6 +104,8 @@ export interface ServerGuildBankMessage {
   gold: number;
   items: ItemStack[];
   itemDefinitions: Record<string, ItemDefinition>;
+  /** Different kinds of item it can hold. */
+  slots: number;
   /** What the reader can still take today; null is no limit. */
   left: GuildBankLimit;
   /** Newest first. */

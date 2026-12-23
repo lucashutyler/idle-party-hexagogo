@@ -264,6 +264,20 @@ describe('guild panel', () => {
     expect(html).not.toContain('data-guild-tool="ranks"');
     expect(html).toContain('data-guild-tool="log"');
   });
+
+  it('gives the leader one button for all settings, and an officer only the page', () => {
+    const tools = (own: 'leader' | 'officer' | 'member') => [...guildHeaderHtml(guild(), own, 4, 2, false).matchAll(/data-guild-tool="(\w+)"/g)].map(m => m[1]);
+    expect(tools('leader')).toEqual(['bank', 'achievements', 'log', 'manage']);
+    expect(tools('officer')).toEqual(['bank', 'achievements', 'log', 'info']);
+    expect(tools('member')).toEqual(['bank', 'achievements', 'log']);
+  });
+
+  it('shows the guild\'s level only in a world that has them', () => {
+    const html = guildHeaderHtml(guild(), 'member', 4, 2, false, false, 3);
+    expect(html).toContain('Guild level 3');
+    expect(html).toContain('data-guild-tool="progress"');
+    expect(guildHeaderHtml(guild(), 'member', 4, 2, false)).not.toMatch(/Guild level|data-guild-tool="progress"/);
+  });
 });
 
 describe('guild tag', () => {

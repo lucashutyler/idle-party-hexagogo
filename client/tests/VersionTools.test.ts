@@ -137,6 +137,7 @@ describe('publish and deploy windows', () => {
     expect(said).toHaveBeenCalledTimes(1);
     expect(said.mock.calls[0][0]).toMatch(/^Deployed\. 1 party was moved[^]*now broken:\n- Scene 0 names nobody\.[^]*- Scene 9 names nobody\.\nAnd 2 more\.$/);
     expect(deployedText({ relocated: 0, warnings: [] })).toBe('Deployed. 0 parties were moved to the starting room.');
+    expect(deployedText({ relocated: 0, warnings: [], backup: { id: 'b', name: 'Live before "Two"' } })).toContain('kept in the version "Live before "Two""');
   });
 
   it('warns about a deploy already waiting', () => {

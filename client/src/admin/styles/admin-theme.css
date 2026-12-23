@@ -459,13 +459,13 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
   color: white;
   border-color: var(--admin-accent);
 }
-.admin-btn-primary:hover { filter: brightness(1.1); }
+.admin-btn-primary:hover { background: var(--admin-accent); filter: brightness(1.1); }
 .admin-btn-danger {
   background: var(--admin-danger);
   color: white;
   border-color: var(--admin-danger);
 }
-.admin-btn-danger:hover { filter: brightness(1.1); }
+.admin-btn-danger:hover { background: var(--admin-danger); filter: brightness(1.1); }
 
 /* ---- Tables ---- */
 .admin-table-wrap {
@@ -1628,6 +1628,14 @@ body.admin-modal-open { overflow: hidden; }
   gap: 8px;
 }
 .admin-map-sidebar-spacer { flex: 1; }
+.gl-perk { margin: var(--admin-gap) 0; padding: var(--admin-gap); border: 1px solid var(--admin-border); border-radius: var(--admin-radius-sm); overflow-wrap: anywhere; }
+.gl-perk > summary { cursor: pointer; font-weight: 600; }
+.gl-perk > .admin-form-grid { margin-top: var(--admin-gap); }
+.gl-need { display: flex; min-height: 26px; }
+.gl-level strong { min-width: 5em; }
+.gl-level .gl-xp { width: 9em; }
+.gl-level .gl-level-points { width: 5em; }
+#gl-fields[hidden] { display: none; }
 .admin-map-sidebar-error {
   color: var(--admin-danger);
   font-size: 0.85em;

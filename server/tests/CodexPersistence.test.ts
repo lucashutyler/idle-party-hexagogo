@@ -80,6 +80,17 @@ describe('Codex save and restore', () => {
     expect(restored.toSaveData().combatLog.filter(l => l.type === 'codex')).toEqual([]);
   });
 
+  it('records the base item of an enhanced copy or a rune, and cleans a save that lists the copies', () => {
+    const { session, restore } = setup();
+    for (const key of ['lamp~u1', 'pelt~tr1', 'pelt~tr2']) session.addToInventory(key, 1);
+    const save = session.toSaveData();
+    save.character!.equipment.head = 'lamp~s_';
+    expect(restore(save).toSaveData().codex?.items).toEqual(['lamp', 'pelt']);
+
+    const dirty = { ...save, codex: { items: ['pelt', 'lamp~u1', 'pelt~tr1', 'lamp', 'gone~u1'], recent: [{ kind: 'item' as const, id: 'pelt' }] } };
+    expect(restore(dirty).toSaveData().codex).toEqual({ items: ['pelt', 'lamp', 'gone'], recent: [{ kind: 'item', id: 'pelt' }] });
+  });
+
   it('adds kills made on an older build to a Codex already saved', () => {
     const { session, restore } = setup();
     session.noteCodexFight([{ id: 'goblin', name: 'Goblin' }], { kind: 'room', encounterId: 'goblins' });

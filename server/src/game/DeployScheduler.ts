@@ -12,7 +12,14 @@ const WARNINGS_NOTED = 5;
 const WITH_TIME_ZONE = /T.*(Z|[+-]\d{2}:?\d{2})$/;
 
 /** `success: false` means it was refused before anything changed; a deploy that breaks part-way throws. */
-export type DeployResult = { success: boolean; error?: string; relocated?: number; warnings?: string[] };
+export type DeployResult = {
+  success: boolean;
+  error?: string;
+  relocated?: number;
+  warnings?: string[];
+  /** The version made to keep live content that the version it replaced did not hold. */
+  backup?: { id: string; name: string };
+};
 
 /** What a finished deploy left broken, short enough for the history. */
 function warningNote(warnings: readonly string[] = []): { note?: string } {

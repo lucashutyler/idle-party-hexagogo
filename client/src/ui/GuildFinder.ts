@@ -41,7 +41,7 @@ export function guildListingHtml(guild: GuildListing, standing: Standing, sendin
       <span class="social-user-text">
         <span class="social-user-name">${escapeHtml(guild.name)}${guildTagHtml(guild.tag)}</span>
         <span class="social-user-sub">${guild.members} / ${MAX_GUILD_MEMBERS} members · ${guild.online} online · ${guild.activeThisWeek} active this week</span>
-        <span class="social-user-sub">Average level ${guild.averageLevel} · Leader: ${escapeHtml(guild.leaderUsername)}</span>
+        <span class="social-user-sub">${guild.guildLevel === undefined ? '' : `Guild level ${guild.guildLevel} · `}Average member level ${guild.averageLevel} · Leader: ${escapeHtml(guild.leaderUsername)}</span>
         ${guild.focus ? `<span class="social-user-sub">${GUILD_FOCUS_LABELS[guild.focus]}</span>` : ''}
         ${applied ? '<span class="social-user-sub guild-finder-applied">Application sent</span>' : ''}
       </span>

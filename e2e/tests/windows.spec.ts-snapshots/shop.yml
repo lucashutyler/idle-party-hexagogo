@@ -1,5 +1,5 @@
 - dialog "Test Shop":
-  - text: /Test Shop \d+ gold/
+  - text: /Test Shop [\d,]+ gold/
   - button "Close": ×
   - button "Buy"
   - button "Sell"

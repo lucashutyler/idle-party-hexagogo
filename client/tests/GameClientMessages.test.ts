@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerErrorCode } from '@idle-party-rpg/shared';
-import { DEFAULT_GUILD_PERMISSIONS, DEFAULT_THEME_COLORS, emptyNotificationPreferences } from '@idle-party-rpg/shared';
+import { DEFAULT_GUILD_PERMISSIONS, DEFAULT_MARKET_QUERY, DEFAULT_THEME_COLORS, emptyNotificationPreferences } from '@idle-party-rpg/shared';
 import { GameClient, isUnreadRefusal } from '../src/network/GameClient';
 import { clientMessageProblem } from '../../server/src/ws/clientMessageSchemas';
 import { MessageIntake } from '../../server/src/ws/MessageIntake';
@@ -46,7 +46,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendEquipSkill('bash', 0), c => c.sendUnequipSkill(1), c => c.sendSetActionOrder(['bash', 'attack']), c => c.sendSetClass('Knight'),
   c => c.sendEquipItem('sword'), c => c.sendUnequipItem('mainhand'), c => c.sendDestroyItems('sword', 2), c => c.sendEquipItemForceDestroy('sword'),
   c => c.resetXpRate(),
-  c => c.sendShopBuy('herb'), c => c.sendShopSell('herb', 99), c => c.sendShopSellMany(offer), c => c.sendSalvageItems('sword', 1),
+  c => c.sendShopBuy('herb', 2.5), c => c.sendShopSell('herb', 99, 40), c => c.sendShopSellMany(offer, 40), c => c.sendSalvageItems('sword', 1),
   c => c.sendLearnRecipe('scroll'), c => c.sendBindTown(), c => c.sendUsePortal('portal'), c => c.sendUsePortal('rune~troom-1'), c => c.sendCraftRune('carve', 'room-1'), c => c.sendUseWaypoint('room-1'), c => c.sendRecall(), c => c.sendHarvest(),
   c => c.sendSaveLoadout('Tank'), c => c.sendUpdateLoadout('l1'), c => c.sendRenameLoadout('l1', LONG_NAME), c => c.sendDeleteLoadout('l1'),
   c => c.sendApplyLoadout('l1'),
@@ -57,6 +57,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetPotionBelt(0, 'potion'), c => c.sendSetPotionBelt(1, null), c => c.sendDrinkElixir('elixir'), c => c.sendCraftCancel(0),
   c => c.sendAcceptQuest('q'), c => c.sendTurnInQuest('q'), c => c.sendAbandonQuest('q'), c => c.sendQuestScreenOpened('codex'),
   c => c.sendRequestLore('harbor_1'), c => c.sendRequestCutscene('intro'), c => c.ackCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.leaveCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.sendNpcTalked('mira'), c => c.sendSetCutsceneAutoplay(false),
+  c => c.sendRequestMarket('mine'), c => c.sendRequestMarket('browse', { ...DEFAULT_MARKET_QUERY, text: 'vest', itemId: 'vest~u1' }), c => c.sendMarketList('herb', 99, 120, { feePercent: 5, hours: 48 }), c => c.sendMarketBuy('mkt_1', 120), c => c.sendMarketCancel('mkt_1'),
   c => c.sendViewPlayer(LONG_NAME),
   c => c.sendReactChat('m1', '❤️', true), c => c.sendAnswerMessageRequest(LONG_NAME, false), c => c.requestPlayerLocations(),
   c => c.sendSetPrivacy({ directMessages: 'known', friendRequests: 'nobody', shareLocation: false }),
@@ -75,7 +76,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetGuildRank('Mira', 'officer'), c => c.sendTransferGuildLeadership('Mira'),
   c => c.sendSetGuildPermissions(DEFAULT_GUILD_PERMISSIONS, 'member'), c => c.sendRequestGuildLog(),
   c => c.sendRequestGuildBank('g1'), c => c.sendRequestGuildBank('g1', true), c => c.sendGuildBankDeposit('g1', 'sword', 3), c => c.sendGuildBankDeposit('g1', null, 500),
-  c => c.sendGuildBankWithdraw('g1', 'sword', 3), c => c.sendGuildBankWithdraw('g1', null, 500), c => c.sendRequestGuildAchievements(),
+  c => c.sendGuildBankWithdraw('g1', 'sword', 3), c => c.sendGuildBankWithdraw('g1', null, 500), c => c.sendRequestGuildAchievements(), c => c.sendRequestGuildProgress('g1'), c => c.sendBuyGuildPerk('g1', 'p1', 2),
   c => c.sendSetGuildBankLimits({ officer: { items: null, gold: 5 }, member: { items: 0, gold: 0 }, recruit: { items: 0, gold: 0 } }),
   c => c.sendRequestGuildWar(), c => c.sendSetGuildWarReady(true), c => c.sendSetGuildWarTeam('room-1', [{ username: LONG_NAME, position: 8 }]), c => c.sendSetGuildWarTeam('room-1', []),
   c => c.sendRequestGuildWarHistory(), c => c.sendRequestGuildWarHistory('room-1', 12),
@@ -91,9 +92,12 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetPartyGridPosition(4), c => c.sendSetPartyGridPosition(4, 'h1'),
   c => c.sendPromotePartyLeader('Mira'), c => c.sendDemotePartyMember('Mira'), c => c.sendTransferPartyOwnership('Mira'),
   c => c.sendAcceptPartyInvite('p1'), c => c.sendDeclinePartyInvite('p1'), c => c.sendRevokePartyInvite('Mira'), c => c.sendStopPartyTrip(),
+  c => c.sendJoinDungeonFinder(['crypt']), c => c.sendJoinDungeonFinder(['crypt', 'den', 'mine'], 5), c => c.sendLeaveDungeonFinder(),
+  c => c.sendAnswerDungeonOffer('g1', true), c => c.sendReadyDungeonGroup('g1', false),
   c => c.sendRequestPartyJoin('Mira'), c => c.sendWithdrawPartyJoinRequest(),
   c => c.sendAnswerPartyJoinRequest('Mira', true, true), c => c.sendAnswerPartyJoinRequest('Mira', false),
   c => c.sendGoToPlayer('Mira'), c => c.sendGoToPlayer('Mira', { pickUp: true, accept: ['level'] }),
+  c => c.sendSetMentor(true),
   c => c.sendSetPartyAutoAccept({ invites: { mode: 'off', users: [] }, requests: { mode: 'off', users: [] } } as unknown as Parameters<GameClient['sendSetPartyAutoAccept']>[0]),
   c => c.sendHireHenchman('squire'), c => c.sendHireHenchman('squire', 'h1'), c => c.sendDismissHenchman('h1'),
   c => c.sendChat('dm', LONG_NAME, 'x'.repeat(500)), c => c.sendChat('server', '', 'hello'), c => c.sendSyncChat(), c => c.sendSyncChat('m1'),
