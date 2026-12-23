@@ -989,12 +989,12 @@ button.map-status-retry {
   font-weight: 700;
   color: var(--text-2);
 }
+.room-sheet-sub-noxp::after,
 .room-sheet-sub-action::after,
 .room-sheet-sub-party-fog:not(:last-child)::after,
 .room-sheet-sub-level:not(:last-child)::after,
 .room-sheet-sub-effects:not(:last-child)::after,
 .room-sheet-sub > :not(.room-sheet-sub-level) + .room-sheet-sub-route::before,
-.room-sheet-sub-noxp::before,
 .room-sheet-sub-station::before {
   content: ' · ';
   color: var(--text-2);

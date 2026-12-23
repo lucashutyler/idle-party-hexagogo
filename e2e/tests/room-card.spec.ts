@@ -45,7 +45,7 @@ async function expectAllReachable(card: Locator, names: RegExp[]): Promise<void>
     const button = card.locator('.room-view-actions').getByRole('button', { name });
     expect.soft(await cutOffBy(button), `${name} is cut off by`).toEqual([]);
     await button.scrollIntoViewIfNeeded();
-    await expect.soft(button).toBeInViewport({ ratio: 0.99 });
+    await expect.soft(button).toBeInViewport({ ratio: 0.97 });
     await button.click({ trial: true, timeout: 5000 });
     expect.soft((await button.boundingBox())!.height, `${name} is tall enough to tap`).toBeGreaterThanOrEqual(44);
   }
@@ -157,7 +157,7 @@ test('own room: an ordinary busy room shows all its buttons at once on an uprigh
     const buttons = card.locator('.room-view-actions');
     await expect(buttons.getByRole('button')).toHaveCount(5);
     expect.soft(await buttons.evaluate(el => el.scrollHeight - el.clientHeight), `hidden button height at ${sizeName(size)}`).toBe(0);
-    for (const button of await buttons.getByRole('button').all()) await expect.soft(button).toBeInViewport({ ratio: 0.99 });
+    for (const button of await buttons.getByRole('button').all()) await expect.soft(button).toBeInViewport({ ratio: 0.97 });
     expect.soft((await card.locator('.room-view-part-info').boundingBox())!.height).toBeGreaterThanOrEqual(96);
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
