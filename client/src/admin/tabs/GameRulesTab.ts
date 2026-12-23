@@ -1,4 +1,4 @@
-import { ECONOMY_RULE_INFO, MENTORING_RULE_INFO, changeGameRules } from '@idle-party-rpg/shared';
+import { ECONOMY_RULE_INFO, MENTORING_RULE_INFO, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, changeGameRules } from '@idle-party-rpg/shared';
 import type { GameRules, GameRulesSection, GuildLevelRules, WholeRuleInfo } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../AdminContext';
 import type { Tab } from './Tab';
@@ -23,6 +23,10 @@ const FORMS: readonly SectionForm[] = [
   {
     key: 'economy', title: 'Economy', switchLabel: 'Set sale prices and the Market', info: ECONOMY_RULE_INFO,
     hint: 'What players get for selling their items, and how their Market works. Off, everything sells for its full value and the Market uses its usual numbers. Each shop has its own prices and markup in the Shops tab.',
+  },
+  {
+    key: 'soloHelp', title: 'Solo help', switchLabel: 'Help lone fighters against higher levels', info: SOLO_HELP_RULE_INFO,
+    hint: `How much of the level gap a lone fighter of each class is spared against monsters above their level. Full up to ${SOLO_HELP_FULL_LEVELS} levels above, none from ${SOLO_HELP_LAST_LEVEL}. Rooms only; never bosses, dungeons or parties, and hires count as a party. Monsters with no level set have no level gap, so it does nothing there. Try it in the Simulator first: above about 10 an Archer may earn as much alone as with a Knight.`,
   },
 ];
 

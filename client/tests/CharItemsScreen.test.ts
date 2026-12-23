@@ -538,6 +538,20 @@ describe('CharItemsScreen', () => {
     });
   });
 
+  describe('solo help', () => {
+    const row = () => [...document.querySelectorAll('.hero-stat-row')].find(el => el.textContent!.includes('On your own'));
+
+    it('has a row on Stats only while the class has some', () => {
+      const t = setup('Archer', {}, EMPTY);
+      expect(row()).toBeUndefined();
+      t.push({ ...makeState('Archer', {}, EMPTY), soloHelp: 10 } as ServerStateMessage);
+      expect(row()!.querySelector('.hero-stat-row-value')!.textContent).toBe('10%');
+      expect(row()!.textContent).toContain('It fades from 6 levels above and ends at 10.');
+      t.push(makeState('Archer', {}, EMPTY));
+      expect(row()).toBeUndefined();
+    });
+  });
+
   describe('XP gauge', () => {
     const rate = () => document.querySelector('.charitems-xp-gauge-rate')!.textContent;
     const level = () => document.querySelector('.charitems-xp-gauge-level')!.textContent;

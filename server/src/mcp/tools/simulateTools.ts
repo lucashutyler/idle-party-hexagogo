@@ -218,6 +218,7 @@ function contentOf(snapshot: ContentSnapshot): AllContent {
       slotSchedules: Object.fromEntries((snapshot.skillSlotSchedules ?? []).map(({ className, slots }) => [className, slots])),
     },
     world: snapshot.world,
+    gameRules: snapshot.gameRules,
   };
 }
 

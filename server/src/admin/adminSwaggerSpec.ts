@@ -17,7 +17,7 @@ import {
   MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
-  ECONOMY_RULE_INFO, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MENTORING_RULE_INFO, MONSTER_TIERS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
+  ECONOMY_RULE_INFO, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MENTORING_RULE_INFO, MONSTER_TIERS, SOLO_HELP_RULE_INFO, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 import type { WholeRuleInfo } from '@idle-party-rpg/shared';
@@ -1640,6 +1640,7 @@ export const adminSwaggerSpec = {
               mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: ruleProperties(MENTORING_RULE_INFO) },
               economy: { type: 'object', nullable: true, description: 'What selling pays, and the numbers of the player Market. Each shop has its own percents, on the shop.', properties: ruleProperties(ECONOMY_RULE_INFO) },
               guildLevels: { type: 'object', nullable: true, description: 'Guild XP from kills and dungeon clears, the levels it makes and the perks they buy.', properties: guildLevelsProperties },
+              soloHelp: { type: 'object', nullable: true, description: 'How much of the level gap a lone fighter of each class is spared against monsters above their level, in rooms. At least one class must be above 0.', properties: ruleProperties(SOLO_HELP_RULE_INFO) },
             },
             example: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
           } } },

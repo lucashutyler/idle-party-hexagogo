@@ -370,6 +370,33 @@ Every flat subtraction is gone. Constants and helpers live in `shared/src/system
 
 **Level sources.** A combatant's level is *authored* or *derived* (`CombatLevel { level, derived }`, `pairScaling`). Players are authored. **Henchmen count as derived** (their level still drives their own per-level passives and heals). A monster is authored only when its definition sets `level` (see [Monster tiers and enrage](#monster-tiers-and-enrage)); otherwise `deriveMonsterLevel` estimates one, and that level is also flagged `estimated`. Two separate rules: if **either** side is derived the gap is 1; mitigation is judged at the **attacker's own level** unless the attacker's level is `estimated` (an unauthored monster), in which case the defender's level is used. So a henchman is judged at its own level exactly like a player — against authored and unauthored monsters alike — and an estimated level never feeds mitigation. Unauthored content therefore plays exactly as if levels did not exist — estimated levels never change a fight. Derived levels are internal only: no player-facing surface or authoring tool shows a derived number (the bestiary and mastery entries omit it; forecast `enemyLevels` span authored enemies only, and `someUnrated` flags the rest — the client shows "Enemies L1–5 (some unrated)").
 
+### Solo help
+
+`gameRules.soloHelp` (`content.md` → Game rules) spares a lone fighter part of the level gap, class by class. The aim is a gentler drop for solo Archers, Mages and Bards, not equal solo strength. The rule is `shared/src/systems/SoloHelp.ts`, and without it fights and states are exactly as before.
+
+- **When.** The fight started with one fighter, hires and offline members counted, in a room. Never in a dungeon, a timed boss fight, a guild room or an arena, and never against a boss or raid tier monster. A party of two whose partner falls doesn't get it.
+- **How much.** `helpedGap`: `1 + (gap − 1) × (1 − percent/100 × fade)`, for damage dealt and taken, only while the monster is above the fighter. `fade` is 1 up to 5 levels above and falls to 0 at 10. The gap keeps rising with the monster's level, so a higher monster is never easier than a lower one with the same stats. The most is 75.
+- **No level, no help.** A monster without an authored level has no gap.
+- XP, gold and drops don't change.
+
+`createPartyCombatState` takes the rule as `setup.soloHelp` and keeps `PartyCombatState.soloHelpPercent`, set only when it applies. `PartyBattleManager` passes it for room fights and room forecasts, so the win chance, auto-retreat and the XP gauge follow it. `openSimFight` reads it from `SimContent.gameRules` unless the place is a dungeon, so the Simulator and `simulate_battle` do too. They can't tell that an encounter belongs to a timed boss, so there a lone fighter still gets help against the boss's lesser company.
+
+Players read their class's number under Hero, Stats, as "On your own" (`ServerStateMessage.soloHelp`, absent at 0).
+
+**Choosing numbers.** A lone player's best room must pay less XP an hour than a party's. Archer with a Knight is the tightest pair. Best XP an hour in thousands over packs of 1–8 and gaps of 0–10, 100 fights a cell:
+
+| Level, gear | Archer alone, off | at 10 | with a Knight |
+|---|---|---|---|
+| 30, plain | 297 | 298 | 330 |
+| 40, plain | 527 | 559 | 612 |
+| 60, plain | 1916 | 2040 | 2261 |
+| 80, plain | 7152 | 7336 | 8577 |
+| 100, plain | 28609 | 29285 | 34354 |
+| 60, level-matched | 2615 | 2757 | 3008 |
+| 100, level-matched | 37631 | 44127 | 50444 |
+
+At Archer 10, Mage 25 and Bard 50 every duo paid at least 9 % more than the lone fighter at each level tried from 10 to 100. At 20 the Archer's margin falls to 1–3 %, which is noise. With those numbers nobody did better alone than beside another class or a same-level Knight or Priest hire against the same pack (0 of 2,700 and 0 of 504 comparisons by more than 10 points).
+
 **Guard/Bless.** A same-level attacker faces `rating / (rating + 4L)`; with rating = 2 × vpl × L that is `2·vpl / (2·vpl + 4)`, independent of level — the skill card's computed line (`skillRatingMitigation`, "≈50 % vs same-level enemies" for vpl 2) is exact on-level and drifts with the gap.
 
 **XP by level difference.** See [XP pay](#xp-pay). Derived levels get factor 1, so unauthored content pays flat. **Con labels** say how dangerous a monster is, not what it pays. Con bands (`levelCon`, `MonsterLevels.ts`): Δ = target − viewer; viewer ≥ 10: deadly ≥ +5, hard +3..+4, even −2..+2, easy down to −(5 + ⌊viewer/10⌋), trivial below; viewer < 10: deadly ≥ +3, hard +2. `LEVEL_CON_INFO` gives label + glyph (trivial ·, easy ▾, even ●, hard ▴, deadly ☠).
@@ -549,7 +576,7 @@ Drops are credited in `payVictory`: beside each member's rolled items it keeps t
 
 Pure and synchronous in `shared/src/systems/Forecast.ts` (types in `ForecastTypes.ts`); deterministic per key (seeds come from the key via `seedFromKey`).
 
-- **`createForecastJob(input, opts)`** → `{ done, sims, maxSims, runSims(n), advance(maxSteps), result() }`. `advance` works in single combat steps, so one long raid sim can span many slices; results are identical however the job is sliced. `runForecast` runs a job to completion. Inputs: `{kind:'room', players, table, monsters, encounters, pace?}`, `{kind:'dungeon', players, dungeon, monsters, encounters, fallbackTable?, start?, pace?}`, `{kind:'battle', state, henchmenAllowed?}` (cloned up front, never mutated, keeps the fight's own pace; `atMs` = clone point; the server passes `henchmenAllowed: false` inside a dungeon). Sims step 100 ms of engine time whatever the pace. Without `pace` a forecast plays at `AUTHORED_PACE`.
+- **`createForecastJob(input, opts)`** → `{ done, sims, maxSims, runSims(n), advance(maxSteps), result() }`. `advance` works in single combat steps, so one long raid sim can span many slices; results are identical however the job is sliced. `runForecast` runs a job to completion. Inputs: `{kind:'room', players, table, monsters, encounters, pace?, soloHelp?}`, `{kind:'dungeon', players, dungeon, monsters, encounters, fallbackTable?, start?, pace?}`, `{kind:'battle', state, henchmenAllowed?}` (cloned up front, never mutated, keeps the fight's own pace; `atMs` = clone point; the server passes `henchmenAllowed: false` inside a dungeon). Sims step 100 ms of engine time whatever the pace. Without `pace` a forecast plays at `AUTHORED_PACE`.
 - **`simulateToEnd(state, rng, horizonMs)`** → victory / defeat / stalemate (no-progress rule, players alive) / timeout, plus boss HP share dealt, with `elapsedMs` in engine time. Horizon (`defaultHorizonMs`, absolute engine time) = earliest living enrage + 10 min, else 20 min, and at least clone point + 10 min.
 - **Stats** (`summarize`): `winPct` with a Wilson 95 % `ci`; `losses` = wipes only; `stalemates` = no-progress endings plus timeouts; `medianMs`/`p90Ms` over victories only, from battle start, null below 3 wins; `killEtaMs` = median of `clone point + sim time ÷ boss share dealt` (a sim that dealt nothing counts as never). The samplers work in engine time; `result()` reports `medianMs`, `p90Ms`, `atMs`, `killEtaMs` and each stratum's `meanMs` in real ms.
 - **Budgets**: `FORECAST_SIM_BUDGET` trash/elite 200, boss 40, raid 20 (by the strongest tier among possible enemies); early stop at ≥ 30 sims when the Wilson half-width ≤ 5 points or every sim agrees.
@@ -620,7 +647,27 @@ Types and pure helpers in `shared/src/systems/AwayTypes.ts`; lifecycle in `Playe
 | Dev raid, party of 5 at L25 | median 50 min; win rate not re-measured since retries were removed |
 | Priest solo | 0 stalemates in 3 400 fights |
 
-**Known class disparity — accepted.** Level scaling does not equalise the classes: the shared trash template sits at ~26–31 % of a Knight's own win-rate cliff, 15–20 % of a Priest's, ~58 % of a Mage's and 70–88 % of an Archer's. Fights are near-deterministic, so each class drops from 100 % to 0 % over a narrow strength band: at +3 levels solo Knights and Priests still win 100 % while Archers win 13–42 % and Bards 0 %; at +5 Archers/Mages mostly lose. No single gap setting fixes this; it needs class-dependent content or class-curve changes. The 10-levels-below duration floor is a timing limit (with 1 s actions a 6 s fight can only drop to 4 s).
+**Known class disparity.** Level scaling does not equalise the classes: the shared trash template sits at ~26–31 % of a Knight's own win-rate cliff, 15–20 % of a Priest's, ~58 % of a Mage's and 70–88 % of an Archer's. Fights are near-deterministic, so each class drops from 100 % to 0 % over a narrow strength band. No single gap setting fixes this. [Solo help](#solo-help) softens it for a lone fighter; it is off until a world sets it. The 10-levels-below duration floor is a timing limit (with 1 s actions a 6 s fight can only drop to 4 s).
+
+Win % against template trash with an authored level, at `COMBAT_PACE`: seed skills, one plain weapon and chest, the mean of levels 10, 20, 30, 45 and 60. "Help" is Archer 10, Mage 25, Bard 50. Solo cells are 1,000 fights, party cells 100.
+
+| Party | even | +1 | +2 | +3 | +4 | +5 |
+|---|---|---|---|---|---|---|
+| Knight or Priest vs 2, off and on | 100 | 100 | 100 | 100 | 100 | 100 |
+| Archer vs 2, off | 100 | 100 | 100 | 88 | 41 | 20 |
+| Archer vs 2, help | 100 | 100 | 100 | 90 | 55 | 25 |
+| Mage vs 2, off | 100 | 100 | 100 | 73 | 39 | 20 |
+| Mage vs 2, help | 100 | 100 | 100 | 86 | 60 | 40 |
+| Bard vs 1, off | 100 | 100 | 100 | 100 | 58 | 26 |
+| Bard vs 1, help | 100 | 100 | 100 | 100 | 100 | 99 |
+| Bard vs 2, off | 41 | 20 | 0 | 0 | 0 | 0 |
+| Bard vs 2, help | 41 | 20 | 20 | 0 | 0 | 0 |
+| Archer + Archer vs 4, off and on | 100 | 100 | 100 | 61 | 19 | 12 |
+| Bard + Bard vs 3, off and on | 100 | 100 | 100 | 53 | 6 | 1 |
+| Archer + Mage + Bard vs 6, off and on | 100 | 100 | 100 | 100 | 100 | 82 |
+| Knight + Priest vs 6, with a Mage vs 8, all five vs 9, off and on | 100 | 100 | 100 | 100 | 100 | 100 |
+
+Read it for direction, not exact numbers: a modest change of stats moves a drop by a level or two, and authored content is not the template. Solo Bards still lose to even pairs from about level 30, and a lone Archer, Mage or Bard loses to an elite of their own level with or without help. Smaller packs are the tool for that.
 
 **Known quirks.**
 
