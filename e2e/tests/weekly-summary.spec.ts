@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { weekSummaryText } from '../../shared/src/systems/WeekStats';
 import { WEB_PORT } from '../ports';
 import { LAST_WEEK, heroEmail, heroName } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, test } from './fixtures';
+import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, scrollTo, test } from './fixtures';
 
 const EVENT = 'weekly_stats';
 const TEXT = weekSummaryText(LAST_WEEK)!;
@@ -28,7 +28,7 @@ test('a player asks for the weekly summary, which is off until then', async ({ p
   await expectNoAxeProblems(page, 'weekly summary setting');
   await box(settings, 'email').check();
   const note = settings.getByText('Sent after the week ends, on Monday at 00:00 UTC. It stops if you haven\'t opened the game for 60 days.');
-  await note.scrollIntoViewIfNeeded();
+  await scrollTo(note);
   await expect(note).toBeInViewport();
   await expectNoSidewaysScroll(page);
   await shot(page, 'weekly summary setting');
