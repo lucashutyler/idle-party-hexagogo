@@ -37,7 +37,7 @@ import type { ArenaMatchReport } from './arena/ArenaRounds.js';
 import type { ArenaResult, ArenaTournamentRun } from './arena/ArenaStore.js';
 import { ARENA_LIMIT, ARENA_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 import type { PastSeason, SeasonWinner } from './seasons/SeasonStore.js';
-import type { ServerSeasonMessage } from '@idle-party-rpg/shared';
+import type { InnAim, InnNotice, ServerInnBoardMessage, ServerSeasonMessage } from '@idle-party-rpg/shared';
 import { recordAwayArena } from '@idle-party-rpg/shared';
 import type { ClientArenaMessage, ClientRequestArenaMatchMessage, ClientRequestArenasMessage, ServerArenaMatchMessage, ServerArenasMessage } from '@idle-party-rpg/shared';
 import { MailboxSystem, mailboxesAfterRename, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
@@ -105,6 +105,9 @@ import type { FriendInvites } from './social/FriendInvites.js';
 import type { FriendInvite } from './social/FriendInviteStore.js';
 import { ChatSpamGuard } from './social/ChatSpamGuard.js';
 import { DungeonFinder } from './social/DungeonFinder.js';
+import { innRoomIds } from './Inns.js';
+import { innBoard } from './social/InnBoard.js';
+import type { InnWorld } from './social/InnBoard.js';
 import type { FinderGathering, FinderWorld } from './social/DungeonFinder.js';
 import { GUILD_ALLIANCE_LIMIT, GUILD_ALLIANCE_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 import { GUILD_ALLIANCE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
@@ -227,6 +230,7 @@ interface PartyTrip {
   targetTileId: string;
 }
 
+const NOT_AT_INN = 'You have to be at an inn to use the board.';
 const TRIP_NO_WAY = 'There is no way from here to their room.';
 /** One message for a block and a missing character, as with INVITE_REFUSED. */
 export const GO_TO_REFUSED = 'You can\'t go to that player.';
@@ -3415,6 +3419,67 @@ export class PlayerManager {
     };
   }
 
+  /** Returns why the player can't read the board, or what is on it. */
+  buildInnBoard(username: string): ServerInnBoardMessage | string {
+    return this.isAtInn(username) ? { type: 'inn_board', ...innBoard(this.innWorld(), username) } : NOT_AT_INN;
+  }
+
+  /** Returns why it was refused, or null. */
+  postInnNotice(username: string, aims: readonly InnAim[]): string | null {
+    const session = this.sessions.get(username);
+    const partyId = this.partyIdOf(username);
+    if (!session || !partyId || !this.isAtInn(username)) return NOT_AT_INN;
+    if (!this.parties.canAnswerRequests(username, partyId)) return 'Only your party\'s owner or leaders can put up its notice.';
+    session.postInnNotice(aims);
+    this.sendStateToPlayer(username);
+    return null;
+  }
+
+  removeInnNotice(username: string): void {
+    this.sessions.get(username)?.clearInnNotice();
+    this.sendStateToPlayer(username);
+  }
+
+  private isAtInn(username: string): boolean {
+    const partyId = this.partyIdOf(username);
+    if (!partyId || !this.sessions.get(username)?.hasCharacter() || this.partyBattles.isInDungeonRun(partyId)) return false;
+    const roomId = this.partyBattles.getTile(partyId)?.id;
+    return !!roomId && innRoomIds(this.content).has(roomId);
+  }
+
+  private innWorld(): InnWorld {
+    const tags = this.guilds.tagsByMember();
+    return {
+      notices: () => [...this.sessions].flatMap(([name, session]): [string, InnNotice][] => {
+        const notice = session.hasCharacter() ? session.getInnNotice() : undefined;
+        return notice ? [[name, notice]] : [];
+      }),
+      partyOf: name => {
+        const id = this.partyIdOf(name);
+        const party = id ? this.parties.getParty(id) : undefined;
+        return party ? {
+          id: party.id,
+          members: party.members.map(m => m.username),
+          seatsTaken: (party.henchmen?.length ?? 0) + this.dungeonFinder.seatsHeld(party.id),
+          inDungeon: this.partyBattles.isInDungeonRun(party.id),
+        } : null;
+      },
+      canInvite: name => {
+        const partyId = this.partyIdOf(name);
+        return !!partyId && this.parties.canAnswerRequests(name, partyId);
+      },
+      player: name => {
+        const session = this.sessions.get(name);
+        const className = session?.getClassName();
+        const guildTag = tags.get(name);
+        return { ...(className ? { className } : {}), level: session?.getLevel() ?? 1, ...(guildTag ? { guildTag } : {}) };
+      },
+      isBlocked: (a, b) => this.isTradeBlocked(a, b),
+      takesAnyInvite: name => this.wantsParty(name),
+      letsAnyoneJoin: partyId => this.requestAnswerers(partyId).some(name => this.sessions.get(name)?.getPartyAutoAccept().requests.everyone),
+    };
+  }
+
   private foundEntrances(username: string, dungeonId: string): WorldTileDefinition[] {
     const session = this.sessions.get(username);
     if (!session || !this.content.getDungeon(dungeonId)) return [];
@@ -3972,6 +4037,7 @@ export class PlayerManager {
     if (typeof result === 'string') return result;
     this.trips.delete(username);
     this.settleFriendInvite(username, partyId);
+    this.sessions.get(username)?.clearInnNotice();
 
     this.handlePartyJoin(username, partyId, oldPartyId);
     this.notePartied(username, result.joined.members.map(m => m.username));

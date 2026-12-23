@@ -36,8 +36,10 @@ import { deferWhilePressed, setHtml } from '../ui/render';
 import { showDungeonGroup } from '../ui/DungeonFinderCard';
 import { finderDungeons, openDungeonFinder } from '../ui/DungeonFinderWindow';
 import { finderLine, finderPromptKey, groupInvite } from '../ui/dungeonFinderText';
+import { ownNoticeText } from '../ui/innNoticeText';
+import { ROOM_ICONS } from '../ui/RoomActions';
 import { renderSegments, wireSegments } from '../ui/Segments';
-import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
+import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, partyInviteProblem, partySeatsUsed, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
 import { openFriendInvites } from '../ui/FriendInvitesWindow';
 import { openArena } from '../ui/ArenaWindow';
 import { LeaderboardModal } from '../ui/LeaderboardModal';
@@ -464,6 +466,7 @@ export class SocialScreen implements Screen {
       if (btn.matches('.social-decline-invite') && partyId) { this.gameClient.sendDeclinePartyInvite(partyId); return; }
       if (btn.matches('.party-finder-look')) { openDungeonFinder(this.gameClient, this.worldCache); return; }
       if (btn.matches('.party-finder-open')) { showDungeonGroup(); return; }
+      if (btn.matches('.inn-notice-remove')) { this.gameClient.sendRemoveInnNotice(); return; }
       if (btn.matches('.social-trip-stop')) { this.gameClient.sendStopPartyTrip(); return; }
       if (btn.matches('.social-revoke-invite') && username) { this.gameClient.sendRevokePartyInvite(username); return; }
       if (btn.matches('.social-request-accept') && username) { this.gameClient.sendAnswerPartyJoinRequest(username, true); return; }
@@ -756,6 +759,7 @@ export class SocialScreen implements Screen {
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
       inviteWait: social.friendInviteWait ?? null,
       finder: this.finderKey(),
+      inn: this.innNoticeHtml(),
       rules: social.partyAutoAccept ?? null,
       mentoring: this.mentoringHtml(social),
       mentors: (party?.members ?? []).map(m => (mentorOf(social, m.username) ? 1 : 0)).join(''),
@@ -1426,18 +1430,8 @@ export class SocialScreen implements Screen {
 
   /** Why the player's party can't invite `username` now: 'invited', a reason, or null. */
   private inviteBlock(social: ClientSocialState, username: string): string | null {
-    const party = social.party;
-    if (!party) return 'You have no party';
-    if ((social.partyOutgoingInvites ?? []).some(i => i.targetUsername === username)) return 'invited';
-    const seats = this.partySeatsUsed(party);
-    if (seats >= MAX_PARTY_SIZE) return `Your party is full (${seats}/${MAX_PARTY_SIZE}). Henchmen take a seat too`;
-    const cap = party.members.length * PARTY_INVITES_PER_MEMBER;
-    if (cappedInvites(social.partyOutgoingInvites ?? []).length >= cap) {
-      return cap === 1
-        ? 'Your party can have one invite out at a time. Take it back or wait for an answer'
-        : `Your party can have ${cap} invites out at a time, one per member`;
-    }
-    return null;
+    if (social.party && (social.partyOutgoingInvites ?? []).some(i => i.targetUsername === username)) return 'invited';
+    return partyInviteProblem(social);
   }
 
   /** The player's open request is to the party `username` is in. */
@@ -1622,12 +1616,6 @@ export class SocialScreen implements Screen {
 
   // ── Party panel ──────────────────────────────────────────────
 
-  /** Members plus henchmen — a henchman takes a seat against MAX_PARTY_SIZE. */
-  private partySeatsUsed(party: ClientSocialState['party']): number {
-    if (!party) return 0;
-    return party.members.length + (party.henchmen?.length ?? 0);
-  }
-
   /** Authored photo when there is one, emoji when there isn't or the photo fails to load. */
   private henchmanPortrait(h: HiredHenchman): string {
     const emoji = `<span class="social-henchman-emoji"${h.artworkUrl ? ' style="display:none;"' : ''}>${this.escapeHtml(h.emoji ?? '🗡️')}</span>`;
@@ -1743,6 +1731,7 @@ export class SocialScreen implements Screen {
       <div class="party-hub">
         ${this.partyHeroHtml(social, party, selfRole)}
         ${this.partyNeedsHtml(social, isLeaderOrOwner)}
+        ${this.innNoticeHtml()}
         <div class="social-party-layout">
           <div class="social-party-roster">
             ${this.sectionLabel('Members', party.members.length)}
@@ -1796,7 +1785,7 @@ export class SocialScreen implements Screen {
     for (const m of party.members) seats.push(`<span class="party-seat filled${m.username === self ? ' self' : ''}" title="${this.escapeHtml(m.username)}"></span>`);
     for (const h of party.henchmen ?? []) seats.push(`<span class="party-seat hire" title="${this.henchmanName(h)}"></span>`);
     while (seats.length < MAX_PARTY_SIZE) seats.push('<span class="party-seat"></span>');
-    const used = this.partySeatsUsed(party);
+    const used = partySeatsUsed(party);
     const canInvite = selfRole === 'owner' || selfRole === 'leader';
     const pitch = isSolo
       ? 'Every class is weak alone and strong together. Invite anyone, from anywhere: they travel to your room to join.'
@@ -1922,6 +1911,18 @@ export class SocialScreen implements Screen {
     }
     if (cards.length === 0) return waiting;
     return `<section class="party-needs" aria-label="Waiting on you">${this.sectionLabel('Waiting on you', cards.length)}${cards.join('')}</section>${waiting}`;
+  }
+
+  private innNoticeHtml(): string {
+    const text = ownNoticeText(this.lastState, Date.now());
+    if (!text) return '';
+    return `<section class="party-needs" aria-label="Your inn notice">
+      <div class="party-need party-need-asked">
+        <span class="party-need-icon" aria-hidden="true">${ROOM_ICONS.inn}</span>
+        <span class="party-need-text"><span class="party-need-title">${text.title}</span><span class="party-need-sub">${text.sub}</span></span>
+        <span class="party-need-actions"><button type="button" class="social-action-btn inn-notice-remove">Take down</button></span>
+      </div>
+    </section>`;
   }
 
   private blockedLineHtml(reason: string | undefined): string {

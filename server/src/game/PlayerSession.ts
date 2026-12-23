@@ -210,7 +210,8 @@ import type {
   WorldMapMeta,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { isTownLike, knowsRecipe, planSalvage, rollSalvage, townNameOf } from '@idle-party-rpg/shared';
+import { INN_NOTICE_MS, isTownLike, knowsRecipe, planSalvage, rollSalvage, sanitizeInnNotice, townNameOf } from '@idle-party-rpg/shared';
+import type { InnAim, InnNotice } from '@idle-party-rpg/shared';
 import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
 import type { SetBonuses } from '@idle-party-rpg/shared';
 import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition } from '@idle-party-rpg/shared';
@@ -227,6 +228,7 @@ import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
 import { portalDestination } from './TownPortal.js';
+import { innRoomIds } from './Inns.js';
 import { waypointsOf } from './Waypoints.js';
 import { harvestWaitsToSave, restoreHarvestWaits } from './HarvestWaits.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
@@ -338,6 +340,7 @@ export class PlayerSession {
   private combatPrefs: CombatPrefs = { ...DEFAULT_COMBAT_PREFS };
   private partyAutoAccept: PartyAutoAccept = sanitizePartyAutoAccept(undefined);
   private offersMentoring = false;
+  private innNotice: InnNotice | undefined;
   private autoRetreatNotified = false;
   private awayLedger: AwayLedger | null = null;
   private pendingRecap: AwayLedger | null = null;
@@ -662,6 +665,25 @@ export class PlayerSession {
 
   getKnownRecipeIds(): string[] {
     return [...this.knownRecipes];
+  }
+
+  /** Replaces the notice they had and starts its days again. */
+  postInnNotice(aims: readonly InnAim[], now = Date.now()): void {
+    this.innNotice = { aims: [...aims], postedAt: now, expiresAt: now + INN_NOTICE_MS };
+  }
+
+  clearInnNotice(): void {
+    this.innNotice = undefined;
+  }
+
+  /** The notice they have up, or undefined once it has run out. */
+  getInnNotice(now = Date.now()): InnNotice | undefined {
+    return this.innNotice && this.innNotice.expiresAt > now ? this.innNotice : undefined;
+  }
+
+  private shownInnNotice(): InnNotice | undefined {
+    const notice = this.getInnNotice();
+    return notice && innRoomIds(this.content).size > 0 ? notice : undefined;
   }
 
   /** Make the town or inn the party stands in this player's portal destination. */
@@ -1747,6 +1769,7 @@ export class PlayerSession {
       dungeon: this.getDungeonState?.() ?? undefined,
       partyFog: this.getPartyFog?.() ?? undefined,
       waypoints: this.character ? this.getWaypoints?.() ?? undefined : undefined,
+      innNotice: this.shownInnNotice(),
       harvest: this.harvestState(Date.now()),
       dungeonResult: this.dungeonResult ?? undefined,
       cutscenes,
@@ -2994,6 +3017,7 @@ export class PlayerSession {
     this.knownRecipes.clear();
     this.boundRoomId = null;
     this.recallReadyAt = 0;
+    this.innNotice = undefined;
     this.harvestReadyAt.clear();
     this.weekStats.clear();
     this.foundWaypoints.clear();
@@ -3114,6 +3138,7 @@ export class PlayerSession {
         ? this.getPartyAutoAccept()
         : undefined,
       mentor: this.offersMentoring || undefined,
+      innNotice: this.getInnNotice(),
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
@@ -3239,6 +3264,7 @@ export class PlayerSession {
     session['combatPrefs'] = sanitizeCombatPrefs(data.combatPrefs);
     session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
     session['offersMentoring'] = data.mentor === true;
+    session['innNotice'] = sanitizeInnNotice(data.innNotice, Date.now());
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;
     const level = data.character?.level ?? 0;
     session['awayLedger'] = sanitizeLedger(data.awayLedger, level);

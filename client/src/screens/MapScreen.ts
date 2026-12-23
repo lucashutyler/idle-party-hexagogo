@@ -52,6 +52,7 @@ import { openDungeonFinder } from '../ui/DungeonFinderWindow';
 import type { MapList } from '../ui/MapList';
 import type { MapSearch } from '../ui/MapSearch';
 import type { WorldView } from '../ui/WorldView';
+import type { InnWindow } from '../ui/InnWindow';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
 import { metMonsterNames } from '../ui/metMonsters';
 import type { MonsterRoom } from '../ui/metMonsters';
@@ -132,6 +133,7 @@ export class MapScreen implements Screen {
   private worldView?: WorldView;
   private mapSearch?: MapSearch;
   private waypointList?: WaypointList;
+  private innWindow?: InnWindow;
   private codexAskedAt: number | null = null;
   private unsubscribeCodex?: () => void;
   private unsubscribeGuildRooms?: () => void;
@@ -506,6 +508,7 @@ export class MapScreen implements Screen {
     this.worldView?.close();
     this.mapSearch?.close();
     this.waypointList?.close();
+    this.innWindow?.close();
     if (this.viewBanner) release(this.viewBanner);
     this.unsubscribeState?.();
     this.unsubscribeState = undefined;
@@ -1217,7 +1220,7 @@ export class MapScreen implements Screen {
       isLevelDanger: band => isLevelDanger(band, best),
       getHarvest: () => state.harvest,
     };
-    const room = state.dungeon ? { npcId: tile.npcId, shopId: shop?.id } : { ...tile, shopId: shop?.id, inn: undefined };
+    const room = state.dungeon ? { npcId: tile.npcId, shopId: shop?.id } : { ...tile, shopId: shop?.id };
     return this.withTravelLocks(getRoomActions(room, lookups, questMarks(state)), room, state);
   }
 
@@ -1238,9 +1241,22 @@ export class MapScreen implements Screen {
       case 'dungeon': this.enterDungeon(action.targetId); break;
       case 'travel': void this.travelThrough(action, false); break;
       case 'bind': this.bindHere(action.targetId); break;
+      case 'inn': void this.openInn(); break;
       case 'waypoint': void this.openWaypoints(); break;
       case 'harvest': this.harvest(action); break;
     }
+  }
+
+  private async openInn(): Promise<void> {
+    if (!this.innWindow) {
+      const loaded = await import('../ui/InnWindow').catch(() => null);
+      if (!loaded) {
+        this.showMoveToast(OFFLINE_NOTICE);
+        return;
+      }
+      this.innWindow ??= new loaded.InnWindow(this.gameClient, this.worldCache, (username, anchor) => { this.onUserClickCallback?.(username, anchor); });
+    }
+    if (this.active) this.innWindow.open();
   }
 
   private async openWaypoints(): Promise<void> {

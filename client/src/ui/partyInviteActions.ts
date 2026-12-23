@@ -1,4 +1,5 @@
-import type { PartyInvite, PartyJoinRequest, ServerStateMessage } from '@idle-party-rpg/shared';
+import { MAX_PARTY_SIZE, PARTY_INVITES_PER_MEMBER, cappedInvites } from '@idle-party-rpg/shared';
+import type { ClientSocialState, GamePartyInfo, PartyInvite, PartyJoinRequest, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { isEmptyPot, potText } from '../combat/RoguelikeRun';
 import { confirmDialog } from './ConfirmDialog';
@@ -14,6 +15,24 @@ export function inviteWhereText(invite: Pick<PartyInvite, 'sameMap' | 'sameRoom'
   if (invite.sameRoom) return 'In your room';
   const place = [invite.roomName, invite.zoneName].filter(Boolean).join(', ');
   return place ? `In ${place}` : null;
+}
+
+/** Hired fighters take a place too. */
+export function partySeatsUsed(party: Pick<GamePartyInfo, 'members' | 'henchmen'>): number {
+  return party.members.length + (party.henchmen?.length ?? 0);
+}
+
+/** Why the player's party can't send anyone an invite now, or null. */
+export function partyInviteProblem(social: Pick<ClientSocialState, 'party' | 'partyOutgoingInvites'>): string | null {
+  const party = social.party;
+  if (!party) return 'You have no party';
+  const seats = partySeatsUsed(party);
+  if (seats >= MAX_PARTY_SIZE) return `Your party is full (${seats}/${MAX_PARTY_SIZE}). Henchmen take a seat too`;
+  const cap = party.members.length * PARTY_INVITES_PER_MEMBER;
+  if (cappedInvites(social.partyOutgoingInvites ?? []).length < cap) return null;
+  return cap === 1
+    ? 'Your party can have one invite out at a time. Take it back or wait for an answer'
+    : `Your party can have ${cap} invites out at a time, one per member`;
 }
 
 /** What a party change costs while the party is in a dungeon: the run, and the pots of a roguelike one. Null outside. */

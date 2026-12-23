@@ -193,6 +193,7 @@ async function busyWorld(): Promise<World> {
   refusal(pm.handleGuildAlliance(OLD, { type: 'offer_guild_alliance', target: 'Owls' }));
   w.session('Dee').blockUser(OLD, 'all');
   w.session('Bo').setChatFocus({ channelType: 'dm', channelId: OLD });
+  w.session(OLD).postInnNotice(['level']);
   w.session('Bo').setPartyAutoAccept({ invites: { users: [OLD] }, requests: { users: [OLD] } });
   pm.notify.notify(OLD, 'friend_request_received', { fromUsername: 'Fay' });
   pm.notify.notify(OLD, 'server_announcement', { title: 't', body: 'b' }, { dedupeKey: 'once', withinMs: 1e9 });

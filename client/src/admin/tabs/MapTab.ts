@@ -1386,7 +1386,7 @@ export class MapTab implements Tab {
         <label id="sidebar-inn-name-row"${tile.inn ? '' : ' hidden'}>Inn name (empty: the room's name)
           <input type="text" id="sidebar-inn-name" maxlength="${MAX_INN_NAME}" value="${escapeHtml(tile.inn?.name ?? '')}"${disabled}>
         </label>
-        <div class="admin-form-hint">Players can make an inn their town, where Return to town and town portals lead.</div>
+        <div class="admin-form-hint">Inns share a notice board for finding a party. Players can also make one their town, where Return to town and town portals lead.</div>
         <label>Fight effects
           <select id="sidebar-effects-mode"${disabled}>
             <option value=""${tile.effects ? '' : ' selected'}>As the room type (${tileTypeDef?.effects?.length ?? 0})</option>

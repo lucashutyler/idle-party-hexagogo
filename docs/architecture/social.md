@@ -192,6 +192,19 @@ One directory for finding players, replacing the old Friends and Ranks segments.
 
 **Wants a party** is an online player whose auto-accept rule takes invites from everyone and who is free to come: alone in their party, not in a dungeon and not already on a trip (`PlayerManager.wantsParty`, `PlayerListEntry.wantsParty` in the shared roster). It also shows as a tag on their row, in the room window and in the room sheet. The rule's own text says other players see it.
 
+### Notice board
+
+Every inn (`content.md` → Inns) shows the same board, where players say what they are looking for. `post_inn_notice { aims }` takes one to three of `INN_AIMS` (`shared/src/systems/InnTypes.ts`), only from someone whose party stands at an inn and who can invite: alone, or an owner or leader. One notice per player; posting again replaces it. It stays up for `INN_NOTICE_MS` (3 days), and `remove_inn_notice` works from anywhere. There is no free text, so nothing to moderate.
+
+`request_inn_board` is answered with `inn_board { notices, more }`, refused away from an inn. `innBoard` (`server/src/game/social/InnBoard.ts`) builds it per viewer from the online and offline sessions that hold a notice:
+
+- **Hidden, not deleted**: a notice of someone who can't invite, whose party is full (hires and places kept for a dungeon group count) or in a dungeon. It shows again once that ends. Taking someone's place in a party clears the notice of the one who joined.
+- **Left out for this viewer**: their own party's, and those of players they blocked or who blocked them. Nothing says so.
+- **One row per party**, by its newest poster the viewer may see. Rows never say where anyone is.
+- **Order**: those who would join or accept at once (their auto-accept rule for everyone), then the closest level, then the newest; at most `MAX_INN_BOARD_ROWS`, with `more` counting the rest.
+
+Inviting and asking to join are the ordinary messages with all their rules, so an offline poster who takes any invite sets off at once and everyone else finds the invite when they return. The player's own notice is `innNotice` in the state, outside `social`, and is absent while the world has no inn.
+
 ### Mentors
 
 While the world has mentoring rules (`content.md` → Game rules), a player at `mentorMinLevel` or above can offer to help new players. `set_mentor { enabled }` turns the offer on or off (`PlayerManager.setMentor`); it is refused with the reason below that level or while mentoring is off, and turning it off always works. It is saved as `mentor` and kept through a master reset, where it does nothing until the player is back at the level.

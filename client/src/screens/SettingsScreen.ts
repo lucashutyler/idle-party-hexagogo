@@ -119,7 +119,7 @@ export class SettingsScreen implements Screen {
   private onOpenLeaderboard?: () => void;
   private arena?: { exists: () => boolean; open: () => void };
 
-  constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false) {
+  constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false, private hasInn: () => boolean = () => false) {
     const el = document.getElementById(containerId);
     if (!el) throw new Error(`Screen container #${containerId} not found`);
     this.container = el;
@@ -188,7 +188,7 @@ export class SettingsScreen implements Screen {
 
   openHelp(): void {
     if (this.helpOverlay) bringToFront(this.helpOverlay);
-    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(helpTopics(this.hasDice())), () => this.closeHelp(), 'help');
+    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(helpTopics(this.hasDice(), this.hasInn())), () => this.closeHelp(), 'help');
     noteScreenOpened('help');
   }
 

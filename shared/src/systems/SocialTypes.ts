@@ -10,6 +10,7 @@ import type { ChatLineReactions, ChatReaction, ClientReactChatMessage } from './
 import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
 import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
 import type { ClientDungeonFinderMessage } from './DungeonFinderTypes.js';
+import type { ClientInnMessage } from './InnTypes.js';
 import type { ClientMentoring, ClientSetMentorMessage } from './Mentoring.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
@@ -673,6 +674,7 @@ export type ClientSocialMessage =
   | ClientRevokePartyInviteMessage
   | ClientStopPartyTripMessage
   | ClientDungeonFinderMessage
+  | ClientInnMessage
   | ClientRequestPartyJoinMessage
   | ClientWithdrawPartyJoinRequestMessage
   | ClientAcceptPartyJoinRequestMessage

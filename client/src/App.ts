@@ -515,7 +515,7 @@ export class App {
     const charItemsScreen = new CharItemsScreen('screen-items', this.gameClient, this.worldCache);
     const socialScreen = new SocialScreen('screen-social', this.gameClient, this.worldCache);
     const craftingScreen = new CraftingScreen('screen-craft', this.gameClient, this.worldCache);
-    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice());
+    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn());
 
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
     settingsScreen.setArena({ exists: () => this.worldCache.hasArenas(), open: () => socialScreen.openArena() });

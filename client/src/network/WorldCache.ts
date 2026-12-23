@@ -1,4 +1,4 @@
-import { DEFAULT_MAP_ID, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, buildRouteIndex, emotesFor, getSlotSchedule, isTileTraversable } from '@idle-party-rpg/shared';
+import { DEFAULT_MAP_ID, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, buildRouteIndex, emotesFor, getSlotSchedule, innOf, isTileTraversable } from '@idle-party-rpg/shared';
 import type { WorldTileDefinition, WorldMapMeta, TileTypeDefinition, NpcDefinition, DungeonDefinition, ShopSummary, SkillDefinition, SkillSlot, SkillContent, ClassName, TileType, RouteIndex, EmoteDefinition, EmoteUse, FactionDefinition } from '@idle-party-rpg/shared';
 import type { LevelBand } from '../ui/roomLevels';
 
@@ -348,6 +348,11 @@ export class WorldCache {
 
   hasArenas(): boolean {
     return this.arenasExist;
+  }
+
+  /** Whether the player has found an inn, on any map. */
+  hasFoundInn(): boolean {
+    return [...this.foundRoomIds].some(id => innOf(this.tilesByGuid.get(id)));
   }
 
   hasDice(): boolean {
