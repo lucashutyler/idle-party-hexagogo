@@ -6,6 +6,7 @@
   --ch-tile: #ffc773;
   --ch-party: #6fec9b;
   --ch-guild: #c79bff;
+  --ch-alliance: #ff9d80;
   --ch-dm: #ff8fdc;
   --ch-server: #8d99c9;
 }
@@ -14,6 +15,7 @@
 [data-ch="tile"] { --ch-color: var(--ch-tile); }
 [data-ch="party"] { --ch-color: var(--ch-party); }
 [data-ch="guild"] { --ch-color: var(--ch-guild); }
+[data-ch="alliance"] { --ch-color: var(--ch-alliance); }
 [data-ch="dm"] { --ch-color: var(--ch-dm); }
 [data-ch="server"] { --ch-color: var(--ch-server); }
 
@@ -810,6 +812,9 @@ body[data-chat-layout="column"] .chat-filter-pop {
   color: var(--ch-color, var(--text-1));
   background-position: calc(100% - 11px) 50%, calc(100% - 6px) 50%;
   border-radius: var(--radius-pill);
+}
+.chat-popout-composer .chat-popout-channel[data-ch="alliance"] {
+  width: max(100px, calc(36px + 4.9em));
 }
 .chat-popout-composer .chat-popout-channel:disabled {
   width: max(70px, calc(18px + 3.8em));

@@ -511,14 +511,14 @@ const SHOP_EXAMPLE: ShopDefinition = {
 };
 
 const GAME_RULES_SCHEMA = {
-  description: 'Game rules: world-wide numbers in one object, one section per feature. A section that is null is off, and a new world has every section off. Read them with get_game_rules and change them in a draft with set_game_rules; publish and deploy as usual. In a patch a section or field left out stays as it is, null turns a section off, and turning one on needs all its fields. Unknown sections and fields are refused. A draft saved before a section existed keeps the live one on deploy.',
+  description: 'Game rules: world-wide numbers in one object, one section per feature. A section that is null is off, and a new world has every section off. Read them with get_game_rules and change them in a draft with set_game_rules; publish and deploy as usual. In a patch a section or field left out stays as it is, null turns a section off, and turning one on needs all its fields but those with a whenAbsent. Unknown sections and fields are refused. A draft saved before a section existed keeps the live one on deploy.',
   sections: {
     mentoring: {
       description: `Lets players at mentorMinLevel or above offer to help new players: they get a Mentor badge others can see. In a won fight with at least one mentor and one player at newcomerMaxLevel or below, each mentor and each new player earns xpPercent more XP, however many mentors there are. Nobody else in the party does, hires don't count, and gold and drops never change. Only while every monster in the fight is at most ${MENTOR_FIGHT_REACH} levels above the highest new player in it (a monster with no authored level counts at the level worked out from its damage). While null, players see nothing of it.`,
       fields: MENTORING_RULE_INFO,
     },
     economy: {
-      description: 'What selling items pays. Players can sell from their bags in any room, at bagSalePercent of an item\'s value, rounded down and at least 1 gold for an item worth anything. In a room whose shop has a higher buybackPercent they get that instead; a lower one changes nothing. What shops charge is on each shop: a price per line, or markupPercent (get_content_schema type shops). While null, everything sells for its full value everywhere. Lowering it cuts what players earn.',
+      description: 'What selling items pays. Players can sell from their bags in any room, at bagSalePercent of an item\'s value, rounded down and at least 1 gold for an item worth anything. In a room whose shop has a higher buybackPercent they get that instead; a lower one changes nothing. What shops charge is on each shop: a price per line, or markupPercent (get_content_schema type shops). While null, everything sells for its full value everywhere. Lowering it cuts what players earn. The market fields are for the player Market, where players list items for gold from anywhere. It is on in every world, also while this section is null: a field left out counts as its whenAbsent, null in a patch goes back to that, and marketMaxListings 0 closes the Market. Turning the section on needs only bagSalePercent; use 100 to change the Market alone.',
       fields: ECONOMY_RULE_INFO,
     },
     guildLevels: {
@@ -543,6 +543,8 @@ const GAME_RULES_SCHEMA = {
     changeOneNumber: { versionId: 'draft-id', patch: { mentoring: { xpPercent: 15 } } },
     turnOff: { versionId: 'draft-id', patch: { mentoring: null } },
     salePrices: { versionId: 'draft-id', patch: { economy: { bagSalePercent: 25 } } },
+    market: { versionId: 'draft-id', patch: { economy: { bagSalePercent: 100, marketFeePercent: 10, marketHours: 72, marketMaxListings: 10 } } },
+    marketFeeBackToUsual: { versionId: 'draft-id', patch: { economy: { marketFeePercent: null } } },
     guildLevels: {
       versionId: 'draft-id',
       patch: {

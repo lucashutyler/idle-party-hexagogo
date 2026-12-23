@@ -400,7 +400,7 @@ describe('membership and sendable channels', () => {
   it('offers Party and Guild when they exist', () => {
     const social = { party: { id: 'p1', members: [{}, {}] }, guild: { id: 'g1' } };
     const membership = chatMembership({ social } as unknown as ServerStateMessage);
-    expect(membership).toEqual({ inParty: true, partyId: 'p1', guildId: 'g1' });
+    expect(membership).toEqual({ inParty: true, partyId: 'p1', guildId: 'g1', allianceId: null });
     expect(sendableChannels(membership)).toEqual(['global', 'zone', 'tile', 'party', 'guild', 'dm']);
   });
 
@@ -410,7 +410,7 @@ describe('membership and sendable channels', () => {
   });
 
   it('is empty before the first state', () => {
-    expect(chatMembership(null)).toEqual({ inParty: false, partyId: null, guildId: null });
+    expect(chatMembership(null)).toEqual({ inParty: false, partyId: null, guildId: null, allianceId: null });
   });
 });
 
@@ -422,6 +422,30 @@ describe('canonicalUsername', () => {
   it('keeps an unknown name as typed', () => {
     expect(canonicalUsername('Nobody', [{ username: 'Mira' }])).toBe('Nobody');
     expect(canonicalUsername('Nobody', undefined)).toBe('Nobody');
+  });
+});
+
+describe('alliance chat', () => {
+  const allied = { guild: { id: 'g1' }, guildAlliance: { id: 'a1' } };
+  const line = msg({ channelType: 'alliance', channelId: 'a1', senderTag: 'OWL' });
+
+  it('can be sent to while allied, by the alliance id', () => {
+    const membership = chatMembership({ social: allied } as unknown as ServerStateMessage);
+    expect(sendableChannels(membership)).toEqual(['global', 'zone', 'tile', 'guild', 'alliance', 'dm']);
+    expect(resolveSendTarget('alliance', '', state({ social: allied } as never))).toEqual({ ok: true, channelId: 'a1' });
+    expect(resolveSendTarget('alliance', '', state({ social: { guild: { id: 'g1' } } } as never)).ok).toBe(false);
+  });
+
+  it('shows on All, by its filter, and on the Guild tab, always with its label and the sender\'s tag', () => {
+    const view = (tab: 'all' | 'party' | 'guild' | 'dm') => ({ tab, thread: null });
+    expect(isShownInView(line, view('guild'), audience())).toBe(true);
+    expect(isShownInView(line, view('party'), audience())).toBe(false);
+    expect(isShownInView(line, view('all'), audience())).toBe(true);
+    expect(isShownInView(line, view('all'), withFilterOff('alliance'))).toBe(false);
+    const html = renderChatRow(line, { me: 'me', showChannel: false });
+    expect(html).toContain('data-channel="alliance"');
+    expect(html).toContain('[OWL]');
+    expect(renderChatRow({ ...line, channelType: 'guild' }, { me: 'me', showChannel: false })).not.toContain('chat-msg-tag');
   });
 });
 

@@ -56,6 +56,7 @@ import { OverviewTab } from './tabs/OverviewTab';
 import { AnalyticsTab } from './tabs/AnalyticsTab';
 import { AccountsTab } from './tabs/AccountsTab';
 import { InviteListTab } from './tabs/InviteListTab';
+import { MarketTab } from './tabs/MarketTab';
 import { MonstersTab } from './tabs/MonstersTab';
 import { ItemsTab } from './tabs/ItemsTab';
 import { SetsTab } from './tabs/SetsTab';
@@ -109,6 +110,7 @@ export class AdminApp implements AdminContext {
     'reports':    new ReportsTab(),
     'gifts':      new GiftsTab(),
     'broadcast':  new BroadcastTab(),
+    'market':     new MarketTab(),
     'invite-list': new InviteListTab(),
     'monsters':   new MonstersTab(),
     'items':      new ItemsTab(),

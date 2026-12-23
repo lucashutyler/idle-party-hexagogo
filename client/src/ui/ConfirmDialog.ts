@@ -19,6 +19,8 @@ export interface ConfirmDialogOptions {
   note?: { text: string; danger?: boolean };
   confirmLabel?: string;
   cancelLabel?: string;
+  /** The note should say why. */
+  confirmDisabled?: boolean;
   danger?: boolean;
 }
 
@@ -57,7 +59,7 @@ export function confirmDialog(opts: ConfirmDialogOptions): Promise<boolean> {
         ${confirmNoteHtml(opts.note)}
         <div class="confirm-actions">
           <button type="button" class="pixel-btn confirm-cancel">${escapeHtml(opts.cancelLabel ?? 'Cancel')}</button>
-          <button type="button" class="pixel-btn confirm-ok${opts.danger ? ' confirm-ok-danger' : ''}">${escapeHtml(opts.confirmLabel ?? 'Confirm')}</button>
+          <button type="button" class="pixel-btn confirm-ok${opts.danger ? ' confirm-ok-danger' : ''}"${opts.confirmDisabled ? ' disabled' : ''}>${escapeHtml(opts.confirmLabel ?? 'Confirm')}</button>
         </div>
       </div>
     `;

@@ -7,6 +7,8 @@ import type { FriendInviteWait, PlayerPlace } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
+import { allianceOffersCardHtml, allyHtml } from '../ui/guildAlliance';
+import { openGuildAlliance } from '../ui/GuildAllianceWindow';
 import { openGuildAchievements } from '../ui/GuildAchievementsWindow';
 import { openGuildBank } from '../ui/GuildBankWindow';
 import { openGuildManage } from '../ui/GuildManageWindow';
@@ -348,7 +350,7 @@ export class SocialScreen implements Screen {
     const badges: Partial<Record<SubTab, number>> = {
       party: (social?.pendingInvites ?? []).filter(i => !i.accepted).length + (social?.joinRequests?.length ?? 0),
       people: social?.incomingFriendRequests?.length ?? 0,
-      guild: (social?.guildInvites?.length ?? 0) + (social?.guildApplications?.length ?? 0) + unansweredGuildEvents(social ?? null, this.lastState?.username ?? ''),
+      guild: (social?.guildInvites?.length ?? 0) + (social?.guildApplications?.length ?? 0) + (social?.guildAllianceOffers?.length ?? 0) + unansweredGuildEvents(social ?? null, this.lastState?.username ?? ''),
     };
     const items = SUB_TABS.map(t => ({ ...t, badge: badges[t.id] }));
     setHtml(this.segmentsContainer, renderSegments(items, this.activeTab));
@@ -519,6 +521,7 @@ export class SocialScreen implements Screen {
       if (btn.matches('.social-guild-tool')) {
         switch (btn.dataset.guildTool) {
           case 'info': openGuildInfoForm(this.gameClient); break;
+          case 'alliance': openGuildAlliance(this.gameClient); break;
           case 'manage': openGuildManage(this.gameClient); break;
           case 'progress': openGuildProgress(this.gameClient); break;
           case 'log': openGuildLog(this.gameClient); break;
@@ -701,6 +704,8 @@ export class SocialScreen implements Screen {
       self: this.lastState?.username ?? null,
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}:${JSON.stringify(rosterLookOf(social, m.username)) ?? ''}`),
       applications: social.guildApplications ?? [],
+      ally: social.guildAlliance,
+      allianceOffers: social.guildAllianceOffers,
       mutes: social.guildMutes ?? [],
       events: (social.guildEvents ?? []).map(event => ({ ...event, started: event.startsAt <= Date.now(), found: event.dungeonId ? found.has(event.dungeonId) : undefined })),
       places: (social.guildMembers ?? []).map(m => this.placeNote(m.username) ?? ''),
@@ -1466,8 +1471,10 @@ export class SocialScreen implements Screen {
     const muted = new Set((social.guildMutes ?? []).map(m => m.username));
     setHtml(this.panelContainer, `
       ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined, social.guildLevel)}
+      ${allianceOffersCardHtml(social)}
       ${this.guildApplicationsHtml(social)}
       ${this.guildEventsHtml(guild, own, social)}
+      ${allyHtml(social)}
       ${this.sectionLabel('Members', members.length)}
       <div class="social-user-list social-guild-members">
         ${members.map(m => this.playerRowHtml({

@@ -113,11 +113,14 @@ const GUILD_PERK_SCHEMA = z.strictObject({
 });
 
 const rulesPatchSchema = (info: Readonly<Record<string, WholeRuleInfo>>) => z.strictObject(Object.fromEntries(
-  Object.entries(info).map(([key, { min, max, description }]) => [key, z.number().int().min(min).max(max).optional().describe(description)]))).nullish();
+  Object.entries(info).map(([key, { min, max, description, whenAbsent }]) => {
+    const value = z.number().int().min(min).max(max);
+    return [key, whenAbsent === undefined ? value.optional().describe(description) : value.nullish().describe(`${description} ${whenAbsent} while left out; null goes back to that.`)];
+  }))).nullish();
 
 const GAME_RULES_PATCH_SCHEMA = z.object({
   mentoring: rulesPatchSchema(MENTORING_RULE_INFO).describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
-  economy: rulesPatchSchema(ECONOMY_RULE_INFO).describe('What selling pays. null turns it off, so everything sells for its full value.'),
+  economy: rulesPatchSchema(ECONOMY_RULE_INFO).describe('What selling pays, and the numbers of the player Market. null turns it off, so everything sells for its full value and the Market uses its usual numbers.'),
   guildLevels: z.strictObject({
     killXp: z.strictObject(Object.fromEntries(MONSTER_TIERS.map(tier => [tier, guildLevelNumber('killXp').optional()]))).optional().describe('By monster tier; a tier left out gives nothing. Replaced whole.'),
     clearXp: guildLevelNumber('clearXp').optional(),

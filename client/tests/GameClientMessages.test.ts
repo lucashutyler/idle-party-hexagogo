@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerErrorCode } from '@idle-party-rpg/shared';
-import { DEFAULT_GUILD_PERMISSIONS, DEFAULT_THEME_COLORS, emptyNotificationPreferences } from '@idle-party-rpg/shared';
+import { DEFAULT_GUILD_PERMISSIONS, DEFAULT_MARKET_QUERY, DEFAULT_THEME_COLORS, emptyNotificationPreferences } from '@idle-party-rpg/shared';
 import { GameClient, isUnreadRefusal } from '../src/network/GameClient';
 import { clientMessageProblem } from '../../server/src/ws/clientMessageSchemas';
 import { MessageIntake } from '../../server/src/ws/MessageIntake';
@@ -57,6 +57,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetPotionBelt(0, 'potion'), c => c.sendSetPotionBelt(1, null), c => c.sendDrinkElixir('elixir'), c => c.sendCraftCancel(0),
   c => c.sendAcceptQuest('q'), c => c.sendTurnInQuest('q'), c => c.sendAbandonQuest('q'), c => c.sendQuestScreenOpened('codex'),
   c => c.sendRequestLore('harbor_1'), c => c.sendRequestCutscene('intro'), c => c.ackCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.leaveCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.sendNpcTalked('mira'), c => c.sendSetCutsceneAutoplay(false),
+  c => c.sendRequestMarket('mine'), c => c.sendRequestMarket('browse', { ...DEFAULT_MARKET_QUERY, text: 'vest', itemId: 'vest~u1' }), c => c.sendMarketList('herb', 99, 120, { feePercent: 5, hours: 48 }), c => c.sendMarketBuy('mkt_1', 120), c => c.sendMarketCancel('mkt_1'),
   c => c.sendViewPlayer(LONG_NAME),
   c => c.sendReactChat('m1', '❤️', true), c => c.sendAnswerMessageRequest(LONG_NAME, false), c => c.requestPlayerLocations(),
   c => c.sendSetPrivacy({ directMessages: 'known', friendRequests: 'nobody', shareLocation: false }),
@@ -86,6 +87,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendApplyGuild('g1'), c => c.sendWithdrawGuildApplication('g1'), c => c.sendAnswerGuildApplication('Mira', true),
   c => c.sendSetGuildListing(true, null), c => c.sendMuteGuildMember('Mira', 60), c => c.sendMuteGuildMember('Mira', null),
   c => c.sendUnmuteGuildMember('Mira'), c => c.sendDeleteGuildMessage('m1'), c => c.sendLeaveGuild(), c => c.sendInviteGuild('Mira'),
+  c => c.sendOfferGuildAlliance('[OWL]'), c => c.sendAnswerGuildAlliance('g1', true), c => c.sendWithdrawGuildAlliance('g1'), c => c.sendEndGuildAlliance('a1'),
   c => c.sendAcceptGuildInvite('g1'), c => c.sendDeclineGuildInvite('g1'), c => c.sendKickGuildMember('Mira'),
   c => c.sendCreateParty(), c => c.sendInviteParty('Mira'), c => c.sendLeaveParty(), c => c.sendKickPartyMember('Mira'),
   c => c.sendSetPartyGridPosition(4), c => c.sendSetPartyGridPosition(4, 'h1'),

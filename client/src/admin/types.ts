@@ -156,6 +156,7 @@ export type TabId =
   | 'reports'
   | 'gifts'
   | 'broadcast'
+  | 'market'
   | 'invite-list'
   | 'monsters'
   | 'items'
@@ -199,6 +200,7 @@ export const TABS: TabDef[] = [
   { id: 'reports',    label: 'Reports',    icon: '⚑' },
   { id: 'gifts',      label: 'Gifts',      icon: '♥' },
   { id: 'broadcast',  label: 'Broadcast',  icon: '◉' },
+  { id: 'market',     label: 'Market',     icon: '⇄' },
   { id: 'invite-list', label: 'Invite List', icon: '✉' },
   { id: 'monsters',   label: 'Monsters',   icon: '☠' },
   { id: 'items',      label: 'Items',      icon: '❖' },

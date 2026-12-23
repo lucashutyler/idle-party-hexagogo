@@ -66,6 +66,8 @@ export class GuildSystem {
   private warTeamChanges = 0;
   /** What a guild may hold, with its perks. */
   limitsOf: (guild: GuildData) => GuildLimits = () => BASE_GUILD_LIMITS;
+  /** Called while a guild whose last member left can still be found. */
+  onClosing: (guild: GuildData, lastMember: string) => void = () => {};
 
   constructor(private store: GuildStore, private now: () => number = () => Date.now()) {}
 
@@ -264,7 +266,7 @@ export class GuildSystem {
   /** Why `username` can't post in their guild's chat, or null. */
   muteRefusal(guild: GuildData, username: string): string | null {
     const mute = this.getMute(guild, username);
-    return mute ? guildMuteText(mute, this.now()) : null;
+    return mute ? guildMuteText(mute, this.now(), !!guild.alliance) : null;
   }
 
   /** Records that `actor` took a guild chat line down. Its text is kept for a while, so removing it can't hide it from a report. */
@@ -454,6 +456,7 @@ export class GuildSystem {
 
     this.dropMember(guild, username);
     if (guild.members.length === 0) {
+      this.onClosing(guild, username);
       this.store.delete(guild.info.id);
       return true;
     }
@@ -535,6 +538,7 @@ export class GuildSystem {
       move(guild.events, 'createdBy');
       move(guild.events?.flatMap(event => event.replies), 'username');
       move(Object.values(guild.warTeams ?? {}).flat(), 'username');
+      move(guild.allianceOffers, 'by');
     }
   }
 

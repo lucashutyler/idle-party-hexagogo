@@ -877,6 +877,13 @@ export type {
 } from './systems/CraftingTypes.js';
 
 export {
+  DEFAULT_MARKET_QUERY, MARKET_KINDS, MARKET_PAGE_SIZE, MARKET_SENDER, MARKET_SORTS, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MAX_MARKET_PAGE, marketFee, marketKindOf, marketLowestPrice, marketPriceProblem, marketRulesOf, parseMarketQuery,
+} from './systems/MarketTypes.js';
+export type {
+  ClientMarketListing, ClientMarketListMessage, ClientMarketMessage, MarketAction, MarketKind, MarketListing, MarketQuery, MarketRules, MarketSale, MarketSort, MarketStaffSort, MarketStaffView, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
+} from './systems/MarketTypes.js';
+
+export {
   MAX_COMMISSIONS_OUT,
   MAX_COMMISSIONS_IN,
   COMMISSION_EXPIRY_MS,
@@ -1077,6 +1084,11 @@ export type {
 } from './systems/GuildLevels.js';
 
 // Guild types
+export { GUILD_ALLIANCE_OFFER_TTL_MS, MAX_GUILD_ALLIANCE_OFFERS_IN, MAX_GUILD_ALLIANCE_OFFERS_OUT } from './systems/GuildAllianceTypes.js';
+export type {
+  AlliedGuildInfo, ClientAnswerGuildAllianceMessage, ClientEndGuildAllianceMessage, ClientGuildAllianceMessage, ClientOfferGuildAllianceMessage,
+  ClientWithdrawGuildAllianceMessage, GuildAllianceInfo, GuildAllianceOfferInfo,
+} from './systems/GuildAllianceTypes.js';
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';
 export {
   ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GRANTABLE_GUILD_PERMISSIONS, GUILD_INVITE_TTL_MS, GUILD_LOG_KINDS, GUILD_LOG_KIND_CAP,

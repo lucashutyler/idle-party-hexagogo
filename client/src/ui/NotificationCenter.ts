@@ -122,6 +122,7 @@ export class NotificationCenter {
     const count = this.unreadCount();
     badge.textContent = count > 9 ? '9+' : String(count);
     badge.classList.toggle('visible', count > 0);
+    this.bellButton.setAttribute('aria-label', count > 0 ? `Notifications, ${badge.textContent} unread` : 'Notifications');
   }
 
   private toggleDropdown(): void {

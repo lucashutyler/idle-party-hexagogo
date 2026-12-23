@@ -249,10 +249,12 @@ export interface MailboxEntry extends MailboxContents {
   returned?: boolean;
   /** An item coming back from a commission: it can only be taken, never sent back. */
   commission?: boolean;
+  /** From the Market: gold for a sale, or a lot that didn't sell. It can only be taken, and is `returned` too. */
+  market?: 'sold' | 'unsold';
 }
 
 // --- Chat System ---
-export type ChatChannelType = 'tile' | 'zone' | 'party' | 'guild' | 'dm' | 'global' | 'server';
+export type ChatChannelType = 'tile' | 'zone' | 'party' | 'guild' | 'alliance' | 'dm' | 'global' | 'server';
 
 /** Set by the server for a chat command or a guild's message of the day, so a typed line can't pass for one. */
 export type ChatMessageKind = 'roll' | 'action' | 'motd';
@@ -267,6 +269,8 @@ export interface ChatMessage {
   kind?: ChatMessageKind;
   /** The sender's guild tag when they sent it. */
   senderTag?: string;
+  /** On alliance lines: the guild the sender was in when they sent it, whose officers may remove it. */
+  senderGuildId?: string;
   /** Who took the line down; `text` is then the notice in its place. */
   removed?: ChatRemover;
   reactions?: ChatReaction[];
@@ -314,6 +318,7 @@ export function chatBucket(channelType: ChatChannelType): ChatBucket {
       return 'dm';
     case 'party':
     case 'guild':
+    case 'alliance':
       return 'group';
     default:
       return 'public';
@@ -376,6 +381,12 @@ export interface ClientSocialState {
   ownGuildApplications?: OwnGuildApplicationInfo[];
   /** Guild chat mutes: every one for members who may lift them, else only the player's own. */
   guildMutes?: GuildMuteInfo[];
+  /** The guild's alliance, if it is in one. */
+  guildAlliance?: import('./GuildAllianceTypes.js').GuildAllianceInfo;
+  /** Alliances offered to this player's guild; only sent to its leader. */
+  guildAllianceOffers?: import('./GuildAllianceTypes.js').GuildAllianceOfferInfo[];
+  /** Alliances this player's guild has offered; only sent to its leader. */
+  ownGuildAllianceOffers?: import('./GuildAllianceTypes.js').GuildAllianceOfferInfo[];
   /** Changes whenever the guild's bank does; absent while the bank has never been used. */
   guildBankRev?: number;
   /** Differs from the last one whenever `guild_war` would. Absent in a world with no guild rooms. */

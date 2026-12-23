@@ -8,6 +8,7 @@ import type { SetDefinition } from './SetTypes.js';
 import type { PricedShop } from './ShopTypes.js';
 import type { HenchmanOffer } from './HenchmanTypes.js';
 import type { RecipeDefinition, CraftQueueState, ActiveJobProgress, EnhanceChoice } from './CraftingTypes.js';
+import type { ClientMarketMessage, ServerMarketPageMessage, ServerMarketResultMessage } from './MarketTypes.js';
 import type { ClientCommissionRequestMessage, ClientCommissionRespondMessage, ClientCommissionWithdrawMessage } from './CommissionTypes.js';
 import type { ClientCombatSnapshot, CombatEvent } from './CombatEvents.js';
 import type {
@@ -558,6 +559,8 @@ export type ServerMessage =
   | ServerErrorMessage
   | ServerGuildLogMessage
   | ServerGuildListMessage
+  | ServerMarketPageMessage
+  | ServerMarketResultMessage
   | ServerGuildLeaderboardMessage
   | ServerDungeonRecordsMessage
   | ServerChatRemovedMessage
@@ -886,6 +889,7 @@ export type ClientMessage =
   | ClientCommissionRequestMessage
   | ClientCommissionRespondMessage
   | ClientCommissionWithdrawMessage
+  | ClientMarketMessage
   | ClientAcceptQuestMessage
   | ClientTurnInQuestMessage
   | ClientAbandonQuestMessage

@@ -168,6 +168,17 @@ describe('guild forms', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('says a mute covers alliance chat while the guild has an alliance', () => {
+    const t = fakeClient(guild());
+    openGuildMuteForm(t.game, 'bob');
+    expect(dialog()!.textContent).not.toContain('alliance');
+    dismissTop();
+    t.client.lastState = { ...t.client.lastState, social: { ...t.client.lastState.social, guildAlliance: { id: 'a1' } } } as unknown as ServerStateMessage;
+    openGuildMuteForm(t.game, 'bob');
+    expect(dialog()!.textContent).toContain('Mute bob in guild and alliance chat?');
+    expect(dialog()!.textContent).toContain('They can still read guild and alliance chat');
+  });
+
   it('offers an officer only the ranks below theirs, and no handover', () => {
     const t = fakeClient(guild(), 'oz');
     openGuildMemberRank(t.game, 'bob', vi.fn());
@@ -236,6 +247,8 @@ describe('guild log', () => {
     ]);
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'tag' })).toBe('Game staff cleared the guild tag.');
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'event' })).toBe('Game staff cleared a planned event.');
+    expect(guildLogText({ at: 1, kind: 'ally_joined', actor: 'oz', detail: 'Owls' })).toBe('oz made an alliance with Owls.');
+    expect(guildLogText({ at: 1, kind: 'ally_ended', actor: 'oz', detail: 'Owls' })).toBe('oz ended the alliance with Owls.');
     expect(guildLogRowsHtml([], 'all')).toContain('Nothing has been recorded yet.');
   });
 });

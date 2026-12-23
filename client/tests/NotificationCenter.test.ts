@@ -79,6 +79,7 @@ describe('NotificationCenter dropdown', () => {
     t.bell().click();
     expect(mark().hidden).toBe(true);
     expect(clear().hidden).toBe(true);
+    expect(t.bell().getAttribute('aria-label')).toBe('Notifications');
 
     t.push([entry('n1', { readAt: 1 })]);
     expect(mark().hidden).toBe(true);

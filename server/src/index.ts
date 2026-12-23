@@ -403,6 +403,8 @@ app.use('/mcp', createMcpRouter({
   contentStore: () => gameLoop.contentStore,
   versionStore: () => gameLoop.versionStore,
   assetStore,
+  deploy: (versionId, options) => gameLoop.deployVersion(versionId, options),
+  scheduledDeploy: () => gameLoop.deploySchedule.pending(),
   adminAuth,
   outcomes,
   resourceMetadataUrl: mcpOAuth?.resourceMetadataUrl,
@@ -1076,6 +1078,27 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_market') {
+        const reply = playerManager.market.page(username, msg.view === 'mine' ? 'mine' : 'browse', msg.query);
+        if (reply) ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'market_list' && typeof msg.itemId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.list(username, msg.itemId, msg.quantity, msg.price, msg)));
+        return;
+      }
+
+      if (msg.type === 'market_buy' && typeof msg.listingId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.buy(username, msg.listingId, msg.price)));
+        return;
+      }
+
+      if (msg.type === 'market_cancel' && typeof msg.listingId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.cancel(username, msg.listingId)));
+        return;
+      }
+
       if (msg.type === 'craft_cancel' && typeof msg.index === 'number') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) {
@@ -1725,6 +1748,13 @@ wss.on('connection', (ws, req) => {
         const { refusal, progress } = playerManager.buyGuildPerk(username, msg.guildId, msg.perkId, msg.cost);
         if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
         if (progress) ws.send(JSON.stringify(progress));
+        return;
+      }
+
+      if (msg.type === 'offer_guild_alliance' || msg.type === 'answer_guild_alliance' || msg.type === 'withdraw_guild_alliance' || msg.type === 'end_guild_alliance') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.handleGuildAlliance(username, msg);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
         return;
       }
 

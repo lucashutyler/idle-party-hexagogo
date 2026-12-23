@@ -49,7 +49,7 @@ export function everyGameRule(rules: GameRules = {}): GameRules {
 
 /**
  * The sections a patch changes, as they become. Null turns one off, a section or field left out stays as it is in
- * `current`, and turning one on needs all its fields. A section this build doesn't know can only be cleared.
+ * `current`, and turning one on needs all its fields but the optional ones, which null clears. A section this build doesn't know can only be cleared.
  */
 export function changeGameRules(current: GameRules, patch: unknown): { changed: GameRules } | { error: string } {
   if (!isFields(patch)) return { error: 'Game rules must be an object.' };
@@ -57,7 +57,7 @@ export function changeGameRules(current: GameRules, patch: unknown): { changed: 
   for (const [section, value] of Object.entries(patch)) {
     if (value === undefined) continue;
     const before = hasKey(GAME_RULES_SECTIONS, section) ? current[section as GameRulesSection] : undefined;
-    changed[section] = isFields(value) ? { ...before, ...value } : value;
+    changed[section] = isFields(value) ? Object.fromEntries(Object.entries({ ...before, ...value }).filter(([, field]) => field !== null)) : value;
   }
   const unheld = Object.keys(changed).filter(section => changed[section] === null && !hasKey(GAME_RULES_SECTIONS, section) && !hasKey(current, section));
   const issues = [...gameRulesIssues(changed), ...unheld.map(notASection)];

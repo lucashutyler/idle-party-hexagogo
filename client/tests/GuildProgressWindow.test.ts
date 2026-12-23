@@ -150,7 +150,7 @@ describe('manage guild', () => {
   it('lists the leader\'s settings, follows the tag, and closes for someone who no longer leads', () => {
     const t = fakeClient();
     openGuildManage(t.game);
-    expect([...document.querySelectorAll('.ui-row-title')].map(el => el.textContent)).toEqual(['Edit guild page', 'Set a tag', 'Rank settings', 'Bank limits', 'Guild finder']);
+    expect([...document.querySelectorAll('.ui-row-title')].map(el => el.textContent)).toEqual(['Edit guild page', 'Set a tag', 'Rank settings', 'Bank limits', 'Guild finder', 'Alliance']);
     t.push({ guild: { id: 'g1', leaderUsername: 'alice', tag: 'LAN' } });
     expect(text('[data-manage="tag"]')).toContain('Change tag');
     document.querySelector<HTMLElement>('[data-manage="ranks"]')!.click();

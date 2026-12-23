@@ -1,5 +1,6 @@
-import type { GuildInfo } from '@idle-party-rpg/shared';
+import type { ClientSocialState, GuildInfo } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
+import { openGuildAlliance } from './GuildAllianceWindow';
 import { openGuildBankLimits } from './GuildBankWindow';
 import { openGuildInfoForm, openGuildListingForm, openGuildRankSettings, openGuildTagForm } from './GuildWindows';
 import { ownGuildRank } from './guildPanel';
@@ -8,7 +9,7 @@ import { deferWhilePressed, setHtml } from './render';
 
 interface ManageAction {
   id: string;
-  label: (guild: GuildInfo) => string;
+  label: (guild: GuildInfo, social: ClientSocialState) => string;
   hint: string;
   open: (gameClient: GameClient) => void;
 }
@@ -19,6 +20,7 @@ const ACTIONS: readonly ManageAction[] = [
   { id: 'ranks', label: () => 'Rank settings', hint: 'What each rank can do, and where new members start', open: openGuildRankSettings },
   { id: 'bank_limits', label: () => 'Bank limits', hint: 'How much each rank can take in a day', open: openGuildBankLimits },
   { id: 'finder', label: () => 'Guild finder', hint: 'Whether players can find you and apply', open: openGuildListingForm },
+  { id: 'alliance', label: (_guild, { guildAllianceOffers: { length } = [] }) => (length > 0 ? `Alliance (${length} ${length === 1 ? 'offer' : 'offers'})` : 'Alliance'), hint: 'Share a chat channel with one other guild', open: openGuildAlliance },
 ];
 
 /** Everything only the leader can change about the guild, in one list. */
@@ -37,10 +39,11 @@ export function openGuildManage(gameClient: GameClient): void {
     </div>`;
   const body = overlay.querySelector('.guild-manage-body')!;
   const paint = (): void => {
-    const guild = gameClient.lastState?.social?.guild;
+    const social = gameClient.lastState?.social;
+    const guild = social?.guild;
     if (guild) setHtml(body, ACTIONS.map(({ id, label, hint }) => `
       <button type="button" class="ui-row settings-row" data-manage="${id}">
-        <span class="ui-row-main"><span class="ui-row-title">${label(guild)}</span><span class="ui-row-sub">${hint}</span></span>
+        <span class="ui-row-main"><span class="ui-row-title">${label(guild, social)}</span><span class="ui-row-sub">${hint}</span></span>
         <span class="settings-row-chevron" aria-hidden="true">›</span>
       </button>`).join(''));
   };

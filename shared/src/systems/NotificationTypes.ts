@@ -76,6 +76,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_achievement', category: 'guild', label: 'Your guild earned an achievement', defaultChannels: ['in_app'] },
   { eventKey: 'guild_level', category: 'guild', label: 'Your guild reached a new level', defaultChannels: ['in_app'] },
   { eventKey: 'guild_event_reminder', category: 'guild', label: 'A guild event you answered starts soon', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_alliance_offered', category: 'guild', label: 'A guild offered yours an alliance', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_alliance_changed', category: 'guild', label: 'Your guild\'s alliance began or ended', defaultChannels: ['in_app'] },
   { eventKey: 'guild_war_assigned', category: 'guild_combat', label: 'You were put on a team for a guild room', defaultChannels: [] },
   { eventKey: 'guild_war_won', category: 'guild_combat', label: 'Your guild won or kept a guild room', defaultChannels: [] },
   { eventKey: 'guild_war_lost', category: 'guild_combat', label: 'Your guild lost a guild room or an attack', defaultChannels: [] },
@@ -98,6 +100,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'commission_received', category: 'trade', label: 'Someone asked you to work on their item', defaultChannels: ['in_app'] },
   { eventKey: 'commission_answered', category: 'trade', label: 'A crafter took on or turned down your request', defaultChannels: ['in_app'] },
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
+  { eventKey: 'market_sold', category: 'trade', label: 'Something you listed on the Market sold', defaultChannels: ['in_app'] },
+  { eventKey: 'market_unsold', category: 'trade', label: 'Something you listed on the Market didn\'t sell', defaultChannels: ['in_app'] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
   { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
   { eventKey: 'theme_decided', category: 'system', label: 'Staff looked at a theme you sent in', defaultChannels: ['in_app'] },
@@ -252,6 +256,7 @@ export type NotificationNavigationTarget =
   | { kind: 'trade'; tradeId: string }
   | { kind: 'options' }
   | { kind: 'crafting' }
+  | { kind: 'market' }
   | { kind: 'none' };
 
 /**
@@ -294,6 +299,9 @@ export function resolveNotificationNavigation(
     case 'commission_answered':
     case 'commission_finished':
       return { kind: 'crafting' };
+    case 'market_sold':
+    case 'market_unsold':
+      return { kind: 'market' };
     default:
       return { kind: 'none' };
   }

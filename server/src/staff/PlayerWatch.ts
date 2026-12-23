@@ -37,7 +37,7 @@ const VISIBLE_STATE = [
 
 const VISIBLE_SOCIAL = [
   'friends', 'incomingFriendRequests', 'outgoingFriendRequests', 'guild', 'guildMembers', 'guildInvites', 'guildWarRev', 'outgoingGuildInvites',
-  'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildLevel', 'guildEvents', 'party', 'pendingInvites', 'outgoingPartyInvites',
+  'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildLevel', 'guildEvents', 'guildAlliance', 'guildAllianceOffers', 'ownGuildAllianceOffers', 'party', 'pendingInvites', 'outgoingPartyInvites',
   'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'mentoring', 'recentPartyMembers',
   'onlinePlayers', 'allPlayers', 'proposedTrades', 'mailbox', 'commissions', 'commissionCrafters',
 ] as const satisfies readonly (keyof ClientSocialState)[];
@@ -172,6 +172,7 @@ export class PlayerWatch {
       if (type === 'request_bestiary') return this.reply(ws, this.deps.playerManager().buildBestiary(username));
       if (type === 'request_codex') return this.reply(ws, this.sessionOf(username)?.buildCodex());
       if (type === 'request_lore') return this.reply(ws, this.deps.playerManager().buildLorePage(username, msg.loreId));
+      if (type === 'request_market') return this.reply(ws, this.deps.playerManager().market.page(username, msg.view === 'mine' ? 'mine' : 'browse', msg.query));
       if (type === 'request_guild_war') return this.replyOrSay(ws, this.deps.playerManager().buildGuildWar(username, { watching: true }));
       if (type === 'request_guild_war_history') return this.replyOrSay(ws, this.deps.playerManager().buildGuildWarHistory(username, msg.roomId, msg.before, { watching: true }));
     }

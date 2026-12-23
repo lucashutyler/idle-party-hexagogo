@@ -84,7 +84,7 @@ describe('staff routes', () => {
 
   const GIFT_ROUTES = [['GET', '/gifts'], ['POST', '/gifts/preview'], ['POST', '/gifts'], ['POST', '/gifts/x/continue'], ['GET', '/gift-codes'], ['POST', '/gift-codes'], ['POST', '/gift-codes/x/off']] as const;
   const VIEW_ROUTES = [['GET', '/views'], ['POST', '/views']] as const;
-  const SESSION_ROUTES = [['GET', '/staff-options'], ['GET', '/broadcasts'], ['POST', '/broadcasts/preview'], ['POST', '/broadcasts'], ['GET', '/players/Admin/state']] as const;
+  const SESSION_ROUTES = [['GET', '/staff-options'], ['GET', '/broadcasts'], ['POST', '/broadcasts/preview'], ['POST', '/broadcasts'], ['GET', '/players/Admin/state'], ['GET', '/market'], ['POST', '/market/x/return']] as const;
 
   it.each([...GIFT_ROUTES, ...VIEW_ROUTES, ...SESSION_ROUTES])('%s %s refuses an API token, even a super admin\'s', async (method, path) => {
     expect((await call('token', method, path, method === 'POST' ? {} : undefined)).status).toBe(403);
@@ -133,6 +133,22 @@ describe('staff routes', () => {
       status: 200, body: { username: 'Super', source: 'live', character: { className: 'Knight' }, position: { roomName: 'Market Square', zoneName: 'Start Vale' }, party: { members: ['Super'] } },
     });
     expect((await call('admin', 'GET', '/players/Nobody/state')).status).toBe(404);
+  });
+
+  it('shows staff the Market with names, finds lots by item or player and gives one back', async () => {
+    const seller = world.pm.getSessionByUsername('Super')!;
+    seller.addToInventory('gem', 5);
+    const { listingId } = world.pm.market.list('Super', 'gem', 2, 600);
+    world.pm.market.list('Super', 'gem', 1, 900);
+    const find = async (query: string) => (await call('admin', 'GET', `/market${query}`)).body;
+    expect(await find('')).toMatchObject({ listingsFound: 2, salesFound: 0, listings: [{ seller: 'Super' }, {}], items: { gem: { name: 'Gem' } } });
+    expect((await find('?sort=price&search=SUP')).listings.map((l: { price: number }) => l.price)).toEqual([900, 600]);
+    expect((await find('?search=gem')).listingsFound).toBe(2);
+    expect(await find('?search=nobody')).toMatchObject({ listingsFound: 0, listings: [], items: {} });
+    expect((await call('admin', 'POST', `/market/${listingId}/return`, {}))).toMatchObject({ status: 200, body: { listing: { id: listingId } } });
+    expect((await call('admin', 'POST', `/market/${listingId}/return`, {})).status).toBe(404);
+    expect(seller.getInventoryCount('gem')).toBe(4);
+    expect(world.pm.notifications.getInbox('Super').map(({ body }) => body)).toContain('The game staff took Gem x2 off the Market. It is back in your bags.');
   });
 
   it('shows a suspended player from their saved file', async () => {

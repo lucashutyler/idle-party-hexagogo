@@ -93,7 +93,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
 /** Routes that change something but read nothing from a JSON body. */
 export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
   'DELETE /api-tokens/:id', 'DELETE /oauth-grants/:id', 'DELETE /invite-list/:email',
-  'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue', 'POST /gift-codes/:id/off',
+  'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue', 'POST /gift-codes/:id/off', 'POST /market/:id/return',
   'DELETE /monsters/:id', 'DELETE /items/:id', 'DELETE /sets/:id', 'DELETE /shops/:id', 'DELETE /henchmen/:id', 'DELETE /recipes/:id',
   'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /map-scenery/:id', 'DELETE /cutscenes/:id', 'DELETE /lore/:id', 'DELETE /themes/:id', 'DELETE /cosmetics/:id', 'DELETE /theme-submissions/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
   'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id', 'DELETE /deploy-schedule/:id',

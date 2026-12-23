@@ -157,6 +157,18 @@ describe('viewing a player', () => {
     ]);
   });
 
+  it('lets staff browse the Market but not use it', async () => {
+    const page = vi.spyOn(world.pm.market, 'page').mockReturnValue({ type: 'market_page' } as never);
+    const buy = vi.spyOn(world.pm.market, 'buy');
+    const { ws } = await open();
+    ws.say({ type: 'request_market', view: 'browse', query: { text: 'vest' } });
+    expect(page).toHaveBeenCalledWith('Anna', 'browse', { text: 'vest' });
+    expect(ws.of('market_page')).toHaveLength(1);
+    ws.say({ type: 'market_buy', listingId: 'mkt_1', price: 5 });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    expect(buy).not.toHaveBeenCalled();
+  });
+
   it('answers what the guild room windows ask, as the player, without using up their requests', async () => {
     const war = vi.spyOn(world.pm, 'buildGuildWar').mockReturnValue({ type: 'guild_war' } as never);
     const history = vi.spyOn(world.pm, 'buildGuildWarHistory').mockReturnValue('Not found.');

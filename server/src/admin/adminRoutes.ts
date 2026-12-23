@@ -26,9 +26,8 @@ import { API_TOKEN_SCOPES, isApiTokenExpired } from '../auth/ApiTokenStore.js';
 import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
-import { findContentProblems, formatPublishRefusal } from '../game/ContentValidation.js';
+import { publishChecked } from '../game/PublishVersion.js';
 import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
-import { loadForChecks } from '../game/VersionChecks.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import type { AnalyticsService } from '../analytics/AnalyticsService.js';
@@ -43,9 +42,8 @@ import type { ThemeSubmissionService } from '../themes/ThemeSubmissionService.js
 import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import { assertSheetNotLive } from '../game/MapSheets.js';
 import { canSeeVersion, registerTransferRoutes } from './transferRoutes.js';
-import { needsProblem } from '../game/ContentNeeds.js';
 import { serverInfo } from '../serverInfo.js';
-import type { DeployScheduler } from '../game/DeployScheduler.js';
+import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
 import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
@@ -70,7 +68,7 @@ interface AdminRouteOptions {
   themeSubmissions?: ThemeSubmissionService;
   staff?: StaffTools;
   rebuildGrid: () => number;
-  deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number; warnings?: string[] }>;
+  deployVersion: (versionId: string) => Promise<DeployResult>;
   deploySchedule?: DeployScheduler;
 }
 
@@ -2169,22 +2167,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   /** Publish a draft version (freeze it). */
   router.post('/versions/:id/publish', async (req, res) => {
-    const versions = getVersionStore();
-    const tooNew = needsProblem(versions.get(req.params.id)?.needs);
-    if (tooNew) {
-      res.status(409).json({ error: tooNew });
-      return;
-    }
-    if (versions.get(req.params.id)?.status === 'draft') {
-      const problems = findContentProblems(await loadForChecks(versions, req.params.id, getContentStore()));
-      if (problems.length > 0) {
-        res.status(400).json({ error: formatPublishRefusal(problems), problems });
-        return;
-      }
-    }
-    const result = await versions.publish(req.params.id);
+    const result = await publishChecked(getVersionStore(), req.params.id, getContentStore());
     if (!result.success) {
-      res.status(400).json({ error: result.error });
+      res.status(result.status).json({ error: result.error, problems: result.problems });
       return;
     }
     res.json({ success: true, version: result.version });
@@ -2237,7 +2222,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: result.error });
       return;
     }
-    res.json({ success: true, relocated: result.relocated, warnings: result.warnings });
+    res.json({ success: true, relocated: result.relocated, warnings: result.warnings, backup: result.backup });
   });
 
   // Last, so it sees errors thrown by every upload route above — including the

@@ -101,6 +101,16 @@ const SCHEMAS = {
   commission_request: message({ crafter: playerName, recipeId: id, choice: enhanceChoice, tipGold: z.number().optional() }),
   commission_respond: message({ id, accept: z.boolean() }),
   commission_withdraw: withId,
+  request_market: message({
+    view: shortText,
+    query: z.looseObject({
+      text: shortText.optional(), itemId: id.optional(), kind: shortText.optional(), rarity: shortText.optional(),
+      usable: z.boolean().optional(), sort: shortText.optional(), page: whole.optional(),
+    }).optional(),
+  }),
+  market_list: message({ itemId: id, quantity: whole, price: whole, feePercent: whole.optional(), hours: whole.optional() }),
+  market_buy: message({ listingId: id, price: whole }),
+  market_cancel: message({ listingId: id }),
 
   accept_quest: withQuest,
   turn_in_quest: withQuest,
@@ -159,6 +169,10 @@ const SCHEMAS = {
   request_guild_achievements: empty,
   request_guild_progress: withGuild,
   buy_guild_perk: message({ guildId: id, perkId: id, cost: whole }),
+  offer_guild_alliance: message({ target: shortText }),
+  answer_guild_alliance: message({ guildId: id, accept: z.boolean() }),
+  withdraw_guild_alliance: withGuild,
+  end_guild_alliance: message({ allianceId: id }),
   request_guild_war: empty,
   set_guild_war_ready: message({ ready: z.boolean() }),
   set_guild_war_team: message({ roomId: id, fighters: z.array(z.looseObject({ username: playerName, position: whole.min(0).max(8) })).max(MAX_WAR_FIGHTERS) }),

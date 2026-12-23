@@ -26,6 +26,10 @@ export interface GameOutcomeSink {
   item(username: string, itemId: string, outcome: ItemOutcome, count?: number): void;
   /** A player's own change to their slots. */
   skill(username: string, skillId: string, change: 'equips' | 'unequips'): void;
+  /** One lot sold on the Market, for `gold` before the fee. Left out when either player is. */
+  marketSale(buyer: string, seller: string, itemId: string, units: number, gold: number): void;
+  /** Units put on the Market, or taken off it without a sale. */
+  marketListing(seller: string, itemId: string, change: 'listed' | 'unsold', units: number): void;
   /** Left out when any of `usernames` is. */
   event(usernames: Iterable<string>, event: GameEvent, count?: number): void;
 }

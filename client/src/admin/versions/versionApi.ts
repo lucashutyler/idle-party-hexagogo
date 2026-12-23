@@ -63,11 +63,13 @@ export interface DeployOutcome {
   relocated: number;
   /** What the deploy left broken in the live game. */
   warnings: string[];
+  /** The version made to keep live edits that no version held. */
+  backup?: { id: string; name: string };
 }
 
 export const deployVersion = async (id: string): Promise<DeployOutcome> => {
-  const { relocated = 0, warnings = [] } = await postAdmin<Partial<DeployOutcome>>(`${versionUrl(id)}/deploy`, {});
-  return { relocated, warnings };
+  const { relocated = 0, warnings = [], backup } = await postAdmin<Partial<DeployOutcome>>(`${versionUrl(id)}/deploy`, {});
+  return { relocated, warnings, ...(backup ? { backup } : {}) };
 };
 
 export const fetchSchedule = async (): Promise<ScheduledDeploy[]> =>

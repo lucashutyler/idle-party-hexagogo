@@ -87,6 +87,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'market',
+    title: 'The Market',
+    body: [
+      'Hero, then Gear, then Market: buy items from other players and sell your own, from any room. You name the price, and buyers don\'t see who is selling.',
+      'What you list leaves your bags. When it sells you get the gold, less the Market\'s fee, even while you are away. Before you list something, the window shows what you will get.',
+      'What doesn\'t sell in time comes back to you, and so does anything you take down. If it doesn\'t fit in your bags, it waits in your mailbox.',
+    ],
+  },
+  {
     id: 'party',
     title: 'Parties',
     body: [
@@ -102,6 +111,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       'A guild is a bigger group that lasts, with its own chat, shared bank and planned events. Find one or start one under Guild, on the Party screen.',
       'Where guilds have levels, members earn XP for theirs when they win fights and clear dungeons, up to a limit each day. Your own XP stays yours.',
       'New levels can bring points, which the leader spends on perks such as more room in the bank. Perks make nobody stronger in a fight.',
+    ],
+  },
+  {
+    id: 'alliances',
+    title: 'Guild alliances',
+    body: [
+      'Two guilds can form an alliance and share a chat channel. The leader offers one under Manage guild, and the other guild\'s leader answers. A guild has one alliance at a time, and either leader can end it at once.',
+      'In chat, pick Guild or Alliance beside the message box. Members of both guilds can read alliance chat; only your own guild reads guild chat. A mute in guild chat covers alliance chat too.',
+      'Nothing else is shared. In worlds with guild rooms, an alliance has no effect on them: allies can still attack each other\'s.',
     ],
   },
   {
