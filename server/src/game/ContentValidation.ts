@@ -39,6 +39,7 @@ import {
   migrateLegacySkill,
   objectiveStage,
   questStageCount,
+  shopPriceProblems,
   validateSkillDefinition,
   mapPlacementProblem,
 } from '@idle-party-rpg/shared';
@@ -547,6 +548,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Shops ---
   for (const shop of snapshot.shops ?? []) {
     problems.about('shops', shop.id);
+    problems.push(...shopPriceProblems(shop).map(problem => `Shop '${shop.id}' ${problem}`));
     shop.inventory.forEach((entry, index) => {
       if (!itemIds.has(entry.itemId)) {
         problems.brokenLink(`Shop '${shop.id}' inventory references unknown item '${entry.itemId}' (index ${index}).`);

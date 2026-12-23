@@ -895,7 +895,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        const refusal = session.handleSellItems(msg.itemId, msg.quantity);
+        const refusal = session.handleSellItems(msg.itemId, msg.quantity, msg.seenPercent);
         if (refusal) {
           ws.send(JSON.stringify(refusal));
           return;
@@ -906,7 +906,7 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'shop_sell_many') {
         const session = playerManager.getSessionByUsername(username);
-        const refusal = session ? session.handleSellMany(msg.lines) : { type: 'error', message: 'No session' };
+        const refusal = session ? session.handleSellMany(msg.lines, msg.seenPercent) : { type: 'error', message: 'No session' };
         if (refusal) {
           ws.send(JSON.stringify(refusal));
           return;

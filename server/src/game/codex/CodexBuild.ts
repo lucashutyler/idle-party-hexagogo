@@ -6,6 +6,7 @@ import {
   isAuthoredMonsterLevel,
   isTileTraversable,
   monsterTraits,
+  pricedShop,
   tableMonsterIds,
   tableShares,
 } from '@idle-party-rpg/shared';
@@ -215,7 +216,7 @@ function codexMonster(id: string, input: CodexBuildInput, content: CodexContent)
 function codexShop(id: string, content: CodexContent): CodexShop | null {
   const def = content.getShop(id);
   if (!def) return null;
-  const stock = (def.inventory ?? [])
+  const stock = pricedShop(def, itemId => content.getItem(itemId)).inventory
     .filter(line => !!content.getItem(line.itemId))
     .map(line => ({ itemId: line.itemId, price: line.price }));
   const hires = (def.henchmanIds ?? []).flatMap(henchmanId => {

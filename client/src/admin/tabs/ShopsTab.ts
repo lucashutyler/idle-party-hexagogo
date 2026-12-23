@@ -1,7 +1,7 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import type { HenchmanDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
-import { ARTISAN_MAX_UPGRADE, ENHANCE_ACTION_LABELS } from '@idle-party-rpg/shared';
+import { ARTISAN_MAX_UPGRADE, ENHANCE_ACTION_LABELS, markupPrice } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
@@ -71,7 +71,7 @@ export class ShopsTab implements Tab {
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
-    const priceMap = new Map<string, number>();
+    const priceMap = new Map<string, number | undefined>();
     const inShop = new Set<string>();
     for (const si of s.inventory) { priceMap.set(si.itemId, si.price); inShop.add(si.itemId); }
 
@@ -93,14 +93,15 @@ export class ShopsTab implements Tab {
 
     const itemRows = items.map(item => {
       const checked = inShop.has(item.id);
-      const price = priceMap.get(item.id) ?? (item.value ?? 1);
+      const price = checked ? priceMap.get(item.id) ?? '' : item.value ?? 1;
+      const computed = s.markupPercent === undefined ? '' : markupPrice(item, s.markupPercent);
       return `
         <div class="admin-shop-row" data-item-name="${escapeHtml(item.name.toLowerCase())}">
           <label class="admin-checkbox">
             <input type="checkbox" class="shf-item-check" value="${item.id}" ${checked ? 'checked' : ''}>
             ${escapeHtml(item.name)}
           </label>
-          <label>Price <input type="number" class="shf-item-price" data-item-id="${item.id}" value="${price}" min="0"></label>
+          <label>Price <input type="number" class="shf-item-price" data-item-id="${item.id}" value="${price}" placeholder="${computed}" min="0"></label>
         </div>
       `;
     }).join('');
@@ -160,7 +161,7 @@ export class ShopsTab implements Tab {
     this.wireHenchmanFilter(root);
 
     root.querySelector('#shf-cancel')?.addEventListener('click', modal.close);
-    root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, ctx, modal.close));
+    root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, s, ctx, modal.close));
   }
 
   private wireItemFilter(root: HTMLElement): void {
@@ -254,7 +255,7 @@ export class ShopsTab implements Tab {
     apply();
   }
 
-  private async saveForm(root: HTMLElement, ctx: AdminContext, close: () => void): Promise<void> {
+  private async saveForm(root: HTMLElement, { markupPercent, buybackPercent }: ShopDefinition, ctx: AdminContext, close: () => void): Promise<void> {
     const existingId = (root.querySelector('#shf-id') as HTMLInputElement).value.trim();
     const name = (root.querySelector('#shf-name') as HTMLInputElement).value.trim();
     if (!name) { alert('Name is required.'); return; }
@@ -265,8 +266,8 @@ export class ShopsTab implements Tab {
       if (cb.checked) {
         const itemId = cb.value;
         const priceInput = root.querySelector(`.shf-item-price[data-item-id="${itemId}"]`) as HTMLInputElement;
-        const price = parseInt(priceInput?.value) || 1;
-        inventory.push({ itemId, price });
+        const onMarkup = markupPercent !== undefined && priceInput?.value.trim() === '';
+        inventory.push(onMarkup ? { itemId } : { itemId, price: parseInt(priceInput?.value) || 1 });
       }
     });
 
@@ -287,6 +288,7 @@ export class ShopsTab implements Tab {
       id, name, inventory,
       henchmanIds: henchmanIds.length > 0 ? henchmanIds : undefined,
       services: services.length > 0 ? services : undefined,
+      markupPercent, buybackPercent,
     };
     try {
       const data = await putAdmin<{ shops: Record<string, ShopDefinition> }>(

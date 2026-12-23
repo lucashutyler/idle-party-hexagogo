@@ -1,7 +1,7 @@
 import { OFFLINE_NOTICE, isUnreadRefusal, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
-import type { SellLine, ShopDefinition, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
+import type { SellLine, PricedShop, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
 import {
   getUnequippedCount,
   listUnequippedEntries,
@@ -323,7 +323,7 @@ export class ShopPopup {
     this.selected = new Set(saleLines(state, this.selected).map(line => line.itemId));
   }
 
-  private renderKey(state: ServerStateMessage, shop: ShopDefinition, offers: HenchmanOffer[]): string {
+  private renderKey(state: ServerStateMessage, shop: PricedShop, offers: HenchmanOffer[]): string {
     const char = state.character;
     const view = this.view;
     return JSON.stringify({
@@ -542,7 +542,7 @@ export class ShopPopup {
   }
 
   /** Render the main grid view (buy / sell item list, or the hire list). */
-  private renderGrid(state: ServerStateMessage, shop: ShopDefinition): void {
+  private renderGrid(state: ServerStateMessage, shop: PricedShop): void {
     const char = state.character;
     if (!char) return;
     const itemDefs = state.itemDefinitions ?? {};
@@ -660,7 +660,7 @@ export class ShopPopup {
   }
 
   /** What the class can use first; the authored order holds within each group. */
-  private static buyOrder(shop: ShopDefinition, itemDefs: Record<string, ItemDefinition>, className: string): ShopDefinition['inventory'] {
+  private static buyOrder(shop: PricedShop, itemDefs: Record<string, ItemDefinition>, className: string): PricedShop['inventory'] {
     const usable = (itemId: string) => {
       const def = itemDefs[itemId];
       return !def?.equipSlot || canClassEquipItem(def, className);
@@ -668,7 +668,7 @@ export class ShopPopup {
     return [...shop.inventory.filter(si => usable(si.itemId)), ...shop.inventory.filter(si => !usable(si.itemId))];
   }
 
-  private renderBuyItems(shop: ShopDefinition, itemDefs: Record<string, ItemDefinition>, className: string, gold: number): string {
+  private renderBuyItems(shop: PricedShop, itemDefs: Record<string, ItemDefinition>, className: string, gold: number): string {
     return ShopPopup.buyOrder(shop, itemDefs, className).map(si => {
       const tooDear = si.price > gold;
       const price = `<span class="shop-item-price${tooDear ? ' unaffordable' : ''}">${si.price}g</span><span class="visually-hidden shop-item-short"${tooDear ? '' : ' hidden'}>not enough gold</span>`;
@@ -718,7 +718,7 @@ export class ShopPopup {
     }).join('');
   }
 
-  private renderServices(shop: ShopDefinition, state: ServerStateMessage): string {
+  private renderServices(shop: PricedShop, state: ServerStateMessage): string {
     const gold = state.character?.gold ?? 0;
     const rows = (shop.services ?? []).map(service => {
       const recipe = state.shopServiceRecipes?.[service.recipeId];
@@ -748,7 +748,7 @@ export class ShopPopup {
     return rows || '<div class="shop-empty">The artisan has nothing to offer right now</div>';
   }
 
-  private openServicePicker(shop: ShopDefinition, recipe: RecipeDefinition, price: number): void {
+  private openServicePicker(shop: PricedShop, recipe: RecipeDefinition, price: number): void {
     const state = this.gameClient.lastState;
     const char = state?.character;
     if (!state || !char) return;
@@ -887,7 +887,7 @@ export class ShopPopup {
   private renderBuyDetail(
     view: { itemId: string; price: number; qty: number },
     state: ServerStateMessage,
-    shop: ShopDefinition,
+    shop: PricedShop,
   ): void {
     const char = state.character;
     const itemDefs = state.itemDefinitions ?? {};
@@ -984,7 +984,7 @@ export class ShopPopup {
     view: { itemId: string; qty: number },
     max: number,
     state: ServerStateMessage,
-    shop: ShopDefinition,
+    shop: PricedShop,
   ): void {
     const char = state.character;
     const itemDefs = state.itemDefinitions ?? {};

@@ -4,9 +4,9 @@ import {
   ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES,
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
-  MENTORING_RULE_INFO, MENTORING_RULE_KEYS,
+  ECONOMY_RULE_INFO, MENTORING_RULE_INFO,
 } from '@idle-party-rpg/shared';
-import type { DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
+import type { WholeRuleInfo, DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
@@ -92,11 +92,12 @@ function guildWarSettingSchema(key: keyof GuildWarSettings): z.ZodType {
   return value.nullish().describe(`${info.description} Default ${GUILD_WAR_DEFAULTS[key]}.`);
 }
 
+const rulesPatchSchema = (info: Readonly<Record<string, WholeRuleInfo>>) => z.strictObject(Object.fromEntries(
+  Object.entries(info).map(([key, { min, max, description }]) => [key, z.number().int().min(min).max(max).optional().describe(description)]))).nullish();
+
 const GAME_RULES_PATCH_SCHEMA = z.object({
-  mentoring: z.strictObject(Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
-    const { min, max, description } = MENTORING_RULE_INFO[key];
-    return [key, z.number().int().min(min).max(max).optional().describe(description)];
-  }))).nullish().describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
+  mentoring: rulesPatchSchema(MENTORING_RULE_INFO).describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
+  economy: rulesPatchSchema(ECONOMY_RULE_INFO).describe('What selling pays. null turns it off, so everything sells for its full value.'),
 }).catchall(z.null());
 
 const GUILD_WAR_SETTINGS_SCHEMA = z.strictObject(Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => [key, guildWarSettingSchema(key)])));
