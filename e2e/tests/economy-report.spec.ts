@@ -2,7 +2,7 @@ import { ADMIN_EMAIL } from '../world';
 import type { OutcomePriceRow, OutcomeReport } from '../../shared/src/systems/OutcomeTypes';
 import { expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, signInByApi, test } from './fixtures';
 
-/** A world this young has no history, and other tests move gold in it, so amounts are put into the server's own report. */
+/** A world this young has no history, so days and prices are put into the server's own report. Gold that other tests earned is taken out. */
 function withHistory(report: OutcomeReport): OutcomeReport {
   const days = report.gold.daily.map(({ day }) => day);
   const vest = (i: number): number | null => (i % 7 === 3 ? null : 400 + i * 12 + (i % 3) * 40);
@@ -11,7 +11,7 @@ function withHistory(report: OutcomeReport): OutcomeReport {
   });
   return {
     ...report,
-    totals: report.totals.map(t => (t.id === 'gold_fights' ? { ...t, count: 90_000, previous: 70_000 } : t.id === 'gold_spent' ? { ...t, count: 56_000, previous: 30_000 } : { ...t, count: 0, previous: 0 })),
+    totals: report.totals.map(t => (t.id === 'gold_fights' ? { ...t, count: 90_000, previous: 70_000 } : t.id === 'gold_spent' ? { ...t, count: 56_000, previous: 30_000 } : t.id.startsWith('gold_') ? { ...t, count: 0, previous: 0 } : t)),
     gold: { ...report.gold, daily: days.map((day, i) => ({ day, made: 3000 + i * 20, spent: 1800 + (i % 5) * 700, refunded: 0 })), held: { purses: 812_345, banks: 120_000, mail: 4_500, trades: 900, tips: 60 } },
     market: {
       daily: days.map((day, i) => ({ day, sales: i % 4, gold: (i % 4) * 700, fees: (i % 4) * 35 })),
