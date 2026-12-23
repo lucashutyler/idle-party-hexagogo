@@ -542,7 +542,7 @@ export class CharItemsScreen implements Screen {
       el.classList.add(this.canUse(def) ? 'item-drop-ok' : 'item-drop-blocked');
     }
     const kept = this.questKeptItemIds.has(itemId);
-    this.sellZone.textContent = kept ? 'Needed for a quest' : `Drop here to sell (${itemSellValue(def)}g each)`;
+    this.sellZone.textContent = kept ? 'Needed for a quest' : `Drop here to sell (${this.sellPrice(def)}g each)`;
     this.sellZone.classList.toggle('item-drop-ok', !kept);
     this.sellZone.hidden = false;
   }
@@ -637,6 +637,7 @@ export class CharItemsScreen implements Screen {
     if (!char) return;
 
     this.noteItemDefinitions(state.itemDefinitions ?? {});
+    this.patchSellLabel();
     this.setDefs = state.setDefinitions ?? {};
     this.lastEquipment = { ...char.equipment };
     this.lastInventory = { ...char.inventory };
@@ -1578,7 +1579,7 @@ export class CharItemsScreen implements Screen {
       if (this.questKeptItemIds.has(itemId)) {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
-        actionsHtml += `<button class="popup-action-sell">Sell (${itemSellValue(def)}g each)</button>`;
+        actionsHtml += `<button class="popup-action-sell" data-item="${escapeHtml(itemId)}">${this.sellLabel(def)}</button>`;
         if (count > 0 && canSalvage(def, this.itemDefs)) actionsHtml += '<button class="popup-action-salvage">Salvage</button>';
         actionsHtml += `<button class="popup-action-destroy danger" data-item="${escapeHtml(itemId)}" data-max="${count}">Destroy</button>`;
       }
@@ -1734,7 +1735,23 @@ export class CharItemsScreen implements Screen {
     if (go) this.gameClient.sendUsePortal(itemId);
   }
 
+  private sellLabel(def: ItemDefinition): string {
+    return `Sell (${this.sellPrice(def)}g each)`;
+  }
+
+  /** The rate moves with the party while an item's window is open. */
+  private patchSellLabel(): void {
+    const button = this.modalOverlay.querySelector<HTMLElement>('.popup-action-sell');
+    const def = this.itemDefs[button?.dataset.item ?? ''];
+    if (button && def && button.textContent !== this.sellLabel(def)) button.textContent = this.sellLabel(def);
+  }
+
+  private sellPrice(def: ItemDefinition): number {
+    return itemSellValue(def, this.gameClient.lastState?.sellPercent);
+  }
+
   private startSell(itemId: string, def: ItemDefinition, onCancel: () => void): void {
+    const seenPercent = this.gameClient.lastState?.sellPercent ?? 100;
     const loadoutItems = new Set((this.gameClient.lastState?.character?.loadouts ?? []).flatMap(l => Object.values(l.equipment)));
     const warning = itemWarning(itemId, def, loadoutItems, getEquippedItemIds(this.lastEquipment));
     this.showCountModal({
@@ -1742,9 +1759,9 @@ export class CharItemsScreen implements Screen {
       max: this.lastInventory[itemId] ?? 0,
       verb: 'Sell',
       danger: warning !== null,
-      unitGold: itemSellValue(def),
+      unitGold: itemSellValue(def, seenPercent),
       warning: warning ? `${warning}. You can't get sold items back.` : undefined,
-      onConfirm: (n) => this.whenNotQuestKept(itemId, () => this.gameClient.sendShopSell(itemId, n)),
+      onConfirm: (n) => this.whenNotQuestKept(itemId, () => this.gameClient.sendShopSell(itemId, n, seenPercent)),
       onCancel,
     });
   }

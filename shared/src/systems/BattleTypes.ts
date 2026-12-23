@@ -5,7 +5,7 @@ import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import type { ClientRequestDungeonRecordsMessage, ServerDungeonRecordsMessage } from './DungeonRecordTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
-import type { ShopDefinition } from './ShopTypes.js';
+import type { PricedShop } from './ShopTypes.js';
 import type { HenchmanOffer } from './HenchmanTypes.js';
 import type { RecipeDefinition, CraftQueueState, ActiveJobProgress, EnhanceChoice } from './CraftingTypes.js';
 import type { ClientCommissionRequestMessage, ClientCommissionRespondMessage, ClientCommissionWithdrawMessage } from './CommissionTypes.js';
@@ -227,7 +227,11 @@ export interface ServerStateMessage {
   /** Set definitions for sets that include items the player owns. */
   setDefinitions?: Record<string, SetDefinition>;
   /** Shop definition for the player's current room (if any). */
-  shopDefinition?: ShopDefinition;
+  shopDefinition?: PricedShop;
+  /** What selling pays right here, as a percent of an item's value. Absent: 100. */
+  sellPercent?: number;
+  /** What it pays away from this shop. Absent: the same as here. */
+  bagSellPercent?: number;
   /** The recipes behind the current shop's artisan services, by id. */
   shopServiceRecipes?: Record<string, RecipeDefinition>;
   /** Henchmen the current room's shop offers for hire. */
@@ -511,7 +515,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'harvest_refused' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'harvest_refused' | 'sale_repriced' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -630,18 +634,24 @@ export interface ClientSetAutoRunMessage {
 export interface ClientShopBuyMessage {
   type: 'shop_buy';
   itemId: string;
+  /** The price the player was shown. A purchase that would now cost more is refused. */
+  seenPrice?: number;
 }
 
 export interface ClientShopSellMessage {
   type: 'shop_sell';
   itemId: string;
   quantity: number;
+  /** The `sellPercent` the player was shown. A sale that would now pay less is refused. */
+  seenPercent?: number;
 }
 
 /** Sells every line or none. */
 export interface ClientShopSellManyMessage {
   type: 'shop_sell_many';
   lines: import('./ItemTypes.js').SellLine[];
+  /** As for `shop_sell`. */
+  seenPercent?: number;
 }
 
 /** Break copies in the bags down for materials. */

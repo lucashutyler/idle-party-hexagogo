@@ -1,4 +1,5 @@
-import { isFields, isWhole, unknownFields } from './FieldChecks.js';
+import { wholeRuleProblems } from './FieldChecks.js';
+import type { WholeRuleInfo } from './FieldChecks.js';
 import { MAX_MENTOR_XP_PERCENT } from './FightModifiers.js';
 import type { MonsterInstance } from './MonsterTypes.js';
 
@@ -15,7 +16,7 @@ const MIN_MENTOR_LEAD = 5;
 export const MENTOR_FIGHT_REACH = 5;
 const MAX_NEWCOMER_LEVEL = 200;
 
-export interface MentoringRuleInfo { label: string; description: string; min: number; max: number }
+export type MentoringRuleInfo = WholeRuleInfo;
 
 /** Every number with its bounds, for the checks, the World Manager form and the MCP schema. All are whole. */
 export const MENTORING_RULE_INFO: Readonly<Record<keyof MentoringRules, MentoringRuleInfo>> = {
@@ -33,12 +34,7 @@ export const MENTORING_RULE_INFO: Readonly<Record<keyof MentoringRules, Mentorin
 export const MENTORING_RULE_KEYS = Object.keys(MENTORING_RULE_INFO) as (keyof MentoringRules)[];
 
 export function mentoringProblems(raw: unknown): string[] {
-  if (!isFields(raw)) return ['must be an object.'];
-  const problems = unknownFields(raw, MENTORING_RULE_KEYS, 'It');
-  for (const key of MENTORING_RULE_KEYS) {
-    const { min, max } = MENTORING_RULE_INFO[key];
-    if (!isWhole(raw[key], min, max)) problems.push(`${key} must be a whole number from ${min} to ${max}.`);
-  }
+  const problems = wholeRuleProblems(raw, MENTORING_RULE_INFO);
   if (problems.length > 0) return problems;
   const { mentorMinLevel, newcomerMaxLevel } = raw as unknown as MentoringRules;
   return mentorMinLevel >= newcomerMaxLevel + MIN_MENTOR_LEAD ? [] : [`mentorMinLevel must be at least ${MIN_MENTOR_LEAD} above newcomerMaxLevel.`];

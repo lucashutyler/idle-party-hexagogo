@@ -6,6 +6,7 @@ import type { ItemDefinition } from './ItemTypes.js';
 import type { MonsterDefinition } from './MonsterTypes.js';
 import type { QuestDefinition } from './QuestTypes.js';
 import type { RecipeDefinition } from './CraftingTypes.js';
+import { pricedShop } from './ShopTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
 
 export type ItemSourceKind = 'monster' | 'dungeon' | 'shop' | 'recipe' | 'quest' | 'salvage' | 'harvest';
@@ -58,8 +59,10 @@ export function indexItemSources(content: ItemSourceContent): Map<string, ItemSo
       add(itemId, { kind: 'dungeon', id, name, chance, minQty, maxQty });
     }
   }
-  for (const { id, name, inventory } of content.shops) {
-    for (const { itemId, price } of inventory ?? []) add(itemId, { kind: 'shop', id, name, price });
+  const items = new Map(Array.from(content.items, item => [item.id, item]));
+  for (const shop of content.shops) {
+    const { id, name, inventory } = pricedShop(shop, itemId => items.get(itemId));
+    for (const { itemId, price } of inventory) add(itemId, { kind: 'shop', id, name, price });
   }
   for (const { id, name, result } of content.recipes) {
     if (result) add(result.itemId, { kind: 'recipe', id, name, minQty: result.quantity, maxQty: result.quantity });
@@ -69,7 +72,7 @@ export function indexItemSources(content: ItemSourceContent): Map<string, ItemSo
       if (reward.kind === 'item') add(reward.itemId, { kind: 'quest', id, name, minQty: reward.quantity, maxQty: reward.quantity });
     }
   }
-  for (const { id, name, salvage } of content.items) {
+  for (const { id, name, salvage } of items.values()) {
     for (const { itemId, quantity, chance = 1 } of salvage ?? []) {
       add(itemId, { kind: 'salvage', id, name, chance, minQty: quantity, maxQty: quantity });
     }

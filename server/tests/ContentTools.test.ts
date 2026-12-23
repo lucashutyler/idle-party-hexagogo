@@ -86,6 +86,8 @@ describe('diffSnapshots', () => {
       if (type === 'world' || type === 'guildWar') continue;
       if (type === 'gameRules') {
         const off = { ...before, gameRules: { mentoring: null } };
+        const economy = { ...before, gameRules: { ...before.gameRules, economy: { bagSalePercent: 25 } } };
+        expect(diffSnapshots(before, economy)).toMatchObject([{ type, added: 1, removed: 0, changed: 0, entries: [{ id: 'economy', name: 'Economy' }] }]);
         expect(diffSnapshots(off, before)).toMatchObject([{ type, added: 1, removed: 0, changed: 0, entries: [{ id: 'mentoring', name: 'Mentoring' }] }]);
         expect(diffSnapshots(before, off)).toMatchObject([{ type, added: 0, removed: 1, changed: 0 }]);
         continue;
@@ -226,6 +228,18 @@ describe('content advice', () => {
     const [encounter] = snapshot.encounters!;
     Object.assign(encounter, { type: 'random', monsterPool: [{ monsterId: snapshot.monsters[0].id, min: 1, max: 1e17 }] });
     expect(await rules(snapshot)).toEqual({ 'encounter-count-unusable': [encounter.id] });
+  });
+
+  it('points out a shop whose price is below what the item sells back for', async () => {
+    const snapshot = makeSnapshot();
+    const [stall] = snapshot.shops!;
+    snapshot.items[0].value = 100;
+    stall.inventory = [{ itemId: snapshot.items[0].id, price: 50 }];
+    expect((await rules(snapshot))['shop-price-below-value']).toEqual(['stall']);
+    snapshot.gameRules = { economy: { bagSalePercent: 25 } };
+    expect(await rules(snapshot)).not.toHaveProperty('shop-price-below-value');
+    snapshot.shops!.push({ id: 'other', name: 'Other', inventory: [], buybackPercent: 60 });
+    expect((await rules(snapshot))['shop-price-below-value']).toEqual(['stall']);
   });
 
   it('names what nothing uses, what has no price and what drops nothing', async () => {

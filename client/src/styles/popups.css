@@ -1054,6 +1054,13 @@ div.quest-log-step {
 .shop-toggle .shop-toggle-btn {
   min-height: 44px;
 }
+.shop-sell-rate {
+  flex: none;
+  margin-bottom: 8px;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  color: var(--text-2);
+}
 .shop-items-grid,
 .shop-hire-list {
   flex: 1 1 auto;

@@ -8,10 +8,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -74,6 +74,10 @@ export const GUILD_LEVELS = {
 /** Level 3, with 3 points. */
 const GUILD_XP = 4_250;
 export const GUILD_XP_TODAY = 1_120;
+/** Worth enough that each rate pays a different amount for it. */
+export const CROWN = { id: 'e2e_crown', name: 'Crown of the Forgotten Harbormaster', value: 90 };
+export const BAG_SALE_PERCENT = 25;
+export const BUYBACK_PERCENT = 50;
 
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
@@ -146,7 +150,7 @@ export function writePlayers(dataDir: string): void {
           className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
-            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
+            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
         ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : {}),
         ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
@@ -257,13 +261,14 @@ export async function writeContent(): Promise<void> {
   await put(`encounters/${ELEMENT_WOLF}`, { id: ELEMENT_WOLF, name: 'Test Wolf', type: 'random', roomMax: 1, monsterPool: [{ monsterId: ELEMENT_WOLF, min: 1, max: 1 }] });
   await put('monsters/e2e_husk', { id: 'e2e_husk', name: 'Straw Husk', hp: 20, damage: 1, damageType: 'physical', xp: 0, goldMin: 1, goldMax: 1, level: 1 });
   await put('encounters/e2e_husk', { id: 'e2e_husk', name: 'Test Husk', type: 'random', roomMax: 1, monsterPool: [{ monsterId: 'e2e_husk', min: 1, max: 1 }] });
-  await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin', price: 20 }, { itemId: 'iron_battleaxe', price: 99999 }] });
+  await put(`items/${CROWN.id}`, { ...CROWN, rarity: 'common' });
+  await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', markupPercent: 2000, buybackPercent: BUYBACK_PERCENT, inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin' }, { itemId: 'iron_battleaxe', price: 99999 }] });
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   await put(`themes/${TEST_THEME.id}`, TEST_THEME);
-  await put('game-rules', { mentoring: MENTORING, guildLevels: GUILD_LEVELS });
+  await put('game-rules', { mentoring: MENTORING, economy: { bagSalePercent: BAG_SALE_PERCENT }, guildLevels: GUILD_LEVELS });
   await put('tile-types/e2e_forge', { id: 'e2e_forge', name: 'Old Dwarven Smelting Hall', icon: '🔥', color: '#883300', traversable: true });
   await put('recipes/e2e_vest', {
     id: 'e2e_vest', name: 'Vest from the Forge', durationSeconds: 600, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'leather_vest', quantity: 1 },

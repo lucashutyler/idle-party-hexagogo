@@ -20,6 +20,9 @@ import {
   activeGuildLevels,
   guildPointsAt,
   themeProblems,
+  activeEconomy,
+  itemSellValue,
+  salePercent,
 } from '@idle-party-rpg/shared';
 import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
@@ -62,6 +65,12 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
     monsters.filter(m => new Set(m.resistances?.map(r => r.damageType)).size < (m.resistances?.length ?? 0)));
   add('skill-type-ignores-resistances', 'skills', 'Skills with a damage type whose damage ignores resistances, so no weakness adds to it',
     skills.filter(s => s.damageType !== undefined && ignoresResistances(s)));
+
+  const economy = activeEconomy(snapshot.gameRules);
+  const bestSalePercent = Math.max(salePercent(economy), ...shops.map(shop => salePercent(economy, shop)));
+  const resaleGold = new Map(items.map(item => [item.id, itemSellValue(item, bestSalePercent)]));
+  add('shop-price-below-value', 'shops', 'Shops that sell something for less than it sells back for, so players can make gold from nothing',
+    shops.filter(s => s.inventory.some(line => typeof line.price === 'number' && line.price < (resaleGold.get(line.itemId) ?? 0))));
 
   const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items, tileTypes: snapshot.tileTypes ?? [], rooms: world.tiles });
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));

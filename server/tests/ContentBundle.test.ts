@@ -121,6 +121,14 @@ describe('themes', () => {
   });
 });
 
+describe('shop prices', () => {
+  it('travel with their percents and with lines that have no price of their own', async () => {
+    const shop = { id: 'stall', name: 'Stall', inventory: [{ itemId: 'blade' }, { itemId: 'blade', price: 9 }], markupPercent: 400, buybackPercent: 40 };
+    expect((await unpack((_b, c) => { c.shops = [shop]; })).content.shops).toEqual([shop]);
+    await refusal((_b, c) => { c.shops = [{ ...shop, markupPercent: 'lots' as never }]; }).toThrow('markupPercent');
+  });
+});
+
 describe('game rules', () => {
   const mentoring = { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
   const importing = (gameRules: unknown, gameVersion?: string) => unpack((b, c) => {
@@ -130,12 +138,18 @@ describe('game rules', () => {
   const KEEPS = expect.stringContaining('keeps the ones that are live');
 
   it('travel with the sections that are off, so an import can turn one off', async () => {
-    const on = await importing({ mentoring, guildLevels: GUILD_LEVELS });
-    expect(on.content.gameRules).toEqual({ mentoring, guildLevels: GUILD_LEVELS });
+    const on = await importing({ mentoring, economy: { bagSalePercent: 25 }, guildLevels: GUILD_LEVELS });
+    expect(on.content.gameRules).toEqual({ mentoring, economy: { bagSalePercent: 25 }, guildLevels: GUILD_LEVELS });
     expect(on.warnings).not.toContainEqual(KEEPS);
-    const off = await importing({ mentoring: null, guildLevels: null });
-    expect(off.content.gameRules).toEqual({ mentoring: null, guildLevels: null });
+    const off = await importing({ mentoring: null, economy: null, guildLevels: null });
+    expect(off.content.gameRules).toEqual({ mentoring: null, economy: null, guildLevels: null });
     expect(off.warnings).not.toContainEqual(KEEPS);
+  });
+
+  it('from a build without the economy, keep the live economy and say so', async () => {
+    const { content, warnings } = await importing({ mentoring });
+    expect(content.gameRules).not.toHaveProperty('economy');
+    expect(warnings).toContainEqual(KEEPS);
   });
 
   it('missing from an older file, keep the live ones and say so', async () => {

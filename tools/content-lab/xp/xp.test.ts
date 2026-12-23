@@ -15,7 +15,7 @@ import { createEvaluator, monsterInfoOf } from './evaluator.js';
 import type { EvaluatorEnv } from './evaluator.js';
 import { runFight } from './fight.js';
 import { annotateTables, computeReach, memberReaches } from './gates.js';
-import { FightGold, applyGoldFactors, dropShare, expectedSplitCoin, floorRewardValue, goldFactors, goldStops, itemSaleValue, loopRunGold, monsterDropValue } from './gold.js';
+import { FightGold, applyGoldFactors, bagSalePercent, dropShare, expectedSplitCoin, floorRewardValue, goldFactors, goldStops, itemSaleValue, loopRunGold, monsterDropValue } from './gold.js';
 import { compareLayouts, coverOfStops, effectiveNumber, layoutSpread } from './layouts.js';
 import type { SpreadRow } from './layouts.js';
 import { readCard, readCards, renderLeaderboard } from './leaderboard.js';
@@ -2640,6 +2640,10 @@ describe('gold arithmetic', () => {
   it('sells at value, 1 where an item has none, and an item the content lacks for nothing', () => {
     const items = { a: { value: 5 }, b: {}, free: { value: 0 } } as unknown as XpSnapshot['items'];
     expect([itemSaleValue(items, 'a'), itemSaleValue(items, 'b'), itemSaleValue(items, 'free'), itemSaleValue(items, 'gone')]).toEqual([5, 1, 0, 0]);
+    const percent = bagSalePercent({ gameRules: { economy: { bagSalePercent: 25 } } });
+    expect([bagSalePercent({}), percent, itemSaleValue({ vase: { value: 90 } }, 'vase', percent), itemSaleValue(items, 'a', percent), itemSaleValue(items, 'free', percent)]).toEqual([100, 25, 22, 1, 0]);
+    expect(floorRewardValue({ rewards: [{ itemId: 'vase', chance: 0.5 }] }, 'Knight', { vase: { value: 90 } }, percent)).toBe(11);
+    expect(new FightGold(['rat'], { monsters: { rat: { drops: [{ itemId: 'vase', chance: 1 }] } }, items: { vase: { value: 90 } }, gameRules: { economy: { bagSalePercent: 25 } } } as unknown as XpSnapshot, { paceDropChance: (_pace: unknown, chance: number) => chance }, 1).dropValues(['Knight'], [])[0][0]).toBe(22);
   });
 
   it('walks a run floor by floor: a loss ends it, and only a won floor rolls its rewards', () => {

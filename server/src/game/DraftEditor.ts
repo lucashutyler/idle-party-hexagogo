@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, guildLevelsProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
+import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, guildLevelsProblems, mapsWithout, roomRewarding, shopPriceProblems } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -363,6 +363,8 @@ export class DraftEditor {
   // --- Shop CRUD ---
 
   private upsertShopCore(snapshot: ContentSnapshot, shop: ShopDefinition): string | null {
+    const problems = shopPriceProblems(shop);
+    if (problems.length > 0) return `Shop '${shop.id}' ${problems.join(' ')}`;
     if (!snapshot.shops) snapshot.shops = [];
     const idx = snapshot.shops.findIndex(s => s.id === shop.id);
     if (idx >= 0) snapshot.shops[idx] = shop; else snapshot.shops.push(shop);
@@ -371,7 +373,8 @@ export class DraftEditor {
 
   upsertShop(versionId: string, shop: ShopDefinition): Promise<DraftResult<ShopDefinition>> {
     return this.editDraft<DraftResult<ShopDefinition>>(versionId, async snapshot => {
-      this.upsertShopCore(snapshot, shop);
+      const err = this.upsertShopCore(snapshot, shop);
+      if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: snapshot.shops ?? [] };
     });

@@ -319,8 +319,11 @@ export {
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
 
 // Game rules (world-wide numbers)
-export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeGuildLevels, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
+export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeEconomy, activeGuildLevels, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
 export type { GameRules, GameRulesIssue, GameRulesSection } from './systems/GameRules.js';
+export { ECONOMY_RULE_INFO, ECONOMY_RULE_KEYS, economyProblems, salePercent } from './systems/Economy.js';
+export type { EconomyRules } from './systems/Economy.js';
+export type { WholeRuleInfo } from './systems/FieldChecks.js';
 export { MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MENTOR_FIGHT_REACH, mentorXpPercent, mentoringProblems } from './systems/Mentoring.js';
 export type { ClientMentoring, ClientSetMentorMessage, MentoringRuleInfo, MentoringRules } from './systems/Mentoring.js';
 
@@ -785,8 +788,10 @@ export type {
   ShopService,
   ShopDefinition,
   ShopSummary,
+  PricedShop,
+  PricedShopItem,
 } from './systems/ShopTypes.js';
-export { toShopSummary } from './systems/ShopTypes.js';
+export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopPriceProblems, toShopSummary } from './systems/ShopTypes.js';
 
 export type {
   HenchmanDefinition,

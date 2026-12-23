@@ -5,9 +5,9 @@ import {
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME,
-  MAX_GUILD_PERK_REQUIRES, MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MONSTER_TIERS,
+  MAX_GUILD_PERK_REQUIRES, ECONOMY_RULE_INFO, MENTORING_RULE_INFO, MONSTER_TIERS,
 } from '@idle-party-rpg/shared';
-import type { DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
+import type { WholeRuleInfo, DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
@@ -112,11 +112,12 @@ const GUILD_PERK_SCHEMA = z.strictObject({
   ]),
 });
 
+const rulesPatchSchema = (info: Readonly<Record<string, WholeRuleInfo>>) => z.strictObject(Object.fromEntries(
+  Object.entries(info).map(([key, { min, max, description }]) => [key, z.number().int().min(min).max(max).optional().describe(description)]))).nullish();
+
 const GAME_RULES_PATCH_SCHEMA = z.object({
-  mentoring: z.strictObject(Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
-    const { min, max, description } = MENTORING_RULE_INFO[key];
-    return [key, z.number().int().min(min).max(max).optional().describe(description)];
-  }))).nullish().describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
+  mentoring: rulesPatchSchema(MENTORING_RULE_INFO).describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
+  economy: rulesPatchSchema(ECONOMY_RULE_INFO).describe('What selling pays. null turns it off, so everything sells for its full value.'),
   guildLevels: z.strictObject({
     killXp: z.strictObject(Object.fromEntries(MONSTER_TIERS.map(tier => [tier, guildLevelNumber('killXp').optional()]))).optional().describe('By monster tier; a tier left out gives nothing. Replaced whole.'),
     clearXp: guildLevelNumber('clearXp').optional(),

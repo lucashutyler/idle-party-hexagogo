@@ -31,7 +31,7 @@ let server: Server;
 let base: string;
 
 const RULES = { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
-const OFF = { mentoring: null, guildLevels: null };
+const OFF = { mentoring: null, economy: null, guildLevels: null };
 
 beforeAll(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -125,6 +125,7 @@ describe('over MCP', () => {
 
   it.each([
     { taxes: {} }, { taxes: null }, { mentoring: { ...RULES, bonus: 1 } }, { mentoring: { ...RULES, xpPercent: 26 } }, { mentoring: { xpPercent: 5 } }, { mentoring: { ...RULES, mentorMinLevel: 12 } },
+    { economy: { bagSalePercent: 0 } }, { economy: { bagSalePercent: 101 } }, { economy: {} }, { economy: { bagSalePercent: 25, tax: 1 } },
   ])('refuses %j and changes nothing', async patch => {
     expect(await call('set_game_rules', { versionId, patch })).toHaveProperty('error');
     expect((await draft()).gameRules).toEqual(OFF);
@@ -136,9 +137,17 @@ describe('over MCP', () => {
     expect(Object.keys(schema.sections)).toEqual(Object.keys(live().getGameRules()));
     expect(Object.keys(schema.sections.mentoring.fields)).toEqual(Object.keys(RULES));
     expect(Object.keys(schema.sections.guildLevels.fields)).toEqual(Object.keys(GUILD_LEVELS));
-    for (const example of ['set_game_rules', 'changeOneNumber', 'turnOff', 'guildLevels', 'changeGuildDailyCap']) {
+    expect(Object.keys(schema.sections.economy.fields)).toEqual(['bagSalePercent']);
+    for (const example of ['set_game_rules', 'changeOneNumber', 'turnOff', 'guildLevels', 'changeGuildDailyCap', 'salePrices']) {
       expect(await call('set_game_rules', { ...schema.examples[example], versionId }), example).toMatchObject({ success: true });
     }
+  });
+
+  it('change one section and leave the other', async () => {
+    await call('set_game_rules', { versionId, patch: { mentoring: RULES } });
+    expect(await call('set_game_rules', { versionId, patch: { economy: { bagSalePercent: 25 } } })).toMatchObject({ gameRules: { mentoring: RULES, economy: { bagSalePercent: 25 } } });
+    await call('set_game_rules', { versionId, patch: { mentoring: null } });
+    expect((await draft()).gameRules).toEqual({ ...OFF, economy: { bagSalePercent: 25 } });
   });
 
   it('answers for a version that isn\'t there', async () => {
@@ -223,6 +232,34 @@ describe('over REST', () => {
   });
 });
 
+describe('shop prices', () => {
+  const store = (extra: Record<string, unknown>) => ({ id: 'store', name: 'Store', inventory: [{ itemId: 'rope' }], ...extra });
+  const shopProblems = async () => modules.findContentIssues(await draft()).filter(issue => issue.type === 'shops' && issue.id === 'store').map(issue => issue.message);
+
+  it('are authored over MCP as its example shows, and checked', async () => {
+    const { example } = await call('get_content_schema', { type: 'shops' });
+    expect(await call('upsert_content', { versionId, type: 'shops', entry: example })).toMatchObject({ success: true });
+    expect((await draft()).shops).toContainEqual(example);
+    expect(await call('upsert_content', { versionId, type: 'shops', entry: store({}) })).toMatchObject({ error: expect.stringContaining('markupPercent') });
+    expect(await call('upsert_content', { versionId, type: 'shops', entry: store({ markupPercent: 50 }) })).toHaveProperty('error');
+    expect(await shopProblems()).toEqual([]);
+    const snapshot = await draft();
+    snapshot.shops!.push(store({ buybackPercent: 900 }));
+    expect(modules.findContentIssues(snapshot).filter(issue => issue.id === 'store').map(issue => issue.message)).toEqual(expect.arrayContaining([
+      expect.stringContaining('buybackPercent'), expect.stringContaining('no price'),
+    ]));
+  });
+
+  it('are authored over REST, live and in a draft', async () => {
+    const good = store({ markupPercent: 400, buybackPercent: 40 });
+    for (const query of ['', `?versionId=${versionId}`]) {
+      expect(await rest('PUT', `/shops/store${query}`, good)).toMatchObject({ status: 200, body: { shops: { store: good } } });
+      expect(await rest('PUT', `/shops/store${query}`, store({}))).toMatchObject({ status: 400 });
+    }
+    expect(live().getShop('store')).toEqual(good);
+  });
+});
+
 describe('saving and deploying', () => {
   it('survive a restart', async () => {
     await live().setGameRules({ mentoring: RULES });
@@ -248,6 +285,16 @@ describe('saving and deploying', () => {
     expect((await deps.versionStore().loadSnapshot(id)).gameRules).toEqual({});
     await call('set_game_rules', { versionId: id, patch: { mentoring: { xpPercent: 20 } } });
     expect((await deps.versionStore().loadSnapshot(id)).gameRules).toEqual({ mentoring: { ...RULES, xpPercent: 20 } });
+  });
+
+  it('price sales for the advice on a draft that says nothing of them', async () => {
+    const id = (await deps.versionStore().createDraft('Old', null, { ...(await deps.versionStore().loadSnapshot(await oldDraft())),
+      items: [{ id: 'vase', name: 'Vase', rarity: 'common', value: 100 }], shops: [{ id: 'stall', name: 'Stall', inventory: [{ itemId: 'vase', price: 50 }] }] } as never)).id;
+    const belowValue = async () => JSON.stringify(await call('validate_draft', { versionId: id })).includes('sells back for');
+    expect(await belowValue()).toBe(true);
+    await live().setGameRules({ economy: { bagSalePercent: 25 } });
+    expect((await deps.versionStore().loadSnapshot(id)).gameRules).toBeUndefined();
+    expect(await belowValue()).toBe(false);
   });
 
   it('of a newer build stay on disk after a rollback, block no publish and can be cleared', async () => {

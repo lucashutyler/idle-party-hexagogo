@@ -1,3 +1,5 @@
+import { economyProblems } from './Economy.js';
+import type { EconomyRules } from './Economy.js';
 import { hasKey, isFields } from './FieldChecks.js';
 import { guildLevelsProblems } from './GuildLevels.js';
 import type { GuildLevelRules } from './GuildLevels.js';
@@ -7,6 +9,7 @@ import type { MentoringRules } from './Mentoring.js';
 /** World-wide numbers, one section per feature; null or absent is off. See docs/architecture/content.md → Game rules. */
 export interface GameRules {
   mentoring?: MentoringRules | null;
+  economy?: EconomyRules | null;
   guildLevels?: GuildLevelRules | null;
 }
 
@@ -15,6 +18,7 @@ export type GameRulesSection = keyof GameRules;
 /** Typed so a new section fails to compile until it is listed. */
 export const GAME_RULES_SECTIONS: Readonly<Record<GameRulesSection, { label: string; problemsOf: (raw: unknown) => string[] }>> = {
   mentoring: { label: 'Mentoring', problemsOf: mentoringProblems },
+  economy: { label: 'Economy', problemsOf: economyProblems },
   guildLevels: { label: 'Guild levels', problemsOf: guildLevelsProblems },
 };
 
@@ -74,4 +78,10 @@ export function activeGuildLevels(rules: GameRules | undefined): GuildLevelRules
 export function activeMentoring(rules: GameRules | undefined): MentoringRules | null {
   const mentoring = rules?.mentoring;
   return mentoring && mentoringProblems(mentoring).length === 0 ? mentoring : null;
+}
+
+/** The economy rules in force, or null while they are off or unusable. */
+export function activeEconomy(rules: GameRules | undefined): EconomyRules | null {
+  const economy = rules?.economy;
+  return economy && economyProblems(economy).length === 0 ? economy : null;
 }

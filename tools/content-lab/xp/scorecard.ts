@@ -8,7 +8,7 @@ import { ARCHER_HIRED_KNIGHT, DEFAULT_SEAT_PREFIX, DUO_FILL_HIRES, FULL_PARTY, M
 import { PLAN_FILE, RATES_FILE, SECOND_LOOK_DIR, evaluateSampled, readRates, withFirstSample, writeRates } from './evaluate.js';
 import { memberReaches } from './gates.js';
 import type { FloorGoldRead, RunGold } from './gold.js';
-import { applyGoldFactors, floorRewardValue, goldFactors, goldStops, loopRunGold } from './gold.js';
+import { applyGoldFactors, bagSalePercent, floorRewardValue, goldFactors, goldStops, loopRunGold } from './gold.js';
 import type { SpreadRow, SpreadShares } from './layouts.js';
 import { compareLayouts, coverOfStops, effectiveNumber, layoutSpread } from './layouts.js';
 import type { MaterialInfo } from './materials.js';
@@ -2476,7 +2476,7 @@ function goldLoops(d: Data, reentryMs = d.reentryMs, keep: (compId: string) => b
     const key = `${r.table.index}|${className}`;
     let value = rewardMemo.get(key);
     if (value === undefined) {
-      value = floorRewardValue(d.content.dungeons[r.table.dungeonId!]?.floors?.[r.table.floorIndex!], className, d.content.items);
+      value = floorRewardValue(d.content.dungeons[r.table.dungeonId!]?.floors?.[r.table.floorIndex!], className, d.content.items, bagSalePercent(d.content));
       rewardMemo.set(key, value);
     }
     return value;
@@ -2983,7 +2983,7 @@ export function gearShareOfRewards(content: XpSnapshot, dungeonId: string): numb
   let all = 0;
   for (const floor of (content.dungeons[dungeonId] as any)?.floors ?? []) {
     for (const reward of floor.rewards ?? []) {
-      const value = floorRewardValue({ rewards: [{ ...reward, classRestriction: undefined }] }, '', content.items);
+      const value = floorRewardValue({ rewards: [{ ...reward, classRestriction: undefined }] }, '', content.items, bagSalePercent(content));
       all += value;
       if (content.items?.[reward.itemId]?.equipSlot) gear += value;
     }
@@ -3076,7 +3076,7 @@ export function metricGold(d: Data): Metric {
   const firstClearRows = dungeonIds.flatMap(id => {
     const dungeon: any = d.content.dungeons[id];
     const classes = Object.keys(SOLO_ID_BY_CLASS);
-    const rewards = maxOf(classes.map(className => floorRewardValue({ rewards: dungeon?.firstClearRewards }, className, d.content.items)));
+    const rewards = maxOf(classes.map(className => floorRewardValue({ rewards: dungeon?.firstClearRewards }, className, d.content.items, bagSalePercent(d.content))));
     return dungeon?.firstClearGold || rewards > 0 ? [[dungeonName(id), fmt(dungeon?.firstClearGold ?? 0), fmt(rewards)]] : [];
   });
   return {

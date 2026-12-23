@@ -20,6 +20,9 @@ import {
   getItemsDisplacedByEquip,
   isWholeItemCount,
   itemSellValue,
+  activeEconomy,
+  pricedShop,
+  salePercent,
   EQUIP_SLOTS,
   isTwoHandedEquipped,
   getOwnedItemIds,
@@ -157,6 +160,7 @@ import type {
   ChatChannelType,
   ItemDefinition,
   SetDefinition,
+  PricedShop,
   ShopDefinition,
   SkillLoadout,
   SkillContent,
@@ -1076,6 +1080,18 @@ export class PlayerSession {
     return this.content.getShop(tileDef.shopId);
   }
 
+  /** The same shop with every price filled in, which is what players see and pay. */
+  getPricedShop(): PricedShop | undefined {
+    const shop = this.getCurrentShop();
+    return shop && pricedShop(shop, id => this.content.getItem(id));
+  }
+
+  /** What selling pays, as a percent of an item's value: in this room, and from the bags anywhere else. */
+  private sellPercents(): { here: number; bag: number } {
+    const economy = activeEconomy(this.content.getGameRules());
+    return { here: salePercent(economy, this.getCurrentShop()), bag: salePercent(economy) };
+  }
+
   getShopServiceRecipes(): Record<string, RecipeDefinition> | undefined {
     const services = this.getCurrentShop()?.services;
     if (!services?.length) return undefined;
@@ -1449,6 +1465,7 @@ export class PlayerSession {
     const setDefs = this.getOwnedSetDefinitions();
     const recap = this.pendingRecap ? this.recapBlock(this.pendingRecap) : {};
     const social = this.getSocialState?.();
+    const sell = this.sellPercents();
 
     return {
       ...recap,
@@ -1467,7 +1484,9 @@ export class PlayerSession {
       social,
       itemDefinitions: this.getOwnedItemDefinitions(setDefs, social),
       setDefinitions: setDefs,
-      shopDefinition: this.getCurrentShop(),
+      shopDefinition: this.getPricedShop(),
+      sellPercent: sell.here === 100 ? undefined : sell.here,
+      bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
       shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
@@ -3198,11 +3217,13 @@ export class PlayerSession {
     return null;
   }
 
-  handleShopBuy(itemId: string): ServerErrorMessage | null {
-    const shop = this.getCurrentShop();
+  /** Null once bought. An older page sends no `seenPrice`. */
+  handleShopBuy(itemId: string, seenPrice?: unknown): ServerErrorMessage | null {
+    const shop = this.getPricedShop();
     if (!shop) return plainError('No shop here');
     const shopItem = shop.inventory.find(si => si.itemId === itemId);
     if (!shopItem) return plainError('Item not available in this shop');
+    if (typeof seenPrice === 'number' && shopItem.price > seenPrice) return plainError('The price has gone up since you looked');
     if (this.getGold() < shopItem.price) return plainError('Not enough gold');
     if (!this.addOneToInventory(itemId)) return plainError('Inventory full');
 
@@ -3213,17 +3234,25 @@ export class PlayerSession {
     return null;
   }
 
-  /** Sell at the item's sell value; no shop is needed in the room. Null once sold. */
-  handleSellItems(itemId: string, quantity: number): ServerErrorMessage | null {
+  /** Why a sale can't go ahead at today's rate: the player was shown a better one. An older page sends none. */
+  private salePriceRefusal(seenPercent: unknown): ServerErrorMessage | null {
+    if (typeof seenPercent !== 'number' || this.sellPercents().here >= seenPercent) return null;
+    return { type: 'error', message: 'Prices have changed since you looked. Nothing was sold.', code: 'sale_repriced' };
+  }
+
+  /** Sell at this room's rate; no shop is needed in the room. Null once sold. */
+  handleSellItems(itemId: string, quantity: number, seenPercent?: unknown): ServerErrorMessage | null {
     if (!isWholeItemCount(quantity)) return plainError('Invalid quantity');
     if (this.getInventoryCount(itemId) < quantity) return plainError('Not enough items');
     const def = this.content.getItem(itemId);
     if (!def) return plainError('Unknown item');
     const kept = this.protectedItemRefusal(itemId);
     if (kept) return kept;
+    const repriced = this.salePriceRefusal(seenPercent);
+    if (repriced) return repriced;
     if (!this.removeFromInventory(itemId, quantity)) return plainError('Failed to remove items');
 
-    const gold = itemSellValue(def) * quantity;
+    const gold = itemSellValue(def, this.sellPercents().here) * quantity;
     this.grantGold(gold, 'gold_sold');
     this.noteItem(itemId, 'sold', quantity);
     const sold = quantity > 1 ? `${def.name} x${quantity}` : def.name;
@@ -3231,8 +3260,8 @@ export class PlayerSession {
     return null;
   }
 
-  /** Sell every line or none, at the items' sell values. Null once sold. */
-  handleSellMany(raw: unknown): ServerErrorMessage | null {
+  /** Sell every line or none, at this room's rate. Null once sold. */
+  handleSellMany(raw: unknown, seenPercent?: unknown): ServerErrorMessage | null {
     if (!Array.isArray(raw) || raw.length === 0) return plainError('Nothing to sell');
     if (raw.length > MAX_SELL_LINES) return plainError(`Sell at most ${MAX_SELL_LINES} kinds of item at once.`);
 
@@ -3251,12 +3280,15 @@ export class PlayerSession {
       if (kept) return kept;
       lines.push({ itemId, quantity, def });
     }
+    const repriced = this.salePriceRefusal(seenPercent);
+    if (repriced) return repriced;
 
+    const { here } = this.sellPercents();
     let gold = 0;
     for (const { itemId, quantity, def } of lines) {
       this.removeFromInventory(itemId, quantity);
       this.noteItem(itemId, 'sold', quantity);
-      gold += itemSellValue(def) * quantity;
+      gold += itemSellValue(def, here) * quantity;
     }
     this.grantGold(gold, 'gold_sold');
     const names = lines.slice(0, SOLD_NAMES_IN_LOG).map(l => (l.quantity > 1 ? `${l.def.name} x${l.quantity}` : l.def.name));
