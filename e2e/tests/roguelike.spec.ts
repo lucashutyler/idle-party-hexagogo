@@ -140,6 +140,7 @@ test('a party votes, staff only look, and the pot is paid at the end', async ({ 
   const toast = friend.locator('.toast', { hasText: 'Choose a boon' });
   await expect(toast, 'a member elsewhere is asked without being interrupted').toBeVisible();
   await expect(picker(staff), 'staff who look at a game are not asked').toBeHidden();
+  await expect(track(staff)).toContainText('Choose a boon');
   await track(staff).click();
   await choose(staff);
   await expect(staff.locator('.toast', { hasText: 'only looking' })).toBeVisible();
