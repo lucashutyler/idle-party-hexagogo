@@ -47,8 +47,8 @@ export class GuildAlliances {
     const other = this.findTarget(guild, target);
     if (typeof other === 'string') return other;
     if (other.alliance) return TARGET_ALREADY_ALLIED;
-    const waiting = this.openOffers(other);
-    if (waiting.some(offer => offer.guildId === guild.info.id)) return 'You\'ve already sent that guild an offer.';
+    const open = this.openOffers(other);
+    if (open.some(offer => offer.guildId === guild.info.id)) return 'You\'ve already sent that guild an offer.';
     const theirs = this.visibleOffer(guild, other.info.id);
     if (theirs) return this.ally(guild, other, leader, theirs);
 
@@ -56,8 +56,9 @@ export class GuildAlliances {
       return `Your guild can have ${MAX_GUILD_ALLIANCE_OFFERS_OUT} offers open at once. Withdraw one first.`;
     }
     const theirLeader = other.info.leaderUsername;
+    const waiting = open.filter(offer => this.visibleOffer(other, offer.guildId));
     if (this.players.blocked(leader, theirLeader) || !this.players.isInGame(theirLeader) || waiting.length >= MAX_GUILD_ALLIANCE_OFFERS_IN) return ALLIANCE_REFUSED;
-    this.setOffers(other, [...waiting, { guildId: guild.info.id, by: leader, createdAt: this.now() }]);
+    this.setOffers(other, [...open, { guildId: guild.info.id, by: leader, createdAt: this.now() }]);
     return { guild, other, allied: false };
   }
 
@@ -110,7 +111,7 @@ export class GuildAlliances {
   offersBy(guild: GuildData): GuildAllianceOfferInfo[] {
     return this.guilds.getAll().flatMap((other) => {
       const offer = this.openOffers(other).find(o => o.guildId === guild.info.id);
-      return offer ? [{ ...describe(other), createdAt: offer.createdAt }] : [];
+      return offer ? [{ ...describeAsked(other), createdAt: offer.createdAt }] : [];
     });
   }
 
@@ -192,6 +193,11 @@ export class GuildAlliances {
     if (offers.length > 0) guild.allianceOffers = offers;
     else delete guild.allianceOffers;
   }
+}
+
+function describeAsked(guild: GuildData): Omit<GuildAllianceOfferInfo, 'createdAt'> {
+  const { leaderUsername, memberCount, ...named } = describe(guild);
+  return guild.info.listed === false ? named : { ...named, leaderUsername, memberCount };
 }
 
 /** Nothing here may tell what a guild plans for guild rooms. */

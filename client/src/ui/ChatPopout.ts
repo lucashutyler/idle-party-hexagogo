@@ -571,8 +571,8 @@ export class ChatPopout {
     const guild = state?.social?.guild;
     const own = ownGuildRank(state?.social ?? null, state?.username ?? '');
     if (!guild || !own || message.removed || message.kind === 'motd' || !GUILD_TAB_CHANNELS.includes(message.channelType) || message.channelId !== this.groupOf(message.channelType)) return false;
+    if (message.channelType === 'alliance' && message.senderGuildId !== guild.id) return false;
     const sender = (state.social?.guildMembers ?? []).find(m => m.username === message.senderUsername);
-    if (message.channelType === 'alliance' && !sender) return false;
     return canRemoveGuildMessage(guild, own, sender ? guildRankOf(guild, sender) : null, message.senderUsername === state.username);
   }
 
@@ -605,7 +605,7 @@ export class ChatPopout {
     const mute = GUILD_TAB_CHANNELS.includes(this.currentChannel()) ? this.ownMute() : undefined;
     this.mutedNote.hidden = !mute;
     if (!mute) return;
-    const text = guildMuteText(mute, Date.now());
+    const text = guildMuteText(mute, Date.now(), !!this.gameClient.lastState?.social?.guildAlliance);
     if (this.mutedNote.textContent !== text) this.mutedNote.textContent = text;
     if (mute.until !== null) this.muteTimer = setTimeout(() => this.syncMutedNote(), Math.min(MUTE_REPAINT_MS, Math.max(0, mute.until - Date.now()) + 50));
   }

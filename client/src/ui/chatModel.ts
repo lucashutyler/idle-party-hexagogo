@@ -93,6 +93,7 @@ export function normalizeChatMessage(raw: ChatMessage): ChatMessage {
     timestamp: Number(raw.timestamp) || 0,
     ...(raw.kind === 'roll' || raw.kind === 'action' || raw.kind === 'motd' ? { kind: raw.kind } : {}),
     ...(typeof raw.senderTag === 'string' && raw.senderTag ? { senderTag: raw.senderTag } : {}),
+    ...(typeof raw.senderGuildId === 'string' ? { senderGuildId: raw.senderGuildId } : {}),
     ...(raw.removed === 'officer' || raw.removed === 'staff' ? { removed: raw.removed } : {}),
     ...(reactions.length > 0 ? { reactions } : {}),
   };

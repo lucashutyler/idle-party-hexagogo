@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import type { ChatMessage, ChatChannelType, ChatMessageKind } from '@idle-party-rpg/shared';
+import type { ChatMessage, ChatChannelType } from '@idle-party-rpg/shared';
 import { stripTextDirectionControls } from '@idle-party-rpg/shared';
 
 export interface ChatRecipient {
@@ -24,7 +24,7 @@ export class ChatSystem {
     channelId: string,
     text: string,
     recipients: ChatRecipient[],
-    { kind, senderTag }: { kind?: ChatMessageKind; senderTag?: string } = {},
+    { kind, senderTag, senderGuildId }: Pick<ChatMessage, 'kind' | 'senderTag' | 'senderGuildId'> = {},
   ): ChatMessage | null {
     const cleanText = stripTextDirectionControls(text);
     if (!cleanText || cleanText.length > 500) return null;
@@ -38,6 +38,7 @@ export class ChatSystem {
       timestamp: Date.now(),
       ...(kind ? { kind } : {}),
       ...(senderTag ? { senderTag } : {}),
+      ...(senderGuildId ? { senderGuildId } : {}),
     };
 
     // Deliver to all recipients unconditionally — filtering is client-side

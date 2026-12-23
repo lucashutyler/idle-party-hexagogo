@@ -267,6 +267,8 @@ export interface ChatMessage {
   kind?: ChatMessageKind;
   /** The sender's guild tag when they sent it. */
   senderTag?: string;
+  /** On alliance lines: the guild the sender was in when they sent it, whose officers may remove it. */
+  senderGuildId?: string;
   /** Who took the line down; `text` is then the notice in its place. */
   removed?: ChatRemover;
   reactions?: ChatReaction[];

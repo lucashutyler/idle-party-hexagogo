@@ -130,6 +130,29 @@ describe('guild alliances', () => {
     expect(alliances.offer('Late', 'Owls')).toBe(ALLIANCE_REFUSED);
   });
 
+  it('count only the offers the leader can see towards the ones waiting', () => {
+    for (let i = 0; i < MAX_GUILD_ALLIANCE_OFFERS_IN; i++) {
+      found(`A${i}`, `Asker ${i}`);
+      done(alliances.offer(`A${i}`, 'Owls'));
+    }
+    expect(alliances.offer('Lead', 'Owls')).toBe(ALLIANCE_REFUSED);
+    blocks = ['Olga>A0'];
+    done(alliances.offer('Lead', 'Owls'));
+    expect(alliances.offersTo(guild(owls))).toHaveLength(MAX_GUILD_ALLIANCE_OFFERS_IN);
+    expect(alliances.offersBy(guilds.getPlayerGuild('A0')!)).toHaveLength(1);
+    found('Late', 'Latecomers');
+    expect(alliances.offer('Late', 'Owls')).toBe(ALLIANCE_REFUSED);
+  });
+
+  it('don\'t show an asked guild\'s leader and size while it is unlisted, until it accepts', () => {
+    guilds.setListing('Olga', false, null);
+    done(alliances.offer('Lead', 'Owls'));
+    expect(alliances.offersBy(guild(lanterns))).toEqual([{ guildId: owls, name: 'Owls', tag: 'OWL', createdAt: now }]);
+    expect(alliances.offersTo(guild(owls))).toMatchObject([{ leaderUsername: 'Lead', memberCount: 2 }]);
+    done(alliances.answer('Olga', lanterns, true));
+    expect(alliances.view(guild(lanterns))).toMatchObject({ leaderUsername: 'Olga', memberCount: 1 });
+  });
+
   it('give the same answer for a block and for a leader who is away', () => {
     blocks = ['Olga>Lead'];
     expect(alliances.offer('Lead', 'Owls')).toBe(ALLIANCE_REFUSED);
@@ -270,9 +293,30 @@ describe('guild alliances in the game', () => {
     say('Dee', id, 'react to me');
     const line = history('Bo').find(m => m.text === 'react to me')!.id;
     expect(pm.muteGuildMember('Ada', 'Bo', 15)).toBeNull();
-    expect(say('Bo', id, 'hm')).toContain('You can post in guild chat again');
-    expect(pm.reactToChat('Bo', line, '👍', true)).toContain('You can post in guild chat again');
+    expect(say('Bo', id, 'hm')).toContain('You can post in guild or alliance chat again');
+    expect(pm.reactToChat('Bo', line, '👍', true)).toContain('You can post in guild or alliance chat again');
+    expect(inbox('Bo', 'guild_muted')[0]!.body).toContain('guild or alliance chat');
     expect(pm.muteGuildMember('Dee', 'Bo', 15)).toBe('They aren\'t in your guild.');
+  });
+
+  it('leave a newest notice that is right after a quick end and a new start', () => {
+    const newest = (name: string) => inbox(name, 'guild_alliance_changed').reduce((a, b) => (b.createdAt >= a.createdAt ? b : a)).title;
+    act('Dee', { type: 'end_guild_alliance', allianceId: ally() });
+    vi.setSystemTime(Date.now() + 1000);
+    expect(newest('Bo')).toBe('Alliance ended');
+    ally();
+    expect(newest('Bo')).toBe('New alliance');
+    expect(inbox('Bo', 'guild_alliance_changed')).toHaveLength(3);
+  });
+
+  it('let a guild take down lines of someone who has left it, and the other guild still not', () => {
+    const id = ally();
+    say('Bo', id, 'spam and goodbye');
+    const line = history('Ada').find(m => m.text === 'spam and goodbye')!.id;
+    expect(pm.kickGuildMember('Ada', 'Bo')).toBeNull();
+    expect(pm.deleteGuildMessage('Dee', line)).toBe(OTHER_GUILDS_MESSAGE);
+    expect(pm.deleteGuildMessage('Ada', line)).toBeNull();
+    for (const name of ['Ada', 'Bo', 'Dee', 'Eve']) expect(history(name).find(m => m.id === line)).toMatchObject({ removed: 'officer' });
   });
 
   it('let a guild take down only its own members\' lines, for everyone', () => {

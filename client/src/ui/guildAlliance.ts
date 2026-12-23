@@ -1,4 +1,4 @@
-import type { AlliedGuildInfo, ClientSocialState, GuildAllianceOfferInfo } from '@idle-party-rpg/shared';
+import type { ClientSocialState, GuildAllianceOfferInfo } from '@idle-party-rpg/shared';
 import { GUILD_ALLIANCE_OFFER_TTL_MS } from '@idle-party-rpg/shared';
 import { guildTagHtml } from './guildTag';
 import { escapeHtml } from './ItemIcon';
@@ -59,14 +59,15 @@ function offerRowHtml(offer: GuildAllianceOfferInfo, actions: readonly (readonly
   return `
     <li class="guild-event">
       <div class="guild-event-title">${escapeHtml(offer.name)}${guildTagHtml(offer.tag)}</div>
-      <div class="social-user-sub">${escapeHtml(offerSubText(offer))}</div>
+      ${offerSubHtml(offer)}
       <div class="social-user-sub">${offerTimeLeftText(offer.createdAt)}</div>
       <div class="guild-event-actions">${buttons}</div>
     </li>`;
 }
 
-function offerSubText({ leaderUsername, memberCount }: AlliedGuildInfo): string {
-  return `Leader: ${leaderUsername}, ${memberCountText(memberCount)}`;
+function offerSubHtml({ leaderUsername, memberCount }: GuildAllianceOfferInfo): string {
+  if (leaderUsername === undefined || memberCount === undefined) return '';
+  return `<div class="social-user-sub">${escapeHtml(`Leader: ${leaderUsername}, ${memberCountText(memberCount)}`)}</div>`;
 }
 
 function offersHtml(title: string, offers: readonly GuildAllianceOfferInfo[], actions: readonly (readonly [AllianceAction, string])[], busy: boolean): string {

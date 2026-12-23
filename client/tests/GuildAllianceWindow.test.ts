@@ -110,6 +110,13 @@ describe('the alliance window', () => {
     expect(form().hidden).toBe(true);
   });
 
+  it('leaves out the leader and size of an asked guild that keeps them to itself', () => {
+    openGuildAlliance(fakeClient({ ownGuildAllianceOffers: [guild('g2', 'Owls', { leaderUsername: undefined, memberCount: undefined })] }).game);
+    const row = text('.guild-alliance-out .guild-event');
+    expect(row).toContain('Owls');
+    expect(row).not.toMatch(/Leader|undefined|member/);
+  });
+
   it('says so when the other leader accepts or ends it', () => {
     const t = fakeClient({ ownGuildAllianceOffers: [guild('g2', 'Owls')] });
     openGuildAlliance(t.game);

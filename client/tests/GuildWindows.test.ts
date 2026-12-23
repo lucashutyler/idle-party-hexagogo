@@ -168,6 +168,17 @@ describe('guild forms', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('says a mute covers alliance chat while the guild has an alliance', () => {
+    const t = fakeClient(guild());
+    openGuildMuteForm(t.game, 'bob');
+    expect(dialog()!.textContent).not.toContain('alliance');
+    dismissTop();
+    t.client.lastState = { ...t.client.lastState, social: { ...t.client.lastState.social, guildAlliance: { id: 'a1' } } } as unknown as ServerStateMessage;
+    openGuildMuteForm(t.game, 'bob');
+    expect(dialog()!.textContent).toContain('Mute bob in guild and alliance chat?');
+    expect(dialog()!.textContent).toContain('They can still read guild and alliance chat');
+  });
+
   it('offers an officer only the ranks below theirs, and no handover', () => {
     const t = fakeClient(guild(), 'oz');
     openGuildMemberRank(t.game, 'bob', vi.fn());

@@ -153,11 +153,12 @@ export function waitText(ms: number): string {
   return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
 }
 
-/** What a muted member is told about their mute. */
-export function guildMuteText(mute: Pick<GuildMuteInfo, 'until'>, now: number): string {
+/** What a muted member is told about their mute, which covers alliance chat too. */
+export function guildMuteText(mute: Pick<GuildMuteInfo, 'until'>, now: number, allied: boolean): string {
+  const where = allied ? 'guild or alliance chat' : 'guild chat';
   return mute.until === null
-    ? 'You can\'t post in guild chat until your mute is lifted.'
-    : `You can post in guild chat again in ${waitText(mute.until - now)}.`;
+    ? `You can't post in ${where} until your mute is lifted.`
+    : `You can post in ${where} again in ${waitText(mute.until - now)}.`;
 }
 
 export const GUILD_LOG_KINDS = [

@@ -20,7 +20,8 @@ export interface GuildAllianceInfo extends AlliedGuildInfo {
   since: number;
 }
 
-export interface GuildAllianceOfferInfo extends AlliedGuildInfo {
+/** The guild that was asked keeps its leader and size to itself while it isn't listed in the guild finder. */
+export interface GuildAllianceOfferInfo extends Omit<AlliedGuildInfo, 'leaderUsername' | 'memberCount'>, Partial<Pick<AlliedGuildInfo, 'leaderUsername' | 'memberCount'>> {
   createdAt: number;
 }
 

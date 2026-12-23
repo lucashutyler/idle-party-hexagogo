@@ -153,7 +153,7 @@ const TRADE_NOTICE = {
 } as const;
 const INVALID_CHANNEL = 'Invalid channel';
 export const NOT_IN_THAT_ALLIANCE = 'Your guild isn\'t in that alliance';
-export const OTHER_GUILDS_MESSAGE = 'In alliance chat you can only remove messages from members of your own guild.';
+export const OTHER_GUILDS_MESSAGE = 'In alliance chat you can only remove messages sent by your own guild.';
 
 function isPlayerChatChannel(value: unknown): value is PlayerChatChannel {
   return PLAYER_CHAT_CHANNELS.includes(value);
@@ -813,7 +813,11 @@ export class PlayerManager {
     }
     const reached = dmFate === 'deliver' ? route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)) : [];
     const recipients = reached.map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
-    const message = this.chat.sendMessage(username, channelType, route.channelId, line.text, recipients, { kind: line.kind, senderTag: this.guilds.getTag(username) });
+    const message = this.chat.sendMessage(username, channelType, route.channelId, line.text, recipients, {
+      kind: line.kind,
+      senderTag: this.guilds.getTag(username),
+      ...(channelType === 'alliance' ? { senderGuildId: this.guilds.getPlayerGuild(username)?.info.id } : {}),
+    });
     if (!message) return null;
 
     this.chatSpam.noteSent(username, channelType, line);
@@ -1351,7 +1355,7 @@ export class PlayerManager {
     const inGuildChat = message?.channelType === 'guild' && message.channelId === ownGuild.info.id;
     const inAllianceChat = message?.channelType === 'alliance' && message.channelId === ownGuild.alliance?.id;
     if (!message || message.removed || message.kind === 'motd' || !(inGuildChat || inAllianceChat)) return GUILD_MESSAGE_NOT_FOUND;
-    if (inAllianceChat && !ownGuild.members.some(m => m.username === message.senderUsername)) return OTHER_GUILDS_MESSAGE;
+    if (inAllianceChat && message.senderGuildId !== ownGuild.info.id) return OTHER_GUILDS_MESSAGE;
     const guild = this.guilds.removeMessage(username, message);
     if (typeof guild === 'string') return guild;
     this.guildRemoveMessageLimits.take(username);
@@ -1639,9 +1643,7 @@ export class PlayerManager {
     this.sendStateToGuild(guild);
     for (const { username } of guild.members) {
       if (username === actor) continue;
-      this.notify.notify(username, 'guild_alliance_changed', { title, body, payload: { guildId: other.info.id } }, {
-        dedupeKey: `${title}:${other.info.id}`, withinMs: GUILD_ALLIANCE_NOTICE_WINDOW_MS,
-      });
+      this.notify.notify(username, 'guild_alliance_changed', { title, body, payload: { guildId: other.info.id } });
     }
   }
 

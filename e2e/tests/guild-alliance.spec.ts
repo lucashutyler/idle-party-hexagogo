@@ -116,6 +116,21 @@ test('two guilds ally, talk in alliance chat, and part', async ({ page: envoy, b
   await check(envoy, 'chat filters');
   await envoy.keyboard.press('Escape');
 
+  const clerkName = heroName('clerk', project.name, retry);
+  await closeChat(envoy);
+  await social(envoy).locator(`.social-user-name-clickable[data-username="${clerkName}"]`).first().click();
+  await envoy.getByRole('button', { name: 'Mute in Guild Chat' }).click();
+  const muting = envoy.getByRole('dialog', { name: `Mute ${clerkName} in guild and alliance chat?` });
+  await expect(muting).toBeVisible();
+  await expectNoSidewaysScroll(envoy);
+  await envoy.screenshot({ path: test.info().outputPath('muting-an-ally-guild-member.png') });
+  await muting.getByRole('button', { name: 'Mute', exact: true }).click();
+  await expect(muting).toHaveCount(0);
+  await sendTo(clerk).selectOption('alliance');
+  await expect(chat(clerk).locator('.chat-muted-note')).toContainText('guild or alliance chat');
+  await checkBothWays(clerk, 'muted in alliance chat');
+  await openGuildChat(envoy);
+
   const staffContext = await browser.newContext({ ...project.use, serviceWorkers: 'block', reducedMotion: 'reduce' });
   const staff = await staffContext.newPage();
   await signInByApi(staff, ADMIN_EMAIL);

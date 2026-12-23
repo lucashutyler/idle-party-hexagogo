@@ -2009,12 +2009,12 @@ describe('ChatPopout guild moderation', () => {
 
   it('offers removal of an alliance line only from the player\'s own guild, in the alliance they are in now', () => {
     const t = setup(guildState('officer', { guildAlliance: { id: 'a1', name: 'Owls' } }));
-    const allied = (id: string, sender: string, channelId = 'a1') => line(id, sender, { channelType: 'alliance', channelId });
-    t.sync([allied('a', 'Mira'), allied('b', 'Owlet'), allied('c', 'Lead'), allied('d', 'Mira', 'a0')]);
+    const allied = (id: string, sender: string, senderGuildId = 'g1', channelId = 'a1') => line(id, sender, { channelType: 'alliance', channelId, senderGuildId });
+    t.sync([allied('a', 'Mira'), allied('b', 'Owlet', 'g2'), allied('c', 'Lead'), allied('d', 'Mira', 'g1', 'a0'), allied('e', 'Gone')]);
     t.chat.open();
     t.tab('guild').click();
     toggle().click();
-    expect(removable()).toEqual(['a']);
+    expect(removable()).toEqual(['a', 'e']);
     document.querySelector<HTMLElement>('.chat-msg-remove')!.click();
     expect(document.querySelector('.confirm-dialog')!.textContent).toContain('Everyone in both guilds will see');
   });
@@ -2053,6 +2053,7 @@ describe('ChatPopout guild moderation', () => {
     t.select().value = 'alliance';
     t.select().dispatchEvent(new Event('change'));
     expect(document.querySelector<HTMLElement>('.chat-muted-note')!.hidden).toBe(false);
+    expect(document.querySelector('.chat-muted-note')!.textContent).toContain('guild or alliance chat');
   });
 });
 

@@ -273,10 +273,12 @@ function muteLengthLabel(minutes: GuildMuteMinutes): string {
 }
 
 export function openGuildMuteForm(gameClient: GameClient, username: string): void {
-  if (!gameClient.lastState?.social?.guild) return;
+  const social = gameClient.lastState?.social;
+  if (!social?.guild) return;
+  const where = social.guildAlliance ? 'guild and alliance chat' : 'guild chat';
   openGuildForm(gameClient, {
-    title: `Mute ${username} in guild chat?`,
-    body: `<div class="confirm-body">They can still read guild chat, and they are told how long the mute lasts.</div>
+    title: `Mute ${username} in ${where}?`,
+    body: `<div class="confirm-body">They can still read ${where}, and they are told how long the mute lasts.</div>
       <div class="report-reasons" role="radiogroup" aria-label="How long">
         ${GUILD_MUTE_MINUTES.map((minutes, i) => `
           <label class="report-reason"><input type="radio" name="minutes" value="${i}"${i === 0 ? ' checked' : ''}> ${muteLengthLabel(minutes)}</label>`).join('')}

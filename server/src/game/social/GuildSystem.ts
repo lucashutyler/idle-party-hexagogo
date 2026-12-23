@@ -266,7 +266,7 @@ export class GuildSystem {
   /** Why `username` can't post in their guild's chat, or null. */
   muteRefusal(guild: GuildData, username: string): string | null {
     const mute = this.getMute(guild, username);
-    return mute ? guildMuteText(mute, this.now()) : null;
+    return mute ? guildMuteText(mute, this.now(), !!guild.alliance) : null;
   }
 
   /** Records that `actor` took a guild chat line down. Its text is kept for a while, so removing it can't hide it from a report. */
