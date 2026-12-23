@@ -94,6 +94,15 @@ export function prizesLost({ seasons = [], cosmetics = [] }: ContentSnapshot, in
   return [...inPlay(seasons).keys()].filter(id => !wearable.has(id)).map(id => ({ id }));
 }
 
+/** What a deploy that has happened did to seasons, in plain words. */
+export function seasonWarnings(deployed: ContentSnapshot, inPlay: PrizesInPlay): string[] {
+  const unlisted = prizesLost(deployed, inPlay).filter(({ id }) => !seasonGiving(id, deployed.seasons ?? []));
+  return [
+    ...findSeasonIssues(deployed).map(({ message }) => message),
+    ...unlisted.map(({ id }) => `The season under way gives cosmetic '${id}', which this version lacks or sells, so its winners get nothing they can wear.`),
+  ];
+}
+
 export function isPastSeason({ schedule }: SeasonDefinition, now: number): boolean {
   return schedule.kind === 'once' && Date.parse(schedule.endsAt) <= now;
 }

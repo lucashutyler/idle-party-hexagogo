@@ -1,5 +1,5 @@
 import type { GuildWarBattleLog, WarLineup } from '@idle-party-rpg/shared';
-import { WATCH_PARAM, classIconHtml } from '@idle-party-rpg/shared';
+import { classIconHtml } from '@idle-party-rpg/shared';
 import { CombatLogFormatter } from '../combat/CombatLogFormatter';
 import type { GameClient } from '../network/GameClient';
 import { DuelLog } from './duelLog';
@@ -8,7 +8,7 @@ import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { partyGridCell } from './partyGridLayout';
 import { setHtml } from './render';
-import { viewIdFromAddress } from './viewOnly';
+import { watchQuery } from './viewOnly';
 
 const NO_CONNECTION = 'The log couldn\'t be loaded. Check your connection and try again.';
 const NOT_AVAILABLE = 'That battle log isn\'t available. Logs are kept for 14 days, for the guilds that fought.';
@@ -58,8 +58,7 @@ export function openGuildWarBattle(gameClient: GameClient, battleId: string): vo
   const load = async (): Promise<void> => {
     setHtml(body, '<div class="ui-empty">Loading…</div>');
     try {
-      const viewId = viewIdFromAddress();
-      const res = await fetch(`/api/guild-war/battles/${encodeURIComponent(battleId)}${viewId ? `?${WATCH_PARAM}=${encodeURIComponent(viewId)}` : ''}`, { credentials: 'include' });
+      const res = await fetch(`/api/guild-war/battles/${encodeURIComponent(battleId)}${watchQuery()}`, { credentials: 'include' });
       if (res.status === 404) {
         fail(NOT_AVAILABLE, false);
         return;

@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type WebSocket from 'ws';
-import { KILL_BEAT_MS, combatRealStepMs } from '@idle-party-rpg/shared';
+import { KILL_BEAT_MS, MOVE_DURATION, RESULT_PAUSE, RUN_AVAILABLE_MS, combatRealStepMs } from '@idle-party-rpg/shared';
 import type { BossSchedule, EncounterDefinition, MonsterDefinition, PartyCombatState } from '@idle-party-rpg/shared';
 import { PlayerSession } from '../src/game/PlayerSession.js';
-import { ENCOUNTERS, MONSTERS, START, createWs, forecastWorld, joinAlice, tileId } from './forecastFixture.js';
+import type { GameOutcomeSink } from '../src/game/GameOutcomes.js';
+import { DEADLY, ENCOUNTERS, MONSTERS, SAFE, START, createWs, forecastWorld, joinAlice, tileId } from './forecastFixture.js';
 import type { ForecastWorld } from './forecastFixture.js';
 import { wrapGrids } from './testGrids.js';
 
 const HOUR = 3_600_000;
+const RETREAT_CYCLE_MS = RUN_AVAILABLE_MS + RESULT_PAUSE + MOVE_DURATION + 200;
 const NOW = Date.parse('2027-01-01T12:00:00Z');
 const HERE = tileId(START.col, START.row);
 
@@ -20,8 +22,8 @@ const boss = (changes: Partial<BossSchedule> = {}): BossSchedule => ({
 const encounter = (id: string, monsterId: string): EncounterDefinition => ({ id, name: id, type: 'explicit', placements: [{ monsterId, gridPosition: 4 }] });
 
 /** Alice in a room of gnats where a boss is up. `deadly` makes it unbeatable. */
-async function bossWorld({ bosses = [boss()], deadly = false }: { bosses?: BossSchedule[]; deadly?: boolean } = {}) {
-  const w = await forecastWorld({ defaultEncounter: 'gnats', users: ['alice', 'bob', 'cat'] });
+async function bossWorld({ bosses = [boss()], deadly = false, usual = 'gnats' }: { bosses?: BossSchedule[]; deadly?: boolean; usual?: string } = {}) {
+  const w = await forecastWorld({ defaultEncounter: usual, users: ['alice', 'bob', 'cat'] });
   const warden: MonsterDefinition = {
     ...MONSTERS.gnat, id: 'warden', name: 'Warden', tier: 'boss', goldMin: 200, goldMax: 200, xp: 5, drops: [{ itemId: 'scale', chance: 1 }],
     ...(deadly ? { hp: 1_000_000, damage: 100_000 } : {}),
@@ -204,6 +206,40 @@ describe('a timed boss', () => {
     finish(w, 'victory');
     newFight(w);
     expect((w.entry() as unknown as { battle?: unknown }).battle).toBeDefined();
+  });
+
+  it('is never where auto-retreat takes a party', async () => {
+    const w = await bossWorld({ bosses: [], usual: 'ogres' });
+    w.pm.partyBattles.setForecaster(w.svc);
+    w.stub.fallback.verdict = DEADLY;
+    const start = w.tileAt(START.col, START.row);
+    const next = w.grid.getAllNeighbors(start.coord).find(t => t.id !== start.id)!;
+    w.stub.verdicts.set(start.id, SAFE);
+    const party = w.entry().serverParty;
+    party.setDestination(next);
+    party.moveToNextTile();
+    w.deploy([boss()]);
+    w.entry().battleTimer.restartBattle();
+    vi.advanceTimersByTime(3 * RETREAT_CYCLE_MS);
+    expect(party.tile.id).toBe(next.id);
+    expect(w.entry().retreatHold).toBeUndefined();
+    w.deploy([]);
+    w.entry().battleTimer.restartBattle();
+    vi.advanceTimersByTime(3 * RETREAT_CYCLE_MS);
+    expect(party.tile.id).toBe(start.id);
+  });
+
+  it('is told apart from the room\'s usual fights in the game\'s totals', async () => {
+    const w = await bossWorld();
+    const places: unknown[] = [];
+    w.pm.setOutcomeSink(new Proxy({}, { get: (_t, key) => (fight: { place: unknown }) => { if (key === 'fight') places.push(fight.place); } }) as GameOutcomeSink);
+    newFight(w);
+    finish(w, 'victory');
+    newFight(w);
+    finish(w, 'victory');
+    expect(places).toHaveLength(2);
+    expect(places[0]).toMatchObject({ encounterId: 'wardens', boss: true });
+    expect(places[1]).not.toHaveProperty('boss');
   });
 
   it('lets a party on its way through walk on', async () => {

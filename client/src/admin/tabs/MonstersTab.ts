@@ -14,6 +14,8 @@ import {
   tableMonsterIds,
   suggestMonsterStats,
   suggestTierFromHp,
+  monsterReputationProblems,
+  floorSources,
 } from '@idle-party-rpg/shared';
 import type {
   MonsterDefinition,
@@ -28,6 +30,7 @@ import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import type { ContentData } from '../types';
 import { openModal } from '../components/Modal';
 import { damageTypeOptions, damageTypePill, readResistanceGrid, resistanceGridHtml, resistanceTableHtml, wireResistanceGrid } from '../components/DamageTypes';
+import { readReputationRows, reputationRowHtml } from '../components/FactionFields';
 import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
 
 const MIN_ATTACK_INTERVAL_SECONDS = MIN_MONSTER_ACTION_INTERVAL_MS / 1000;
@@ -242,6 +245,11 @@ export class MonstersTab implements Tab {
         <div class="admin-form-hint">On each action the monster uses the first listed skill that is off cooldown and has something to do, otherwise it attacks. Cooldown and cast time are in seconds; cooldown 0 = every action; blank cast time = the skill's default. "Deals" changes the damage type of a skill that does damage.</div>
         <div id="mf-skills-list">${skillRows}</div>
       </fieldset>
+      ${m.reputation || Object.keys(content.factions ?? {}).length > 0 ? `<fieldset class="admin-form-fieldset">
+        <legend>Faction standing ${readOnly ? '' : '<button class="admin-btn admin-btn-sm" id="mf-add-reputation" type="button">+ Faction</button>'}</legend>
+        <div class="admin-form-hint">What each kill does to every player's standing: 1 gains one, -1 loses one. Kills stop at the faction's own limits.</div>
+        <div id="mf-reputation-list">${(m.reputation ?? []).map(change => reputationRowHtml(change, content.factions)).join('')}</div>
+      </fieldset>` : ''}
       <fieldset class="admin-form-fieldset">
         <legend>Artwork</legend>
         ${renderArtworkSection({ kind: 'monster', id: m.id })}
@@ -290,6 +298,12 @@ export class MonstersTab implements Tab {
       }));
       this.wireRowRemovers(root, '.mf-skill-remove', '.monster-skill-row');
     });
+
+    root.querySelector('#mf-add-reputation')?.addEventListener('click', () => {
+      root.querySelector('#mf-reputation-list')!.insertAdjacentHTML('beforeend', reputationRowHtml({ amount: 1 }, content.factions));
+      this.wireRowRemovers(root, '.faction-change-remove', '.faction-change-row');
+    });
+    this.wireRowRemovers(root, '.faction-change-remove', '.faction-change-row');
 
     const drops = root.querySelector<HTMLElement>('#mf-drops')!;
     const syncRun = () => {
@@ -606,6 +620,10 @@ export class MonstersTab implements Tab {
       skills.push(entry);
     });
 
+    const reputation = readReputationRows(root);
+    const reputationProblems = reputation.length > 0 ? monsterReputationProblems(reputation) : [];
+    if (reputationProblems.length > 0) { alert(`Faction standing: ${reputationProblems.join(' ')}`); return; }
+
     const passive = (root.querySelector('#mf-passive') as HTMLInputElement).checked;
     const description = (root.querySelector('#mf-description') as HTMLTextAreaElement).value.trim();
 
@@ -621,6 +639,7 @@ export class MonstersTab implements Tab {
       level,
       tier,
       enrage,
+      reputation: reputation.length > 0 ? reputation : undefined,
     };
 
     try {
@@ -658,7 +677,10 @@ function takesDamageType(skillId: string): boolean {
 /** Every monster that can fight there: by the zone's table, its rooms' tables, or the floors of a dungeon entered from one. */
 function monstersOfZone(zoneId: string, content: ContentData): Set<string> {
   const rooms = content.world.tiles.filter(tile => tile.zone === zoneId);
-  const floors = rooms.flatMap(room => (room.dungeonId && content.dungeons?.[room.dungeonId]?.floors) || []);
+  const floors = rooms.flatMap((room) => {
+    const dungeon = room.dungeonId ? content.dungeons?.[room.dungeonId] : undefined;
+    return dungeon ? floorSources(dungeon) : [];
+  });
   const tables = [content.zones[zoneId]?.encounterTable, ...[...rooms, ...floors].map(place => place.encounterTable)];
   return new Set(tables.flatMap(table => (table?.length ? tableMonsterIds(table, content.monsters, content.encounters) : [])));
 }

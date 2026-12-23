@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { QuestObjective } from '@idle-party-rpg/shared';
+import type { QuestObjective, QuestReward } from '@idle-party-rpg/shared';
 import { objectiveHtml, objectiveText, questStepHtml, rewardsText } from '../src/ui/QuestText';
 import type { QuestResolutions } from '../src/ui/QuestText';
 
@@ -16,6 +16,24 @@ function render(html: string): HTMLElement {
   el.innerHTML = html;
   return el;
 }
+
+describe('rewardsText', () => {
+  const faction = (id: string, name: string, opposes: { factionId: string; percent: number }[] = []) => ({ id, name, description: '', min: -9, max: 9, killFloor: 0, killCap: 9, tiers: [], opposes });
+  const factions = { owls: faction('owls', 'Owls <&> Co', [{ factionId: 'rats', percent: 50 }, { factionId: 'gone', percent: 50 }]), rats: faction('rats', 'Rats') };
+  const text = (rewards: QuestReward[]) => render(rewardsText(rewards, { ...resolutions, factions: { bats: 'Bats' } }, id => factions[id as 'owls'])).textContent;
+  const standing = (factionId: string, amount: number): QuestReward => ({ kind: 'reputation', factionId, amount });
+
+  it('says what a gain costs with rivals, added up as the server does', () => {
+    expect(text([standing('owls', 3_001), { kind: 'gold', amount: 5 }])).toBe('5 Gold, +3,001 standing with Owls <&> Co, -1,500 standing with Rats');
+    expect(text([standing('owls', 10), standing('rats', 20)])).toBe('+10 standing with Owls <&> Co, +15 standing with Rats');
+    expect(text([standing('owls', -10)])).toBe('-10 standing with Owls <&> Co');
+  });
+
+  it('still names a faction the page could not load', () => {
+    expect(text([standing('bats', 5), standing('cats', -5)])).toBe('+5 standing with Bats, -5 standing with an unknown faction');
+    expect(text([])).toBe('none');
+  });
+});
 
 describe('objectiveHtml', () => {
   it('links kill and collect targets to their Codex entries, escaping names', () => {

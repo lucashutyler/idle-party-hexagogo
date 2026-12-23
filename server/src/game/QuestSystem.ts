@@ -18,6 +18,7 @@ import type {
   CompletedQuestEntry,
   QuestStatus,
   QuestReward,
+  ReputationContext,
 } from '@idle-party-rpg/shared';
 
 /**
@@ -114,7 +115,7 @@ export class QuestSystem {
    */
   accept(
     quest: QuestDefinition,
-    ctx: { playerLevel: number; partySize: number; currentTileId?: string },
+    ctx: { playerLevel: number; partySize: number; currentTileId?: string; reputation?: ReputationContext },
   ): string | null {
     const reason = canAcceptQuest(quest, {
       playerLevel: ctx.playerLevel,
@@ -122,6 +123,7 @@ export class QuestSystem {
       completedQuestIds: this.getCompletedQuestIds(),
       weeklyCompletions: this.weeklyCompletions,
       partySize: ctx.partySize,
+      reputation: ctx.reputation,
     });
     if (reason) return reason;
 

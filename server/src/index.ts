@@ -305,7 +305,7 @@ app.use('/api/themes', createThemeRoutes(() => gameLoop.contentStore));
 
 app.use('/api/maps', createMapSceneryRoutes({
   requireAuth,
-  sessionOf: req => playerManager.getSessionByUsername(req.session!.username!) ?? playerWatch.sessionViewedBy(req.session!.email),
+  sessionOf: req => playerWatch.sessionForPage(req.url, req.session!.username!, req.session!.email),
   contentStore: () => gameLoop.contentStore,
   assetStore,
 }));
@@ -326,6 +326,11 @@ app.get('/api/skills', requireAuth, (_req, res) => {
 // Emotes and victory poses (full catalog — sent once at login)
 app.get('/api/emotes', requireAuth, (_req, res) => {
   res.json({ emotes: gameLoop.contentStore.getAllEmotes() });
+});
+
+// Faction definitions (full catalog: names aren't secret, but players only see the ones they have dealt with)
+app.get('/api/factions', requireAuth, (_req, res) => {
+  res.json({ factions: gameLoop.contentStore.getAllFactions() });
 });
 
 // Dungeon definitions (full catalog — used by the room popup + entry confirm UI)
@@ -1081,6 +1086,11 @@ wss.on('connection', (ws, req) => {
           return;
         }
         playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'vote_boon') {
+        playerManager.handleVoteBoon(username, msg);
         return;
       }
 

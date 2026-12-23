@@ -151,6 +151,14 @@ describe('recap helpers', () => {
       .toBe('Your bags were full: 1 item was left behind. Sell some from the Hero screen to make room.');
   });
 
+  it('says when a pot was lost with the run', () => {
+    const run = { dungeonId: 'a', name: 'Shifting Stair', potLost: true as const };
+    const [wiped] = recapWarnings(ledger({ dungeons: [{ ...run, outcome: 'ejected' }] }));
+    expect(wiped.text).toBe('Your party was defeated in Shifting Stair, and your pot was lost. Enter again to start a new run.');
+    const [left] = recapWarnings(ledger({ dungeons: [{ ...run, outcome: 'left' }] }));
+    expect(left.text).toBe('Your party\'s run in Shifting Stair ended early, and your pot was lost. Enter again to start a new run.');
+  });
+
   it('warns only about how each dungeon stands now', () => {
     const left = { dungeonId: 'a', name: 'Crystal Trial', outcome: 'left' as const };
     const wiped = { dungeonId: 'a', name: 'Crystal Trial', outcome: 'ejected' as const };
@@ -279,6 +287,14 @@ describe('RecapModal', () => {
     (overlay.querySelector('.recap-continue') as HTMLButtonElement).click();
     expect(client.sendAckRecap).toHaveBeenCalledWith('r1');
     expect(document.querySelector('.recap-overlay')).toBeNull();
+    modal.destroy();
+  });
+
+  it('lists what standing moved', () => {
+    const client = fakeClient();
+    const modal = new RecapModal(client as unknown as GameClient, { now: () => NOW });
+    client.recapListener!(ledger({ standings: [{ factionId: 'owls', name: 'Owls & Co', from: 0, to: 60, tierFrom: 'Mid', tierTo: 'High' }] }));
+    expect(document.querySelector('.recap-standing li')!.textContent).toBe('Owls & Co: +60, up to High');
     modal.destroy();
   });
 

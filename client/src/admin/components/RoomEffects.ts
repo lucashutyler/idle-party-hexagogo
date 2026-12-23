@@ -19,6 +19,8 @@ export interface RoomEffectsOptions {
   effects: readonly RoomEffect[] | undefined;
   monsters: readonly Pick<MonsterDefinition, 'id' | 'name'>[];
   readOnly: boolean;
+  /** Effects a dungeon run draws: they last for a floor, so they have no hours. */
+  inDungeon?: boolean;
   onChange?: (result: RoomEffectsResult) => void;
 }
 
@@ -27,7 +29,7 @@ export interface RoomEffectsEditor {
 }
 
 /** The list of fight effects on a tile type or a room, shared by both forms. */
-export function mountRoomEffects(host: HTMLElement, { effects, monsters, readOnly, onChange }: RoomEffectsOptions): RoomEffectsEditor {
+export function mountRoomEffects(host: HTMLElement, { effects, monsters, readOnly, inDungeon = false, onChange }: RoomEffectsOptions): RoomEffectsEditor {
   const sorted = [...monsters].sort((a, b) => a.name.localeCompare(b.name));
   const box = document.createElement('div');
   host.replaceChildren(box);
@@ -35,7 +37,7 @@ export function mountRoomEffects(host: HTMLElement, { effects, monsters, readOnl
     <div class="room-effect-rows">${(effects ?? []).map(effect => rowHtml(effect, sorted, readOnly)).join('')}</div>
     ${readOnly ? '' : '<button type="button" class="admin-btn admin-btn-sm room-effect-add">+ Add effect</button>'}
     <div class="admin-form-hint room-effect-problems" role="status"></div>
-    <div class="admin-form-hint">Up to ${MAX_ROOM_EFFECT_PERCENT}% per change and ${MAX_ROOM_EFFECT_TOTAL_PERCENT}% per fighter. In total at most ${MAX_ROOM_FAVOR_PERCENT}% in the party's favor and ${MAX_CLASS_PENALTY_PERCENT}% against one class. Not used in dungeons.</div>`;
+    <div class="admin-form-hint">Up to ${MAX_ROOM_EFFECT_PERCENT}% per change and ${MAX_ROOM_EFFECT_TOTAL_PERCENT}% per fighter. In total at most ${MAX_ROOM_FAVOR_PERCENT}% in the party's favor and ${MAX_CLASS_PENALTY_PERCENT}% against one class.${inDungeon ? '' : ' Not used in dungeons.'}</div>`;
   const rows = box.querySelector<HTMLElement>('.room-effect-rows')!;
   const problemsEl = box.querySelector<HTMLElement>('.room-effect-problems')!;
 
@@ -54,7 +56,8 @@ export function mountRoomEffects(host: HTMLElement, { effects, monsters, readOnl
     const kind = row.querySelector<HTMLSelectElement>('.re-target')!.value;
     row.querySelector<HTMLElement>('.re-class-part')!.hidden = kind !== 'class';
     row.querySelector<HTMLElement>('.re-monsters-part')!.hidden = kind !== 'monster_ids';
-    row.querySelector<HTMLElement>('.re-window-part')!.hidden = !row.querySelector<HTMLInputElement>('.re-timed')!.checked;
+    row.querySelector<HTMLElement>('.re-hours')!.hidden = inDungeon;
+    row.querySelector<HTMLElement>('.re-window-part')!.hidden = inDungeon || !row.querySelector<HTMLInputElement>('.re-timed')!.checked;
   };
 
   rows.querySelectorAll<HTMLElement>('.room-effect-row').forEach(showParts);
@@ -100,7 +103,7 @@ function rowHtml(effect: RoomEffect, monsters: readonly Pick<MonsterDefinition, 
         <label>Monsters<select multiple size="5" class="re-monsters"${disabled}>${monsters.map(m => option(m.id, m.name, chosen.has(m.id))).join('')}</select></label>
         <label>Players read them as<input type="text" class="re-group" maxlength="${MAX_ROOM_EFFECT_NAME}" value="${escapeHtml(target.kind === 'monster_ids' ? target.groupName ?? '' : '')}" placeholder="Undead"${disabled}></label>
       </div>
-      <label class="admin-form-checkbox"><input type="checkbox" class="re-timed"${window ? ' checked' : ''}${disabled}> Only at some hours</label>
+      <label class="admin-form-checkbox re-hours"><input type="checkbox" class="re-timed"${window ? ' checked' : ''}${disabled}> Only at some hours</label>
       <div class="admin-form-grid re-window-part">
         <label>From (UTC)<select class="re-from"${disabled}>${hours(window?.fromHour)}</select></label>
         <label>Until (UTC)<select class="re-to"${disabled}>${hours(window?.toHour)}</select></label>

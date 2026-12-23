@@ -50,6 +50,8 @@ export interface NotificationEventDefinition {
   defaultChannels: NotificationChannel[];
   /** Always sent on `defaultChannels`, and left out of the player's settings. */
   required?: true;
+  /** Means nothing a minute later, so it never waits in an email or push summary. */
+  fleeting?: true;
 }
 
 /** Every notification the server can currently emit. Add an entry here + a notify() call to add a new type. */
@@ -62,8 +64,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'party_ownership_transferred', category: 'party', label: 'Became party owner', defaultChannels: ['in_app'] },
   { eventKey: 'party_member_joined', category: 'party', label: 'Member joined your party', defaultChannels: [] },
   { eventKey: 'party_member_left', category: 'party', label: 'Member left your party', defaultChannels: [] },
-  { eventKey: 'dungeon_group_found', category: 'party', label: 'The dungeon finder found you a group', defaultChannels: ['in_app'] },
-  { eventKey: 'dungeon_group_ready', category: 'party', label: 'Your dungeon group is waiting for you to press Ready', defaultChannels: ['in_app'] },
+  { eventKey: 'dungeon_group_found', category: 'party', label: 'The dungeon finder found you a group', defaultChannels: ['in_app'], fleeting: true },
+  { eventKey: 'dungeon_group_ready', category: 'party', label: 'Your dungeon group is waiting for you to press Ready', defaultChannels: ['in_app'], fleeting: true },
   { eventKey: 'guild_invite_received', category: 'guild', label: 'Guild invite received', defaultChannels: ['in_app'] },
   { eventKey: 'guild_kicked', category: 'guild', label: 'Removed from guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_became_leader', category: 'guild', label: 'Became guild leader', defaultChannels: ['in_app'] },

@@ -27,8 +27,10 @@ export function dungeonForecastKey(
   partyKey: string,
   dungeonId: string,
   startFloorIndex: number,
+  /** A run whose floors are its own. */
+  runId?: string,
 ): string {
-  return `${GAME_VERSION}|${contentEpoch}|${partyKey}|dungeon:${dungeonId}:${startFloorIndex}`;
+  return `${GAME_VERSION}|${contentEpoch}|${partyKey}|dungeon:${dungeonId}:${startFloorIndex}${runId === undefined ? '' : `:${runId}`}`;
 }
 
 export function liveForecastKey(battleId: number, elapsedMs: number): string {

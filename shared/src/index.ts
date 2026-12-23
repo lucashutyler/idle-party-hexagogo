@@ -440,6 +440,16 @@ export type {
   CosmeticKind, CosmeticKindInfo, CosmeticDefinition, PlayerCosmetics, PlayerLook, WornNames, OwnCosmetics, ClientSetCosmeticsMessage, ClientBuyCosmeticMessage,
 } from './systems/CosmeticTypes.js';
 
+// Factions
+export {
+  MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
+  applyReputation, netReputation, factionCountProblem, factionProblems, factionTierAt, monsterReputationProblems, reputationChangeProblems, reputationGateProblem,
+  reputationRefusal, reputationRequirementProblems, standingWith, titlesEarned,
+} from './systems/FactionTypes.js';
+export type {
+  FactionDefinition, FactionOf, FactionOpponent, FactionTier, FactionUnlock, ReputationChange, ReputationContext, ReputationRequirement, ReputationSource, StandingChange, Standings,
+} from './systems/FactionTypes.js';
+
 // Seasons
 export {
   MAX_SEASONS, MAX_SEASON_DAYS, MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS,
@@ -797,6 +807,7 @@ export type {
   ClientCraftQueueMessage,
   ClientCraftCancelMessage,
   ClientUseCombatScrollMessage,
+  ClientVoteBoonMessage,
   ClientCraftingState,
   ClientCraftingCatalog,
   ClientCraftingProgress,
@@ -857,7 +868,7 @@ export type {
   PricedShop,
   PricedShopItem,
 } from './systems/ShopTypes.js';
-export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopCosmeticProblems, shopPriceProblems, toShopSummary } from './systems/ShopTypes.js';
+export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopCosmeticProblems, shopGateProblems, shopGates, shopPriceProblems, shopStandingRefusal, toShopSummary } from './systems/ShopTypes.js';
 
 export type {
   HenchmanDefinition,
@@ -1066,6 +1077,14 @@ export type {
   DungeonEntryItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
+export {
+  BOON_CHOICE_MS, DEFAULT_BOON_CHOICES, MAX_BOON_DESCRIPTION, MAX_BOON_NAME, ROGUELIKE_LIMITS,
+  addToPot, boonBonusMax, boonBonusesFor, boonProblems, describeBoon, dungeonFloors, floorSources, isPotEmpty, potItemCount, potOf,
+  roguelikeProblems, rollFloors, rollOffer, rollTwist, runFloors, sanitizeRoguelikeRun, tallyVotes,
+} from './systems/RoguelikeTypes.js';
+export type {
+  BoonBonuses, BoonOffer, BoonTarget, FloorSource, RoguelikeBand, RoguelikeBoon, RoguelikeRules, RoguelikeRunInfo, RoguelikeRunState, RoguelikeTwist, RolledFloor, RunFloor, RunPot,
+} from './systems/RoguelikeTypes.js';
 
 export { MAX_GRID_SIDE, PARTY_GRID, facingRow, gridCells, gridShapeText, isGridShape, monsterGridOf } from './systems/GridShape.js';
 export type { GridShape } from './systems/GridShape.js';
@@ -1462,6 +1481,7 @@ export {
   recordAwayRouteStopped,
   recordAwayArena,
   awayArenaText,
+  recordAwayStanding,
   addAwayMoment,
   mergeAwayLedgers,
   topAwayMoments,
@@ -1475,6 +1495,7 @@ export type {
   AwayNotableItem,
   AwayMasteryUp,
   AwayCloseCall,
+  AwayStanding,
   AwayLedger,
   AwayProgress,
   AwayRecapStyle,

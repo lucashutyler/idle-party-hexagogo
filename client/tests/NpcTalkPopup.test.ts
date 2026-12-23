@@ -82,7 +82,7 @@ function makeState(parts: StateParts): ServerStateMessage {
   } as unknown as ServerStateMessage;
 }
 
-function setup(initial: StateParts) {
+function setup(initial: StateParts, rooms?: ConstructorParameters<typeof NpcTalkPopup>[1]) {
   const stateListeners = new Set<StateListener>();
   const errorListeners = new Set<ErrorListener>();
   let lastState = makeState(initial);
@@ -107,7 +107,7 @@ function setup(initial: StateParts) {
     for (const l of [...errorListeners]) l(message, code, detail);
   };
 
-  const popup = new NpcTalkPopup(gameClient);
+  const popup = new NpcTalkPopup(gameClient, rooms);
   return {
     popup,
     push,
@@ -125,6 +125,21 @@ const turnInButton = (id: string) => document.querySelector<HTMLButtonElement>(`
 const card = (id: string) => document.querySelector<HTMLElement>(`.quest-card[data-quest-id="${id}"]`);
 const noticeText = () => document.querySelector('.npc-talk-notice')!.textContent ?? '';
 const isOpen = () => overlay().style.display !== 'none';
+
+it('shows a quest that only waits for a higher standing, with the reason and no button', () => {
+  const owls = { id: 'owls', name: 'Owls', tiers: [{ name: 'Low', at: 0 }, { name: 'High', at: 50 }] };
+  const gate = { requiredReputation: { factionId: 'owls', tier: 1 } };
+  const t = setup(
+    { offeredQuestIds: ['q1', 'q2'], availableQuestIds: [], questDefinitions: { q1: quest('q1', gate), q2: quest('q2', { ...gate, requiredLevel: 90 }) } },
+    { getTileByGuid: () => undefined, getFaction: () => owls } as never,
+  );
+  t.popup.show(GIVER);
+  expect(overlay().textContent).toContain('Needs higher standing');
+  expect(card('q1')!.textContent).toContain('Needs High with Owls. Your standing is 0 and it takes 50.');
+  expect(acceptButton('q1')?.disabled ?? true).toBe(true);
+  expect(card('q2')).toBeNull();
+  document.body.innerHTML = '';
+});
 
 function press(target: Element): void {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));

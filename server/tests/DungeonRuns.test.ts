@@ -1187,7 +1187,8 @@ describe('Old data keeps working', () => {
         { at: 1300, kind: 'level_up', text: 'Reached level 2' },
       ],
       dungeons: [
-        { dungeonId: DUNGEON_ID, name: 'Chief Hall', outcome: 'left', wipes: 2, checkpoint: 1 },
+        { dungeonId: DUNGEON_ID, name: 'Chief Hall', outcome: 'left', wipes: 2, checkpoint: 1, potLost: 'yes' },
+        { dungeonId: DUNGEON_ID, name: 'Chief Hall', outcome: 'left', potLost: true },
         { dungeonId: DUNGEON_ID, name: 'Chief Hall', outcome: 'ejected', wipes: 3 },
       ],
     };
@@ -1202,6 +1203,7 @@ describe('Old data keeps working', () => {
       expect(ledger.moments.map(m => m.kind)).toEqual(['level_up']);
       expect(ledger.dungeons).toEqual([
         { dungeonId: DUNGEON_ID, name: 'Chief Hall', outcome: 'left' },
+        { dungeonId: DUNGEON_ID, name: 'Chief Hall', outcome: 'left', potLost: true },
         { dungeonId: DUNGEON_ID, name: 'Chief Hall', outcome: 'ejected' },
       ]);
       expect(topAwayMoments(ledger, 3).map(m => m.kind)).toEqual(['level_up']);

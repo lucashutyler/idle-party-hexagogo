@@ -50,6 +50,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   cosmetics: 'cosmetics',
   seasons: 'seasons',
   arenas: 'arenas',
+  factions: 'factions',
   emotes: 'emotes',
   gameRules: 'game-rules',
   designNotes: 'versions',
@@ -83,6 +84,7 @@ import { ThemesTab } from './tabs/ThemesTab';
 import { CosmeticsTab } from './tabs/CosmeticsTab';
 import { SeasonsTab } from './tabs/SeasonsTab';
 import { ArenasTab } from './tabs/ArenasTab';
+import { FactionsTab } from './tabs/FactionsTab';
 import { EmotesTab } from './tabs/EmotesTab';
 import { SimulatorTab } from './tabs/SimulatorTab';
 import { MapTab } from './tabs/MapTab';
@@ -142,6 +144,7 @@ export class AdminApp implements AdminContext {
     'cosmetics':  new CosmeticsTab(),
     'seasons':    new SeasonsTab(),
     'arenas':     new ArenasTab(),
+    'factions':   new FactionsTab(),
     'emotes':     new EmotesTab(),
     'simulator':  new SimulatorTab(),
     'maps':       new MapsTab(),

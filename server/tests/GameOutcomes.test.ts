@@ -185,6 +185,16 @@ describe('GameOutcomeRecorder', () => {
     expect(r.daily.at(-1)).toMatchObject({ day: '2026-12-21', fights: 3, lost: 1, ms: 180_000 });
   });
 
+  it('counts a timed boss by its pack, not against the room or zone it stood in', async () => {
+    const outcomes = await recorder();
+    outcomes.fight(fight(['ann']));
+    outcomes.fight(fight(['ann'], { result: 'wipe', place: { tileId: 't1', zoneId: 'z', encounterId: 'warden', boss: true } }));
+    const r = await outcomes.report(7);
+    expect([r.rooms, r.zones].map(rows => rows.map(row => [row.fights, row.results.wipe]))).toEqual([[[1, 0]], [[1, 0]]]);
+    expect(r.encounters.map(e => e.fights)).toEqual([1, 1]);
+    expect(r.fights).toMatchObject({ fights: 2 });
+  });
+
   it('leaves staff out, and the fights they help with, but keeps their party members\' XP', async () => {
     const outcomes = await recorder();
     outcomes.fight(fight(['ann', 'staff_sam']));

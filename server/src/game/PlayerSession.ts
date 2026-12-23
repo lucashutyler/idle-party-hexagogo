@@ -11,6 +11,7 @@ import {
   playerBaseStats,
   buildPlayerCombatant,
   xpForNextLevel,
+  MAX_FACTIONS,
   MAX_STACK,
   addItemToInventory,
   equipItem,
@@ -100,6 +101,7 @@ import {
   recordAwayMastery,
   recordAwayCloseCall,
   recordAwayRouteStopped,
+  recordAwayStanding,
   addAwayMoment,
   awayRarityRank,
   AWAY_NOTABLE_MIN_RARITY,
@@ -109,6 +111,9 @@ import {
   AWAY_MAX_RETREATS,
   AWAY_MOMENT_PRIORITY,
   acceptableQuestIds,
+  shopStandingRefusal,
+  standingWith,
+  titlesEarned,
   WEEKLY_COOLDOWN_MS,
   nextWeeklyReopening,
   createPaysXpCheck,
@@ -135,6 +140,7 @@ import type {
   AwayMomentKind,
   AwayRetreatEntry,
   AwayCloseCall,
+  AwayStanding,
   AwayDungeonEntry,
   AwayDungeonOutcome,
   AwayMasteryUp,
@@ -183,8 +189,13 @@ import type {
   CraftJob,
   CrafterContext,
   EnhanceChoice,
+  FactionUnlock,
   ItemStack,
   RecipeDefinition,
+  ReputationChange,
+  ReputationContext,
+  ReputationSource,
+  StandingChange,
   ActiveElixir,
   ClientCraftingCatalog,
   ClientCraftingProgress,
@@ -199,6 +210,7 @@ import type {
 } from '@idle-party-rpg/shared';
 import { knowsRecipe, planSalvage, rollSalvage } from '@idle-party-rpg/shared';
 import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
+import type { SetBonuses } from '@idle-party-rpg/shared';
 import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
@@ -228,6 +240,8 @@ import { Wardrobe } from './cosmetics/Wardrobe.js';
 import type { CombatLook } from './CombatLooks.js';
 import { DiceLedger, rollDice } from './DiceLedger.js';
 import type { RollDice } from './DiceLedger.js';
+import { Reputation } from './Reputation.js';
+import { factionUnlocks } from './FactionUnlocks.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/CutsceneIndex.js';
@@ -265,6 +279,7 @@ const MASTERY_RECENT_COUNT = 5;
 const SOLD_NAMES_IN_LOG = 3;
 /** A victory at or below this share of party HP becomes a recap moment. */
 const CLOSE_CALL_MOMENT_PCT = 20;
+const TIER_NEWS_MS = 60 * 60_000;
 /** More openings than this at once share one "Now open" line. */
 const MAX_OPENING_LINES = 3;
 
@@ -335,6 +350,10 @@ export class PlayerSession {
   private wardrobe = new Wardrobe();
   private victoryPose: string | undefined;
   private dice = new DiceLedger();
+  private reputation = new Reputation();
+  /** When kills last put a player in a tier, by faction and tier. */
+  private tierNews = new Map<string, number>();
+  private knownUnlocks: { key: string; unlocks: Record<string, FactionUnlock[]> | undefined } | null = null;
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
   private harvestReadyAt = new Map<string, number>();
@@ -345,6 +364,8 @@ export class PlayerSession {
   onXpGained?: (xp: number, levelBefore: number) => void;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
+  /** What a job gave back and this player can't carry. */
+  onCraftOverflow?: (items: ItemStack[], gold: number) => void;
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
   /** Mailbox entries from a save written before MailboxStore existed. */
   private initialMailbox: MailboxEntry[] = [];
@@ -478,7 +499,7 @@ export class PlayerSession {
   }
 
   /** Get combat info for the party combat system. Requires character to exist. Without `gridPosition` it is read from the party. */
-  getCombatInfo(gridPosition?: PartyGridPosition): PartyCombatantInit {
+  getCombatInfo(gridPosition?: PartyGridPosition, extraBonuses?: SetBonuses): PartyCombatantInit {
     if (!this.character) throw new Error('getCombatInfo called on characterless session');
     const { className, level, equipment, skillLoadout, inventory } = this.character;
     const info = buildPlayerCombatant({
@@ -493,6 +514,7 @@ export class PlayerSession {
       monsterKills: this.monsterKills,
       potionBelt: this.potionBelt,
       inventory,
+      ...(extraBonuses ? { extraBonuses } : {}),
     }, this.combatContent());
     if (this.isMentor()) info.mentor = true;
     return info;
@@ -861,6 +883,11 @@ export class PlayerSession {
     }
   }
 
+  /** Drops paid some time after the fight. */
+  noteDrops(monsterId: string, itemId: string, count: number): void {
+    for (let i = 0; i < count; i++) this.codex.noteDrop(monsterId, itemId);
+  }
+
   /** Add a combat reward item; a full stack leaves it behind. Null for an unknown item. */
   private storeRewardItem(itemId: string): { def: ItemDefinition; stored: boolean } | null {
     if (!this.character) return null;
@@ -1161,6 +1188,52 @@ export class PlayerSession {
     return id => this.content.getCosmetic(id);
   }
 
+  get reputationContext(): ReputationContext {
+    return { standings: this.reputation.standings, factionOf: id => this.content.getFaction(id) };
+  }
+
+  /** Counts what one won fight or one quest does to the player's standings, and gives the titles they have earned. */
+  earnReputation(changes: readonly ReputationChange[], source: ReputationSource): StandingChange[] {
+    if (changes.length === 0) return [];
+    const { factionOf } = this.reputationContext;
+    const moved = this.reputation.apply(changes, factionOf, source);
+    for (const { factionId, before, after, tierBefore, tierAfter } of moved) {
+      const { name, tiers } = factionOf(factionId)!;
+      if (source === 'quest') this.addLogEntry(`${signedText(after - before)} standing with ${name} (quest reward)`, after > before ? 'loot' : 'battle');
+      this.updateAway(l => recordAwayStanding(l, { factionId, name, from: before, to: after, tierFrom: tiers[tierBefore].name, tierTo: tiers[tierAfter].name }));
+      if (tierAfter === tierBefore) continue;
+      const climbed = tierAfter > tierBefore;
+      this.noteEvent(climbed ? 'faction_tier_up' : 'faction_tier_down');
+      if (source === 'kill' && this.isOldTierNews(`${factionId}:${tierAfter}`)) continue;
+      this.addLogEntry(climbed ? `You rose to ${tiers[tierAfter].name} with ${name}.` : `You fell to ${tiers[tierAfter].name} with ${name}.`, climbed ? 'unlock' : 'battle');
+    }
+    // Also for a standing that can't rise any more: its title may be newer than it is.
+    for (const factionId of new Set(changes.map(change => change.factionId))) {
+      const faction = factionOf(factionId);
+      for (const id of faction ? titlesEarned(faction, standingWith(this.reputation.standings, factionId)) : []) this.grantCosmetic(id);
+    }
+    return moved;
+  }
+
+  /** Fights against two rivals can tip a standing to and fro all night, so each tier is news once an hour. */
+  private isOldTierNews(tier: string, now = Date.now()): boolean {
+    const last = this.tierNews.get(tier);
+    if (last !== undefined && now - last < TIER_NEWS_MS) return true;
+    this.tierNews.set(tier, now);
+    return false;
+  }
+
+  private getFactionUnlocks(): Record<string, FactionUnlock[]> | undefined {
+    const factionIds = Object.keys(this.reputation.standings);
+    if (factionIds.length === 0) return undefined;
+    const shopIds = this.codex.shopIds();
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.unlockSystem.unlockedCount}:${shopIds.length}:${factionIds.length}`;
+    if (this.knownUnlocks?.key === key) return this.knownUnlocks.unlocks;
+    const unlocks = factionUnlocks(this.content, { factionIds, shopIds, completedQuestIds: this.quests.getCompletedQuestIds(), isRoomFound: id => this.isTileIdUnlocked(id) });
+    this.knownUnlocks = { key, unlocks };
+    return unlocks;
+  }
+
   /** What other players see of the cosmetics worn. */
   getLook(): PlayerLook | undefined {
     return this.wardrobe.look(this.cosmeticOf);
@@ -1200,6 +1273,8 @@ export class PlayerSession {
     const line = shop.cosmetics?.find(({ cosmeticId }) => cosmeticId === id);
     if (!line) return 'Not available in this shop';
     if (this.wardrobe.has(id)) return 'You already have that';
+    const locked = shopStandingRefusal(shop, line, this.reputationContext);
+    if (locked) return locked;
     if (line.price > seenPrice) return 'The price has gone up since you looked';
     if (this.getGold() < line.price) return 'Not enough gold';
 
@@ -1213,8 +1288,11 @@ export class PlayerSession {
   /** Why nothing was rolled, or the roll, already paid. */
   playDice(stake: number, bet: unknown, seenPays: number, roll: RollDice = rollDice): string | ServerDiceResultMessage {
     if (!this.character) return 'Pick a class first.';
-    const table = this.getPricedShop()?.diceTable;
-    if (!table) return 'No dice table here';
+    const shop = this.getPricedShop();
+    const table = shop?.diceTable;
+    if (!shop || !table) return 'No dice table here';
+    const locked = shopStandingRefusal(shop, table, this.reputationContext);
+    if (locked) return locked;
     if (!isDiceBet(bet) || !table.stakes.includes(stake)) return 'This table doesn\'t take that bet';
     if (dicePays(table, bet) < seenPays) return 'This table pays less than when you looked. Nothing was rolled.';
     if (this.dice.stakedToday() + stake > table.dailyStakeLimit) return 'That is more than you can still stake today';
@@ -1280,7 +1358,7 @@ export class PlayerSession {
     weeklyCompletions: Record<string, string>,
   ): string[] {
     if (!this.character) return [];
-    const key = `${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}`;
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${this.reputation.revision}`;
     const now = Date.now();
     const cached = this.availableQuests;
     if (cached && cached.key === key && now >= cached.computedAt && now < cached.staleAt) return cached.ids;
@@ -1291,6 +1369,7 @@ export class PlayerSession {
       completedQuestIds: this.quests.getCompletedQuestIds(),
       weeklyCompletions,
       now: new Date(now),
+      reputation: this.reputationContext,
     });
     this.availableQuests = { key, ids, computedAt: now, staleAt: nextWeeklyReopening(weeklyCompletions, now) };
     return ids;
@@ -1304,7 +1383,7 @@ export class PlayerSession {
   ): QuestGuide | undefined {
     if (!this.character) return undefined;
     const mapId = this.getMapId();
-    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${mapId}:${this.unlockSystem.unlockedCount}`;
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${mapId}:${this.unlockSystem.unlockedCount}:${this.reputation.revision}`;
     const now = Date.now();
     const cached = this.questGuide;
     if (cached && cached.key === key && now >= cached.computedAt && now < cached.staleAt) return cached.guide;
@@ -1322,6 +1401,7 @@ export class PlayerSession {
       givers: questGivers(this.content),
       currentMapId: mapId,
       limitQuestId: this.levelLimit()?.questId,
+      reputation: this.reputationContext,
     }, availableQuestIds);
     if (chains.length > 0) guide.chains = chains;
     if (next.length > 0) guide.next = next;
@@ -1339,6 +1419,7 @@ export class PlayerSession {
       now: new Date(now),
       givers: questGiverRooms(this.content),
       isRoomFound: roomId => this.isTileIdUnlocked(roomId),
+      reputation: this.reputationContext,
     };
   }
 
@@ -1359,6 +1440,7 @@ export class PlayerSession {
       zones: Record<string, string>;
       dungeons: Record<string, string>;
       recipes?: Record<string, string>;
+      factions?: Record<string, string>;
     };
   } {
     const allQuests = this.content.getQuestCatalog();
@@ -1390,6 +1472,7 @@ export class PlayerSession {
     const zoneNames: Record<string, string> = {};
     const dungeonNames: Record<string, string> = {};
     const recipeNames: Record<string, string> = {};
+    const factionNames: Record<string, string> = {};
     for (const def of Object.values(defs)) {
       for (const obj of def.objectives) {
         if (obj.kind === 'kill') {
@@ -1422,6 +1505,9 @@ export class PlayerSession {
         } else if (r.kind === 'recipe') {
           const recipe = this.content.getRecipe(r.recipeId);
           if (recipe) recipeNames[r.recipeId] = recipe.name;
+        } else if (r.kind === 'reputation') {
+          const faction = this.content.getFaction(r.factionId);
+          if (faction) factionNames[r.factionId] = faction.name;
         }
       }
     }
@@ -1435,7 +1521,7 @@ export class PlayerSession {
       questGiverNpcId: npc?.id,
       availableQuestIds,
       questGuide: this.getQuestGuide(allQuests, weeklyCompletions, availableQuestIds),
-      questResolutions: { monsters: monsterNames, items: itemNames, tiles: tileLookups, zones: zoneNames, dungeons: dungeonNames, recipes: recipeNames },
+      questResolutions: { monsters: monsterNames, items: itemNames, tiles: tileLookups, zones: zoneNames, dungeons: dungeonNames, recipes: recipeNames, ...(Object.keys(factionNames).length > 0 && { factions: factionNames }) },
     };
   }
 
@@ -1457,6 +1543,7 @@ export class PlayerSession {
         playerLevel: this.character.level,
         partySize,
         currentTileId: this.getCurrentTile?.()?.id,
+        reputation: this.reputationContext,
       });
     } finally {
       this.acceptingQuestId = null;
@@ -1504,6 +1591,7 @@ export class PlayerSession {
     let totalXp = 0;
     let totalGold = 0;
     const grantedItems: string[] = [];
+    const standing: ReputationChange[] = [];
     let leftBehind = 0;
     for (const reward of result.rewards ?? []) {
       if (reward.kind === 'xp') totalXp += reward.amount;
@@ -1518,7 +1606,7 @@ export class PlayerSession {
       } else if (reward.kind === 'recipe') {
         const recipe = this.content.getRecipe(reward.recipeId);
         if (recipe && !knowsRecipe(recipe, [...this.knownRecipes])) this.learnRecipe(recipe);
-      }
+      } else if (reward.kind === 'reputation') standing.push(reward);
     }
     if (totalGold > 0) {
       this.grantGold(totalGold, 'gold_quests');
@@ -1535,6 +1623,7 @@ export class PlayerSession {
       this.addLogEntry(gained > 0 ? `+${gained} XP (quest reward)` : 'Quest reward XP lost: XP is paused', 'victory');
       this.logLevelUps(levelsGained);
     }
+    this.earnReputation(standing, 'quest');
     this.addLogEntry(`Completed quest: ${def.name}`, 'victory');
     for (const next of questsOpenedNext(this.questChainInput(Date.now()))) {
       if (next.afterId !== questId || !next.name) continue;
@@ -1595,6 +1684,8 @@ export class PlayerSession {
       const inventory = this.character.inventory;
       const questKeptItemIds = this.questKeptItemIds().filter(itemId => hasOwn(inventory, itemId));
       if (questKeptItemIds.length > 0) charState.questKeptItemIds = questKeptItemIds;
+      const reputation = this.reputation.toSave();
+      if (reputation) charState.reputation = reputation;
     }
 
     const allZones = this.content.getAllZones();
@@ -1630,6 +1721,7 @@ export class PlayerSession {
       bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
       cosmetics: this.ownCosmetics(),
       victoryPose: this.getVictoryPose(),
+      factionUnlocks: this.character ? this.getFactionUnlocks() : undefined,
       shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
@@ -1734,10 +1826,10 @@ export class PlayerSession {
         this.noteItemHeld(baseItemId(out.itemId));
         produced = true;
       }
-      if (ev.quantityLost > 0) {
-        const lost = ev.outputs.find(out => (ev.delivered.find(d => d.itemId === out.itemId)?.quantity ?? 0) < out.quantity);
-        const lostName = lost ? this.content.getItem(lost.itemId)?.name ?? lost.itemId : 'Items';
-        this.noteItemsLeftBehind(ev.quantityLost, `${lostName}${ev.quantityLost > 1 ? ` x${ev.quantityLost}` : ''} from crafting`);
+      if (ev.left.length > 0 && !ev.handedBack) {
+        const lostName = this.content.getItem(ev.left[0].itemId)?.name ?? ev.left[0].itemId;
+        const count = ev.left.reduce((sum, { quantity }) => sum + quantity, 0);
+        this.noteItemsLeftBehind(count, `${lostName}${count > 1 ? ` x${count}` : ''} from crafting`);
       }
       if (recipe && !ev.handedBack) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
     }
@@ -1752,15 +1844,21 @@ export class PlayerSession {
     return true;
   }
 
-  private endHandedBackJob(name: string, { job, outputs }: CompletedJobEvent): void {
+  /** Pays an artisan's price back, and passes on what the purse and the bags can't hold. */
+  private finishHandingBack({ artisan }: CraftJob, left: ItemStack[]): void {
+    const gold = artisan ? artisan.gold - this.grantGold(artisan.gold, 'gold_refunds') : 0;
+    if (gold > 0 || left.length > 0) this.onCraftOverflow?.(left, gold);
+  }
+
+  private endHandedBackJob(name: string, { job, outputs, left }: CompletedJobEvent): void {
     const why = job.destinationTileId ? `The room ${name} was to lead to is gone.` : `${name} now needs a room to lead to.`;
-    if (job.artisan) this.grantGold(job.artisan.gold, 'gold_refunds');
     if (job.commission) {
       this.onCommissionEnded?.(job, outputs, 'cancelled');
       this.addLogEntry(`${why} ${job.commission.owner}'s things are on their way back.`, 'battle');
     } else {
       this.addLogEntry(`${why} You have your ${job.artisan ? 'things and gold' : 'materials'} back.`, 'battle');
     }
+    this.finishHandingBack(job, left);
   }
 
   /** Counted when the job ends: a cancelled one gives everything back. An enhanced item is the same item, so it isn't used or made. */
@@ -1835,6 +1933,8 @@ export class PlayerSession {
     const service = shop?.services?.find(s => s.recipeId === recipeId);
     const recipe = service ? this.content.getRecipe(recipeId) : undefined;
     if (!shop || !service || !recipe?.enhance) return 'No artisan here offers that.';
+    const locked = shopStandingRefusal(shop, undefined, this.reputationContext);
+    if (locked) return locked;
     const price = Math.max(0, Math.floor(service.price));
     if (this.getGold() < price) return 'Not enough gold.';
     this.processCraftCompletions(now);
@@ -1928,13 +2028,13 @@ export class PlayerSession {
     const cancelled = cancelJobAt(index, recipes, this.character.inventory, this.craftQueue, now);
     if (!cancelled) return false;
     const recipe = recipes[cancelled.job.recipeId];
-    if (cancelled.job.artisan) this.grantGold(cancelled.job.artisan.gold, 'gold_refunds');
     if (cancelled.job.commission) {
       this.onCommissionEnded?.(cancelled.job, cancelled.returned, 'cancelled');
       this.addLogEntry(`Cancelled ${recipe?.name ?? 'a commission'} for ${cancelled.job.commission.owner}. Their things are on their way back.`, 'battle');
     } else if (recipe) {
       this.addLogEntry(`Cancelled craft: ${recipe.name}.`, 'battle');
     }
+    this.finishHandingBack(cancelled.job, cancelled.left);
     return true;
   }
 
@@ -2856,6 +2956,9 @@ export class PlayerSession {
     }
     this.loadouts = [];
     this.wardrobe.masterReset(this.cosmeticOf);
+    this.reputation.clear();
+    this.tierNews.clear();
+    this.knownUnlocks = null;
     this.knownRecipes.clear();
     this.boundRoomId = null;
     this.recallReadyAt = 0;
@@ -2955,6 +3058,7 @@ export class PlayerSession {
       cosmetics: this.wardrobe.toSave(),
       victoryPose: this.victoryPose,
       dice: this.dice.toSave(),
+      reputation: this.reputation.toSave(),
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
@@ -3131,6 +3235,7 @@ export class PlayerSession {
     session['wardrobe'] = Wardrobe.fromSave(data.cosmetics);
     session['victoryPose'] = isSavedId(data.victoryPose) ? data.victoryPose : undefined;
     session['dice'] = DiceLedger.fromSave(data.dice);
+    session['reputation'] = Reputation.fromSave(data.reputation);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
@@ -3393,6 +3498,8 @@ export class PlayerSession {
     if (!shop) return plainError('No shop here');
     const shopItem = shop.inventory.find(si => si.itemId === itemId);
     if (!shopItem) return plainError('Item not available in this shop');
+    const locked = shopStandingRefusal(shop, shopItem, this.reputationContext);
+    if (locked) return plainError(locked);
     if (typeof seenPrice === 'number' && shopItem.price > seenPrice) return plainError('The price has gone up since you looked');
     if (this.getGold() < shopItem.price) return plainError('Not enough gold');
     if (!this.addOneToInventory(itemId)) return plainError('Inventory full');
@@ -3646,7 +3753,7 @@ function sanitizeMasteryUp(v: Record<string, unknown>): AwayMasteryUp | null {
 function sanitizeDungeonEntry(v: Record<string, unknown>): AwayDungeonEntry | null {
   const outcome = AWAY_DUNGEON_OUTCOMES.find(o => o === v.outcome);
   if (typeof v.dungeonId !== 'string' || typeof v.name !== 'string' || !outcome) return null;
-  return { dungeonId: v.dungeonId, name: v.name, outcome };
+  return { dungeonId: v.dungeonId, name: v.name, outcome, ...(v.potLost === true ? { potLost: true as const } : {}) };
 }
 
 function sanitizeRetreatEntry(v: Record<string, unknown>): AwayRetreatEntry | null {
@@ -3664,6 +3771,15 @@ function sanitizeMoment(v: Record<string, unknown>): AwayMoment | null {
   if (typeof v.monsterId === 'string') moment.monsterId = v.monsterId;
   if (typeof v.itemId === 'string') moment.itemId = v.itemId;
   return moment;
+}
+
+function sanitizeStanding({ factionId, name, from, to, tierFrom, tierTo }: Record<string, unknown>): AwayStanding | null {
+  if (typeof factionId !== 'string' || typeof name !== 'string' || typeof tierFrom !== 'string' || typeof tierTo !== 'string') return null;
+  return isFiniteNumber(from) && isFiniteNumber(to) ? { factionId, name, from, to, tierFrom, tierTo } : null;
+}
+
+function signedText(amount: number): string {
+  return `${amount > 0 ? '+' : ''}${amount}`;
 }
 
 /** Rebuilt field by field: a malformed save must not reach the recap code, which trusts every field. */
@@ -3714,5 +3830,7 @@ function sanitizeLedger(raw: unknown, level: number): AwayLedger | null {
   if (isRecord(call) && isFiniteNumber(call.hpPct) && typeof call.vs === 'string' && typeof call.where === 'string') {
     ledger.closestCall = { hpPct: call.hpPct, vs: call.vs, where: call.where };
   }
+  const standings = recordsOf(raw.standings, sanitizeStanding).slice(0, MAX_FACTIONS);
+  if (standings.length > 0) ledger.standings = standings;
   return ledger;
 }

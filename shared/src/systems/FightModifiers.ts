@@ -186,7 +186,7 @@ export function boundRoomEffects(effects: readonly RoomEffect[]): RoomEffect[] {
   return out;
 }
 
-/** What a fight runs under, or undefined when nothing changes it. Dungeon floors pass no effects. */
+/** What a fight runs under, or undefined when nothing changes it. The only effects on a dungeon floor are a roguelike run's twist. */
 export function fightModifiers(conditions: FightConditions, effects: readonly RoomEffect[] = []): FightModifiers | undefined {
   const out: FightModifiers = {};
   const { monsterHpPercent, monsterDamagePercent } = conditions.events;

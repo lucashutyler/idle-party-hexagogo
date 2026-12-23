@@ -101,6 +101,16 @@ describe('through the MCP server', () => {
     expect((await check()).problems).toEqual([expect.stringContaining("can't be walked into")]);
   });
 
+  it('keeps a recipe a shop offers as a service from being deleted', async () => {
+    const service = { id: 'drill', name: 'Drill', durationSeconds: 10, ingredients: [], enhance: { action: 'open_socket' } };
+    expect(await use('upsert_content', { type: 'recipes', versionId, entry: service })).toMatchObject({ success: true });
+    expect(await use('upsert_content', { type: 'shops', versionId, entry: { id: 'smithy', name: 'Smithy', inventory: [], services: [{ recipeId: 'drill', price: 5 }] } })).toMatchObject({ success: true });
+    const remove = () => use('delete_content', { type: 'recipes', versionId, id: 'drill' });
+    expect(await remove()).toMatchObject({ error: expect.stringContaining('shop "Smithy"') });
+    await use('delete_content', { type: 'shops', versionId, id: 'smithy' });
+    expect(await remove()).toMatchObject({ success: true });
+  });
+
   it('keeps a type a recipe starts in from being deleted', async () => {
     const remove = () => use('delete_content', { type: 'tileTypes', versionId, id: FORGE.id });
     await upsertForge();
@@ -138,6 +148,26 @@ describe('in versions', () => {
     recipe.stationTypeIds = ['nowhere'];
     expect(removeBrokenLinks(content)).toBe(0);
     expect(recipe.stationTypeIds).toEqual(['nowhere']);
+  });
+
+  it('fills in the usual types and writes notes beside the live ones an old draft keeps', async () => {
+    const { contentStore, versionStore } = server.loop;
+    const note = { id: 'plan', title: 'Plan', body: 'x', author: 'a', createdAt: '', updatedAt: '' };
+    await contentStore.addOrUpdateTileType(FORGE);
+    await contentStore.addOrUpdateDesignNote(note);
+    const old = await snapshot();
+    delete old.tileTypes;
+    delete old.designNotes;
+    await versionStore.saveSnapshot(versionId, old);
+    const { DraftEditor } = await import('../src/game/DraftEditor.js');
+    const editor = new DraftEditor(versionStore, () => contentStore);
+    await editor.upsertDesignNote(versionId, { ...note, id: 'second' });
+    await editor.seedTileTypes(versionId);
+    const after = await snapshot();
+    expect(after.designNotes!.map(n => n.id)).toEqual(['plan', 'second']);
+    expect(after.tileTypes!.map(t => t.id)).toContain(FORGE.id);
+    await contentStore.deleteTileType(FORGE.id);
+    await contentStore.deleteDesignNote(note.id);
   });
 
   it('checks an old draft without tile types against the live ones it keeps', async () => {

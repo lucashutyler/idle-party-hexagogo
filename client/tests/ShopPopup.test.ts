@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GearLoadout, HenchmanOffer, ItemDefinition, DiceTable, PricedShopCosmetic, ServerDiceResultMessage, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
+import type { GearLoadout, HenchmanOffer, ItemDefinition, DiceTable, FactionDefinition, PricedShop, PricedShopCosmetic, ServerDiceResultMessage, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
 import { ShopPopup } from '../src/ui/ShopPopup';
 import { dismissTop } from '../src/ui/ModalStack';
 import { hireLeftBehindText } from '../src/ui/travelWarnings';
@@ -26,6 +26,9 @@ const STOCK: ShopItem[] = [
   { itemId: 'potion', price: 5 },
 ];
 
+const OWLS = { id: 'owls', name: 'Owls', tiers: [{ name: 'Low', at: 0 }, { name: 'High', at: 50 }] } as FactionDefinition;
+const HIGH = { factionId: 'owls', tier: 1 };
+
 const OFFER: HenchmanOffer = { henchmanId: 'h_bob', name: 'Bob', emoji: '🗡️', level: 3, maxHp: 30, baseDamage: 4 };
 
 interface StateParts {
@@ -47,6 +50,8 @@ interface StateParts {
   owned?: string[];
   diceTable?: DiceTable;
   staked?: number;
+  owls?: number;
+  gate?: PricedShop['requiredReputation'];
 }
 
 function makeState(parts: StateParts = {}): ServerStateMessage {
@@ -58,8 +63,9 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
       equipment: parts.equipment ?? { mainhand: 'oak_staff', offhand: null },
       questKeptItemIds: parts.kept,
       loadouts: parts.loadouts,
+      ...(parts.owls !== undefined && { reputation: { owls: parts.owls } }),
     },
-    shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK, cosmetics: parts.cosmetics, diceTable: parts.diceTable },
+    shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK, cosmetics: parts.cosmetics, diceTable: parts.diceTable, requiredReputation: parts.gate },
     diceStakedToday: parts.staked,
     cosmetics: { owned: (parts.owned ?? []).map(id => ({ id })), worn: {} },
     sellPercent: parts.sellPercent,
@@ -93,7 +99,7 @@ function setup(initial: StateParts = {}) {
     sendPlayDice: vi.fn(() => true),
     onDiceResult: (l: (result: ServerDiceResultMessage) => void) => { diceListeners.add(l); return () => { diceListeners.delete(l); }; },
   };
-  const worldCache = { getSkillContent: () => ({ skills: {} }) } as unknown as WorldCache;
+  const worldCache = { getSkillContent: () => ({ skills: {} }), getFaction: (id: string) => (id === 'owls' ? OWLS : undefined) } as unknown as WorldCache;
 
   const popup = new ShopPopup(gameClient as unknown as GameClient, worldCache);
   popup.show(lastState);
@@ -114,6 +120,42 @@ function setup(initial: StateParts = {}) {
 
   return { popup, gameClient, push, serverError, diceResult, square, q };
 }
+
+describe('goods held back for a higher standing', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+  const stock: ShopItem[] = [{ itemId: 'gem', price: 5, requiredReputation: HIGH }, { itemId: 'oak_staff', price: 5 }];
+  const cell = (id: string) => document.querySelector(`.shop-item-cell:has([data-item-id="${id}"])`)!;
+
+  it('stay in the list with the reason, open but can\'t be bought, and unlock at the rank', () => {
+    const t = setup({ stock, owls: 20 });
+    expect(cell('gem').classList.contains('shop-item-locked')).toBe(true);
+    expect(cell('gem').textContent).toContain('🔒 High');
+    expect(cell('gem').textContent).toContain('Needs High with Owls.');
+    expect(cell('oak_staff').classList.contains('shop-item-locked')).toBe(false);
+    t.square('gem').click();
+    expect(document.querySelector('.shop-lock-note')!.textContent).toBe('🔒 Needs High with Owls. Your standing is 20 and it takes 50.');
+    const buy = () => [...document.querySelectorAll('button')].find(b => /^(Locked|Buy)$/.test(b.textContent!.trim()) && b.closest('.shop-detail-controls'))!;
+    expect(buy()).toMatchObject({ disabled: true });
+    t.push({ owls: 50 });
+    expect(document.querySelector('.shop-lock-note')).toBeNull();
+    expect(buy()).toMatchObject({ disabled: false });
+  });
+
+  it('close the whole shop but for selling, with one reason instead of one on each line', () => {
+    const t = setup({ stock: [{ itemId: 'gem', price: 5 }], gate: HIGH });
+    expect(document.querySelector('.shop-lock-note')!.textContent).toBe('🔒 Needs High with Owls. Your standing is 0 and it takes 50. You can still sell here.');
+    expect(cell('gem').textContent).not.toContain('🔒');
+    t.q('[data-mode="sell"]')!.click();
+    expect(document.querySelector('.shop-lock-note')).toBeNull();
+  });
+
+  it('hold back a dice table', () => {
+    const t = setup({ diceTable: { stakes: [10], dailyStakeLimit: 100, evenPays: 2, sevenPays: 5, requiredReputation: HIGH } });
+    t.q('[data-mode="dice"]')!.click();
+    expect(t.q('.dice-left')!.textContent).toContain('Needs High with Owls.');
+    expect(t.q('.shop-lock-note')!.textContent).toBe('🔒 Needs High with Owls. Your standing is 0 and it takes 50.');
+  });
+});
 
 describe('ShopPopup dice', () => {
   const TABLE: DiceTable = { stakes: [10, 40], dailyStakeLimit: 100, evenPays: 2, sevenPays: 5 };
@@ -278,6 +320,14 @@ describe('ShopPopup cosmetics', () => {
     await Promise.resolve();
   };
   afterEach(() => { document.body.innerHTML = ''; });
+
+  it('says which tab is open', () => {
+    const t = setup();
+    const pressed = () => [...document.querySelectorAll('.shop-toggle-btn')].map(b => [b.textContent, b.getAttribute('aria-pressed')]);
+    expect(pressed()).toEqual([['Buy', 'true'], ['Sell', 'false']]);
+    t.q<HTMLElement>('[data-mode="sell"]')!.click();
+    expect(pressed()).toEqual([['Buy', 'false'], ['Sell', 'true']]);
+  });
 
   it('has a tab only when the shop sells some', () => {
     const t = setup();

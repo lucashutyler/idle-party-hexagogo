@@ -1,3 +1,4 @@
+import type { RoguelikeBoon } from '@idle-party-rpg/shared';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
@@ -403,6 +404,17 @@ export function deleteCutsceneStep(deps: McpToolDeps, versionId: string, id: str
   return cutsceneEdit(() => deps.draftEditor.deleteCutsceneStep(versionId, id, stepId));
 }
 
+export async function editDungeonBoon(deps: McpToolDeps, versionId: string, dungeonId: string, boon?: Record<string, unknown>, removeBoonId?: string) {
+  if ((boon === undefined) === (removeBoonId === undefined)) return { error: 'Give exactly one of boon and removeBoonId.' };
+  try {
+    const edit = boon === undefined ? { removeBoonId: removeBoonId! } : { boon: boon as unknown as RoguelikeBoon };
+    const result = await deps.draftEditor.editDungeonBoon(versionId, dungeonId, edit);
+    return result.success ? { success: true, id: dungeonId, boonIds: result.boonIds } : { error: result.error };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
 interface SetSkillSlotsInput {
   type: SkillSlotType;
   unlocksAtLevel: number;
@@ -685,6 +697,20 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
       },
     },
     async (args) => toolResult(await deleteCutsceneStep(deps, args.versionId, args.id, args.stepId)),
+  );
+
+  server.registerTool(
+    'edit_dungeon_boon',
+    {
+      description: 'Add, replace or remove one boon of a roguelike dungeon in a draft version, in place of resending the dungeon. Give boon to add it or to replace the one with its id, or removeBoonId to take one out. Returns every boon id in order. Refused, with the reasons, if the dungeon would break a rule.',
+      inputSchema: {
+        versionId: z.string(),
+        dungeonId: z.string(),
+        boon: z.looseObject({ id: z.string() }).optional().describe("The whole boon, e.g. {id: 'thick_hide', name: 'Thick Hide', icon: '\u{1F6E1}', weight: 1, target: {kind: 'party'}, bonuses: {percentHp: 10}}. See dungeons in get_content_schema."),
+        removeBoonId: z.string().optional(),
+      },
+    },
+    async (args) => toolResult(await editDungeonBoon(deps, args.versionId, args.dungeonId, args.boon, args.removeBoonId)),
   );
 
   server.registerTool(

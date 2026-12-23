@@ -25,6 +25,12 @@ const OLD_FLOOR: DungeonFloor & Record<string, unknown> = {
   checkpointRewardFraction: 99,
 };
 
+const ROGUELIKE = {
+  floorCount: 2,
+  bands: [{ fromFloor: 1, toFloor: 2, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: 'rats', weight: 1 }] }],
+  boons: ['a', 'b'].map(id => ({ id, name: id, icon: '*', weight: 1, target: { kind: 'party' }, bonuses: { damagePercent: 5 } })),
+};
+
 describe('live dungeon and guild room routes', () => {
   const floor = (extra: object) => ({ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [], ...extra });
   const dungeons = new Map<string, DungeonDefinition>();
@@ -124,6 +130,19 @@ describe('live dungeon and guild room routes', () => {
 
     expect((await withRule({ minDistinctClasses: 2, maxDistinctClasses: 3 })).status).toBe(200);
     expect(dungeons.get('hall')!.entryRequirements).toEqual({ minDistinctClasses: 2, maxDistinctClasses: 3 });
+  });
+
+  it('saves a roguelike dungeon without floors, and refuses an unsound one', async () => {
+    expect((await put({ id: 'hall', name: 'Hall', roguelike: ROGUELIKE })).status).toBe(200);
+    expect(dungeons.get('hall')).toMatchObject({ floors: [], roguelike: ROGUELIKE });
+    dungeons.clear();
+    for (const roguelike of [{ ...ROGUELIKE, floorCount: 3 }, { ...ROGUELIKE, boons: [] }, 'yes']) {
+      const res = await put({ id: 'hall', name: 'Hall', floors: [], roguelike });
+      expect(res.status).toBe(400);
+      expect((await res.json() as { error: string }).error).toContain('roguelike');
+    }
+    expect((await put({ id: 'hall', name: 'Hall', floors: [floor({})], roguelike: ROGUELIKE })).status).toBe(400);
+    expect(dungeons.has('hall')).toBe(false);
   });
 
   it('refuses a floor grid nobody can fight on, and record names that do not exist', async () => {

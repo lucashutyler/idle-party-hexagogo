@@ -31,6 +31,7 @@ import {
   paceSkillSeconds,
   SKILL_CARD_TYPE_INFO,
   SKILL_TRIGGER_INFO,
+  dungeonFloors,
 } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { artworkUrl, placeholderUrl } from '../ui/assets';
@@ -43,6 +44,8 @@ import { discoveredRoomName } from '../ui/routeSummary';
 import { autoRunTitle } from '../ui/autoRunText';
 import { DUNGEON_INTRO_WINDOW_MS, dungeonStageCard, dungeonStageCardHtml, dungeonTrackHtml } from '../combat/DungeonRun';
 import type { DungeonStageCard } from '../combat/DungeonRun';
+import { BoonChoice, asRoguelike } from '../combat/BoonChoice';
+import { leavePotWarning, runButtonHtml, runTrackHtml } from '../combat/RoguelikeRun';
 import { AUTO_RUN_FOG_HINT, nextStepInPartyFog } from '../ui/partyFog';
 import { AUTO_RUN_FILL_HTML, AutoRunFill } from '../ui/AutoRunFill';
 import { CombatPlayback, enrageDisplay, guessCooldownMs, skillDisplayState, timedSkillMs, unitKey } from '../combat/CombatPlayback';
@@ -61,6 +64,7 @@ import type { ScrollButton, SkillBarLayout, SkillBarState } from '../combat/Comb
 import { CombatScrollPicker } from '../combat/CombatScrollPicker';
 import type { ScrollAlly, ScrollChoice, ScrollPickerModel, ScrollUse } from '../combat/CombatScrollPicker';
 import { showMapToast } from '../ui/MapToast';
+import { navigate } from '../ui/navigate';
 import { UnitCard } from '../combat/CombatUnitCard';
 import type { CardIdentity } from '../combat/CombatUnitCard';
 import {
@@ -190,6 +194,8 @@ export class CombatScreen implements Screen {
   private floorBadge!: HTMLElement;
   private dungeonTrack!: HTMLElement;
   private dungeonTrackKey = '';
+  private runOpenBtn!: HTMLButtonElement;
+  private boonChoice!: BoonChoice;
   /** The run the header last showed, so a new floor gets its title card. */
   private shownDungeon: DungeonRunInfo | null = null;
   /** When this client saw the party's run begin; 0 once its title card has shown. */
@@ -315,6 +321,7 @@ export class CombatScreen implements Screen {
     if (this.lastState) this.applyState(this.lastState);
     this.centresDirty = true;
     if (visible) this.startLoop();
+    this.boonChoice.battleShown();
   }
 
   onDeactivate(): void {
@@ -329,6 +336,7 @@ export class CombatScreen implements Screen {
     this.closeForecastPopover();
     this.closeLeaveConfirm();
     this.scrollPicker?.close();
+    this.boonChoice.battleHidden();
     this.clearDungeonCard();
     this.fx.clearAll();
   }
@@ -338,6 +346,7 @@ export class CombatScreen implements Screen {
       <div class="combat-header">
         <span class="combat-run-location"></span>
         <span class="combat-dungeon-floor" style="display:none"></span>
+        <button class="combat-run-open" type="button" aria-haspopup="dialog" hidden></button>
         <button class="combat-forecast" type="button" style="display:none"></button>
         <span class="combat-clock">–:––</span>
         <button class="combat-auto-run" type="button" aria-pressed="false" style="display:none">Autorun</button>
@@ -383,6 +392,7 @@ export class CombatScreen implements Screen {
     this.locationLabel = this.container.querySelector('.combat-run-location')!;
     this.floorBadge = this.container.querySelector('.combat-dungeon-floor')!;
     this.dungeonTrack = this.container.querySelector('.combat-dungeon-track')!;
+    this.runOpenBtn = this.container.querySelector('.combat-run-open')!;
     this.clockEl = this.container.querySelector('.combat-clock')!;
     this.runBtn = this.container.querySelector('.combat-run-btn')!;
     this.autoRunBtn = this.container.querySelector('.combat-auto-run')!;
@@ -444,6 +454,13 @@ export class CombatScreen implements Screen {
       // The header keeps showing the run while its last result is on screen.
       if (this.lastState?.dungeon) this.confirmLeaveDungeon();
     });
+    this.runOpenBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.boonChoice.open();
+    });
+    this.dungeonTrack.addEventListener('click', (e) => {
+      if ((e.target as Element).closest('.run-track')) this.boonChoice.open();
+    });
     this.forecastBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.toggleForecastPopover();
@@ -473,6 +490,13 @@ export class CombatScreen implements Screen {
   }
 
   private wireSubscriptions(): void {
+    // Before the screen's own listener, which paints the clock this keeps.
+    this.boonChoice = new BoonChoice(this.gameClient, this.worldCache, {
+      isBattleShowing: () => this.isActive,
+      showBattle: () => navigate('combat'),
+      confirmLeave: () => this.confirmLeaveDungeon(),
+      onTick: () => this.paintOfferTime(),
+    });
     this.gameClient.subscribe((state) => this.handleState(state));
     this.gameClient.onCombat((msg, receivedAt) => this.handleCombat(msg, receivedAt));
     this.gameClient.onForecast((msg) => this.handleForecast(msg));
@@ -796,7 +820,7 @@ export class CombatScreen implements Screen {
 
   private progressOf(state: ServerStateMessage): CharacterProgress | null {
     const c = state.character;
-    return c ? { level: c.level, xp: c.xp, xpForNextLevel: c.xpForNextLevel, gold: c.gold } : null;
+    return c ? { level: c.level, xp: c.xp, xpForNextLevel: c.xpForNextLevel, gold: c.gold, potGold: state.dungeon?.roguelike?.pot.gold } : null;
   }
 
   /** The state push that flips the visual to victory is the one carrying the rewards. */
@@ -847,6 +871,7 @@ export class CombatScreen implements Screen {
       roomName: target ? discoveredRoomName(state, this.worldCache, target.col, target.row) : null,
       rewards: this.rewards,
       regroupSeconds,
+      choosingBoon: !!state.dungeon?.roguelike?.offer,
     });
     this.statusEl.classList.toggle('show', !!status);
     this.stage.classList.toggle('status-shown', !!status);
@@ -1682,7 +1707,7 @@ export class CombatScreen implements Screen {
     if (!latest.dungeon) this.closeLeaveConfirm();
     const state = this.headerSource(latest);
     const d = state.dungeon;
-    this.updateDungeonRun(d ?? null);
+    this.updateDungeonRun(d ?? null, latest.dungeon);
     if (d) {
       this.locationLabel.textContent = d.name;
       this.floorBadge.style.display = '';
@@ -1714,11 +1739,13 @@ export class CombatScreen implements Screen {
   }
 
   /** The floor track under the header, the stage's dungeon look, and a title card for a new run or floor. */
-  private updateDungeonRun(run: DungeonRunInfo | null): void {
+  private updateDungeonRun(run: DungeonRunInfo | null, latest: DungeonRunInfo | undefined): void {
+    this.paintRoguelike(run, latest);
     this.container.toggleAttribute('data-dungeon', !!run);
-    const floors = run ? this.worldCache.getDungeon(run.dungeonId)?.floors : undefined;
+    const dungeon = run ? this.worldCache.getDungeon(run.dungeonId) : undefined;
+    const floors = dungeon && dungeonFloors(dungeon);
     const trackKey = run ? `${run.dungeonId}|${run.name}|${run.floor}|${run.totalFloors}|${run.isBossFloor}|${floors?.length ?? 0}` : '';
-    if (trackKey !== this.dungeonTrackKey) {
+    if (!run?.roguelike && trackKey !== this.dungeonTrackKey) {
       this.dungeonTrackKey = trackKey;
       this.dungeonTrack.hidden = !run;
       setHtml(this.dungeonTrack, run ? dungeonTrackHtml(run, floors) : '');
@@ -1730,6 +1757,32 @@ export class CombatScreen implements Screen {
     this.shownDungeon = run;
     if (card) this.showDungeonCard(card);
     else if (!run) this.clearDungeonCard();
+  }
+
+  /** The floor waits for the stage as the header does; the pot, the boons and the choice are always the latest. */
+  private paintRoguelike(shown: DungeonRunInfo | null, latest: DungeonRunInfo | undefined): void {
+    const run = asRoguelike(shown);
+    this.runOpenBtn.hidden = !run;
+    this.container.toggleAttribute('data-roguelike', !!run);
+    if (!shown || !run) return;
+    this.dungeonTrackKey = 'roguelike';
+    this.dungeonTrack.hidden = false;
+    const roguelike = latest?.dungeonId === run.dungeonId ? latest.roguelike ?? run.roguelike : run.roguelike;
+    setHtml(this.dungeonTrack, runTrackHtml({ ...run, roguelike }));
+    setHtml(this.runOpenBtn, runButtonHtml({ ...run, roguelike }));
+    this.runOpenBtn.toggleAttribute('data-offer', !!roguelike.offer);
+    this.paintOfferTime();
+    if (this.leaveConfirm && latest) this.leaveConfirm.querySelector('.item-popup-stats')!.textContent = this.leaveWarning();
+  }
+
+  private paintOfferTime(): void {
+    const text = `${this.boonChoice.secondsLeft}s`;
+    for (const el of this.header.parentElement!.querySelectorAll('.run-offer-time')) if (el.textContent !== text) el.textContent = text;
+  }
+
+  private leaveWarning(): string {
+    const state = this.lastState;
+    return leavePotWarning(state?.dungeon?.roguelike, state?.social?.party?.members.length ?? 1) ?? LEAVE_DUNGEON_WARNING;
   }
 
   private showDungeonCard(card: DungeonStageCard): void {
@@ -1827,9 +1880,9 @@ export class CombatScreen implements Screen {
     const overlay = document.createElement('div');
     overlay.className = 'item-popup-overlay combat-leave-confirm';
     overlay.innerHTML = `
-      <div class="item-popup" role="alertdialog" aria-modal="true" aria-labelledby="combat-leave-confirm-title">
+      <div class="item-popup" role="alertdialog" aria-modal="true" aria-labelledby="combat-leave-confirm-title" aria-describedby="combat-leave-confirm-text">
         <div class="item-popup-name" id="combat-leave-confirm-title">Leave the dungeon?</div>
-        <div class="item-popup-stats">${escapeHtml(LEAVE_DUNGEON_WARNING)}</div>
+        <div class="item-popup-stats" id="combat-leave-confirm-text">${escapeHtml(this.leaveWarning())}</div>
         <div class="item-popup-actions">
           <button type="button" class="item-popup-btn item-popup-btn-danger combat-leave-confirm-yes">Leave</button>
           <button type="button" class="item-popup-btn item-popup-btn-secondary combat-leave-confirm-no">Stay</button>
@@ -1840,6 +1893,7 @@ export class CombatScreen implements Screen {
       const target = e.target as HTMLElement;
       if (target.closest('.combat-leave-confirm-yes')) {
         this.closeLeaveConfirm();
+        this.boonChoice.noteLeaving();
         this.gameClient.sendLeaveDungeon();
       } else if (target === overlay || target.closest('.combat-leave-confirm-no')) {
         this.closeLeaveConfirm();

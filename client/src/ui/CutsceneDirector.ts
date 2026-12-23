@@ -9,17 +9,13 @@ import { finderPromptKey } from './dungeonFinderText';
 import { showMapToast } from './MapToast';
 import { hasOpenWindow } from './ModalStack';
 import { partyCards } from './PartyInviteCard';
-import { cutsceneShowing, setCutsceneShowing } from './stageGate';
+import { DOCKED_PANELS, cutsceneShowing, isChatting, setCutsceneShowing } from './stageGate';
 import { holdToasts } from './Toast';
 
 export const CUTSCENE_QUIET_MS = 1800;
 export const CUTSCENE_RETRY_MS = 60_000;
 export const REPLAY_REPLY_MS = 10_000;
 const CHECK_MS = 250;
-/** Panels beside the game that players leave open. */
-const DOCKED = '.map-view-banner, #screen-map[data-sheet="side"] .room-sheet';
-const TEXT_FIELD = 'textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="button"], [type="range"])';
-const COARSE_POINTER = '(pointer: coarse)';
 
 interface Stage {
   open(script: CutsceneScript, viewer: CutsceneViewer, onClose: (end: CutsceneEnd) => void): CutsceneOverlay;
@@ -200,7 +196,6 @@ export class CutsceneDirector {
 
   /** Anything here restarts the quiet time a scene needs before it covers the game. */
   private isBusy(): boolean {
-    const { chatOpen, chatLayout, chatTyping } = document.body.dataset;
     return document.hidden
       || document.getElementById('splash') !== null
       || cutsceneShowing()
@@ -209,10 +204,8 @@ export class CutsceneDirector {
       || (this.touched instanceof Node && this.touched.isConnected)
       || this.gameClient.lastRecap !== null
       || this.opts.resultPending()
-      || (chatOpen === '1' && chatLayout !== 'column')
-      || chatTyping !== undefined
-      || isWriting()
-      || hasOpenWindow(DOCKED);
+      || isChatting()
+      || hasOpenWindow(DOCKED_PANELS);
   }
 
   private async startReplay(replay: Replay, scene: CutsceneScript | null): Promise<void> {
@@ -303,12 +296,4 @@ export class CutsceneDirector {
       npcArtworkUrl: id => this.worldCache.getNpc(id)?.artworkUrl,
     };
   }
-}
-
-/** Chat beside the game holds the keyboard from the start on a computer, so an empty field alone doesn't count there. */
-function isWriting(): boolean {
-  const field = document.activeElement;
-  if (!field?.matches(TEXT_FIELD)) return false;
-  if (window.matchMedia?.(COARSE_POINTER).matches) return true;
-  return ((field as HTMLInputElement).value ?? field.textContent ?? '') !== '';
 }

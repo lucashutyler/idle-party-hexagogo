@@ -1,4 +1,4 @@
-import { CUTSCENE_TRIGGER_INFO } from '@idle-party-rpg/shared';
+import { CUTSCENE_TRIGGER_INFO, dungeonFloors } from '@idle-party-rpg/shared';
 import type { CutsceneArt, CutsceneArtKind, CutsceneDefinition, CutsceneTargetType, CutsceneTrigger } from '@idle-party-rpg/shared';
 import type { ContentData } from '../types';
 
@@ -90,7 +90,7 @@ export function missingLinks(content: ContentData, scene: CutsceneDefinition): M
     if (!type || !id) return;
     if (!targetEntry(content, type, id)) missing.push({ part: 'trigger', index, message: `This ${type} is not in this version.` });
     else if (trigger.kind === 'dungeon_floor') {
-      const floors = content.dungeons[id].floors.length;
+      const floors = dungeonFloors(content.dungeons[id]).length;
       if (trigger.floor > floors) missing.push({ part: 'trigger', index, message: `The dungeon's last floor is ${floors}.` });
     }
   });

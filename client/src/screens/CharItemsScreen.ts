@@ -61,6 +61,7 @@ import { ELEMENT_RESIST_TOOLTIPS } from '../ui/damageTypes';
 import { classAttackSkill, renderSkillCardChip, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { BestiaryCard, BestiaryModal } from '../ui/BestiaryModal';
 import { explorationCardHtml } from '../ui/ExplorationCard';
+import { FactionsPane } from '../ui/factions';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { pausedLimit } from '../ui/QuestLogModel';
@@ -87,9 +88,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type SortMode = 'rarity' | 'type' | 'newest';
 
-type HeroTab = 'gear' | 'skills' | 'stats';
+type HeroTab = 'gear' | 'skills' | 'stats' | 'factions';
 
-const HERO_TABS: readonly HeroTab[] = ['gear', 'skills', 'stats'];
+const HERO_TABS: readonly HeroTab[] = ['gear', 'skills', 'stats', 'factions'];
 const HERO_TAB_KEY = 'heroTab';
 const PRIORITY_PENDING_MS = 3000;
 
@@ -139,7 +140,9 @@ export class CharItemsScreen implements Screen {
   private contentEl!: HTMLElement;
   private segmentsEl!: HTMLElement;
   private tab: HeroTab = 'gear';
-  private tabScrollTop: Record<HeroTab, number> = { gear: 0, skills: 0, stats: 0 };
+  private tabScrollTop: Record<HeroTab, number> = { gear: 0, skills: 0, stats: 0, factions: 0 };
+  private factionsPane!: FactionsPane;
+  private hasFactions = false;
   private skillsNeedAttention = false;
 
   private portraitEl!: HTMLElement;
@@ -395,6 +398,8 @@ export class CharItemsScreen implements Screen {
             <div class="hero-exploration"></div>
           </div>
         </div>
+
+        <div class="hero-pane hero-pane-factions" data-pane="factions"></div>
       </div>
       <div class="items-sell-zone" hidden></div>
       <div class="items-modal-overlay" style="display:none"></div>
@@ -439,6 +444,7 @@ export class CharItemsScreen implements Screen {
       if ((e.target as HTMLElement).closest('.bestiary-view-all')) this.bestiaryModal.open();
     });
     this.explorationEl = this.container.querySelector('.hero-exploration')!;
+    this.factionsPane = new FactionsPane(this.container.querySelector('.hero-pane-factions')!, this.worldCache);
 
     this.inventoryGrid = this.container.querySelector('.items-inv-grid')!;
     this.consumablesEl = this.container.querySelector('.hero-consumables')!;
@@ -609,6 +615,7 @@ export class CharItemsScreen implements Screen {
       { id: 'gear', label: 'Gear', badge: this.lastMailbox.length + waitingTrades },
       { id: 'skills', label: 'Skills', badge: this.skillsNeedAttention },
       { id: 'stats', label: 'Stats' },
+      ...(this.hasFactions ? [{ id: 'factions', label: 'Factions' }] : []),
     ], this.tab));
   }
 
@@ -755,6 +762,8 @@ export class CharItemsScreen implements Screen {
       this.renderProposedTrades();
     }
 
+    this.hasFactions = this.factionsPane.update(state);
+    if (this.tab === 'factions' && !this.hasFactions && this.worldCache.isLoaded) this.selectTab('gear');
     this.renderSegmentBar();
   }
 

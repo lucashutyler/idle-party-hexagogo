@@ -51,9 +51,9 @@ describe('level limit wording', () => {
     expect(text(levelLimitHtml({ levelCap: 3 }, 2))).toBe('Your XP stops at level 3 until you turn this in.');
     expect(levelLimitHtml({ levelCap: 3 }, 9)).toBe('');
     const quest = { id: 'errand', rewards: [{ kind: 'xp' as const, amount: 400 }] };
-    expect(text(rewardsLineHtml(quest, undefined))).toBe('Rewards: 400 XP');
-    expect(text(rewardsLineHtml(quest, undefined, LIMIT))).toBe('Rewards: 400 XP XP is paused: the XP would be lost.');
-    expect(text(rewardsLineHtml({ ...quest, id: 'leave' }, undefined, LIMIT))).toBe('Rewards: 400 XP');
+    expect(text(rewardsLineHtml(quest, undefined, () => undefined))).toBe('Rewards: 400 XP');
+    expect(text(rewardsLineHtml(quest, undefined, () => undefined, LIMIT))).toBe('Rewards: 400 XP XP is paused: the XP would be lost.');
+    expect(text(rewardsLineHtml({ ...quest, id: 'leave' }, undefined, () => undefined, LIMIT))).toBe('Rewards: 400 XP');
   });
 
   it('replaces the XP gauge lines while paused', () => {

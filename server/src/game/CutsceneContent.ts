@@ -1,4 +1,4 @@
-import { CUTSCENE_TRIGGER_INFO, cutsceneArts, cutsceneCountProblem, cutsceneProblems } from '@idle-party-rpg/shared';
+import { CUTSCENE_TRIGGER_INFO, cutsceneArts, cutsceneCountProblem, cutsceneProblems, dungeonFloors } from '@idle-party-rpg/shared';
 import type { CutsceneArt, CutsceneTargetType } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -21,7 +21,7 @@ export function findCutsceneIssues(snapshot: ContentSnapshot): { id: string; mes
   const portraits: Partial<Record<CutsceneArt['kind'], ReadonlySet<string>>> = {
     npc: known.npc, monster: known.monster, ...(snapshot.henchmen ? { henchman: ids(snapshot.henchmen) } : {}),
   };
-  const floors = new Map((snapshot.dungeons ?? []).map(dungeon => [dungeon.id, dungeon.floors.length]));
+  const floors = new Map((snapshot.dungeons ?? []).map(dungeon => [dungeon.id, dungeonFloors(dungeon).length]));
 
   const issues: { id: string; message: string }[] = [];
   for (const scene of scenes) {

@@ -1162,6 +1162,11 @@ export class GameClient {
   }
 
   /** Whether it went out. */
+  sendVoteBoon(offerId: string, boonId: string): boolean {
+    return this.sendRaw({ type: 'vote_boon', offerId, boonId });
+  }
+
+  /** Whether it went out. */
   sendUseCombatScroll(battleId: number, itemId: string, targetPos: number, skillId?: string): boolean {
     return this.sendRaw({ type: 'use_combat_scroll', battleId, itemId, targetPos, ...(skillId ? { skillId } : {}) });
   }
