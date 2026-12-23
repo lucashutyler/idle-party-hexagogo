@@ -51,6 +51,8 @@ export interface CombatScrollPickerOptions {
   read: () => ScrollPickerModel | null;
   onUse: (use: ScrollUse) => void;
   onClose: () => void;
+  /** The tap that opened it, so a double tap doesn't choose something too. */
+  openedBy?: MouseEvent;
 }
 
 interface Row {
@@ -65,6 +67,9 @@ interface Row {
 
 type Step = 'scroll' | 'ally' | 'skill';
 
+const REPEAT_TAP_MS = 500;
+const REPEAT_TAP_PX = 30;
+
 const STEP_TITLES: Record<Step, string> = { scroll: 'Use which scroll?', ally: 'Use it on whom?', skill: 'Make which skill ready?' };
 
 /** Asks which scroll, on whom and, for a reset, which skill. The fight goes on, so its rows follow it live. */
@@ -77,9 +82,11 @@ export class CombatScrollPicker {
   private itemId: string | null = null;
   private pos: number | null = null;
   private open = true;
+  private lastTap: { x: number; y: number; at: number } | null = null;
 
   constructor(options: CombatScrollPickerOptions) {
     this.options = options;
+    if (options.openedBy) this.isRepeatTap(options.openedBy);
     this.overlay = document.createElement('div');
     this.overlay.className = 'item-popup-overlay scroll-picker-overlay';
     this.overlay.innerHTML = `<div class="item-popup scroll-picker" role="dialog" aria-modal="true" aria-labelledby="scroll-picker-title">${ITEM_POPUP_CLOSE_HTML}<div class="scroll-picker-head"></div><p class="scroll-picker-blocked" role="status"></p><div class="scroll-picker-body"></div></div>`;
@@ -167,7 +174,18 @@ export class CombatScrollPicker {
     this.body.parentElement!.scrollTop = 0;
   }
 
-  private onClick(e: Event): void {
+  /** The second tap of a double tap lands on whatever the first one put there. */
+  private isRepeatTap({ detail, clientX: x, clientY: y }: MouseEvent): boolean {
+    const fromKeyboard = detail === 0;
+    if (fromKeyboard) return false;
+    const last = this.lastTap;
+    const at = performance.now();
+    this.lastTap = { x, y, at };
+    return detail > 1 || (!!last && at - last.at < REPEAT_TAP_MS && Math.hypot(x - last.x, y - last.y) < REPEAT_TAP_PX);
+  }
+
+  private onClick(e: MouseEvent): void {
+    if (this.isRepeatTap(e)) return;
     const target = e.target as Element;
     if (target === this.overlay || target.closest('.item-popup-close')) {
       this.close();

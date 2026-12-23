@@ -33,6 +33,43 @@ async function fits(page: Page, name: string, tappable: string): Promise<void> {
   await shot(page, name);
 }
 
+/** Waits as a player would: a second tap in the same place right away counts as a double tap. */
+async function choose(page: Page, text: string): Promise<void> {
+  await page.waitForTimeout(550);
+  await row(page, text).click();
+}
+
+async function back(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(picker(page).getByRole('heading')).toHaveText('Use it on whom?');
+}
+
+/** Double taps an ally where a skill's row is about to appear. */
+async function doubleTapAlly(page: Page, allies: string[]): Promise<void> {
+  for (const ally of allies) {
+    await choose(page, ally);
+    const skill = (await row(page, LONG_SKILL.name).boundingBox())!;
+    await back(page);
+    const box = (await row(page, ally).boundingBox())!;
+    const top = Math.max(skill.y, box.y);
+    const bottom = Math.min(skill.y + skill.height, box.y + box.height);
+    if (bottom - top < 4) continue;
+    const [x, y] = [box.x + box.width / 2, (top + bottom) / 2];
+    await page.waitForTimeout(550);
+    if (isPhone()) {
+      await page.touchscreen.tap(x, y);
+      await page.touchscreen.tap(x, y);
+    } else {
+      await page.mouse.dblclick(x, y);
+    }
+    await expect(picker(page).getByRole('heading'), 'a double tap chooses once').toHaveText('Make which skill ready?');
+    await expect(scrollButton(page)).toHaveAttribute('data-state', 'ready');
+    await back(page);
+    return;
+  }
+  throw new Error('No skill row lands on an ally row, so this proves nothing');
+}
+
 test('a scroll makes an ally\'s skill ready, both players see it, and staff can only look', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const { project, retry } = test.info();
@@ -57,9 +94,9 @@ test('a scroll makes an ally\'s skill ready, both players see it, and staff can 
   await splashGone(staff);
   await openTab(staff, 'combat');
   await scrollButton(staff).click();
-  await row(staff, SCROLLS.haste.name).click();
-  await row(staff, patient).click();
-  await row(staff, LONG_SKILL.name).click();
+  await choose(staff, SCROLLS.haste.name);
+  await choose(staff, patient);
+  await choose(staff, LONG_SKILL.name);
   await expect(staff.locator('.map-toast')).toContainText('only looking');
   await expect(scrollButton(staff)).toHaveAttribute('data-state', 'ready');
   await shot(staff, 'staff view');
@@ -68,18 +105,19 @@ test('a scroll makes an ally\'s skill ready, both players see it, and staff can 
   await scrollButton(page).click();
   const buttons = '.scroll-picker button:not(.item-popup-close)';
   await check(page, 'pick a scroll', buttons, ['.scroll-picker-overlay']);
-  await row(page, SCROLLS.clean.name).click();
+  await choose(page, SCROLLS.clean.name);
   await expect(row(page, `${scribe} (you)`)).toContainText(/Plague|No poison or bleed/);
   await check(page, 'whose poison to end', buttons, ['.scroll-picker-overlay']);
   await page.keyboard.press('Escape');
   await expect(picker(page).getByRole('heading')).toHaveText('Use which scroll?');
-  await row(page, SCROLLS.haste.name).click();
+  await choose(page, SCROLLS.haste.name);
   await expect(row(page, patient)).toContainText('1 skill charging');
   await check(page, 'pick an ally', buttons, ['.scroll-picker-overlay']);
-  await row(page, patient).click();
+  await doubleTapAlly(page, [patient, `${scribe} (you)`]);
+  await choose(page, patient);
   await expect(picker(page).getByRole('heading')).toBeFocused();
   await check(page, 'pick a skill', buttons, ['.scroll-picker-overlay']);
-  await row(page, LONG_SKILL.name).click();
+  await choose(page, LONG_SKILL.name);
   await expect(picker(page)).toHaveCount(0);
   await expect(scrollButton(page)).toHaveAccessibleName('Scroll Used in this fight');
   await expect(friend.locator('.combat-announcer')).toContainText(`${scribe} read a scroll and made ${LONG_SKILL.name} ready for you`);

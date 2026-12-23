@@ -72,7 +72,7 @@ export class CombatSkillBar {
   private layoutKey = '';
   private cards = new Map<string, CardRefs>();
 
-  constructor(root: HTMLElement, onTap: (skillId: string, anchor: HTMLElement) => void, onScroll: () => void = () => {}) {
+  constructor(root: HTMLElement, onTap: (skillId: string, anchor: HTMLElement) => void, onScroll: (e: MouseEvent) => void = () => {}) {
     this.root = root;
     this.track = document.createElement('div');
     this.track.className = 'combat-skillbar-track';
@@ -84,7 +84,7 @@ export class CombatSkillBar {
     this.scrollBtn.innerHTML = '<span class="combat-scroll-icon" aria-hidden="true">📜</span><span class="combat-scroll-text">Scroll</span> <span class="combat-scroll-count"></span>';
     this.scrollBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      onScroll();
+      onScroll(e);
     });
     this.root.appendChild(this.scrollBtn);
     this.track.addEventListener('click', (e) => {

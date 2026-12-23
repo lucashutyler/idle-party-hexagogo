@@ -1,4 +1,4 @@
-import type { GameClient } from '../network/GameClient';
+import { isUnreadRefusal, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import type {
   CombatEvent,
@@ -411,7 +411,7 @@ export class CombatScreen implements Screen {
     );
     this.questTracker = new QuestTracker(this.container.querySelector('.combat-quest-tracker')!, this.gameClient, this.worldCache);
     new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache, roomId => this.showBossRoom(roomId));
-    this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor), () => this.onScrollButton());
+    this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor), e => this.onScrollButton(e));
     this.logView = new CombatLogView(this.logWrapper, this.gameClient.combatLog, this.formatter);
     this.logView.setOnOpenChange(() => {
       this.closePopover();
@@ -475,9 +475,10 @@ export class CombatScreen implements Screen {
     this.gameClient.onForecast((msg) => this.handleForecast(msg));
     this.gameClient.combatLog.subscribe(() => this.announceJournal());
     this.gameClient.onServerError((message, code) => {
-      if (!this.scrollSent) return;
+      const answersScroll = code === 'item_use_refused' || code === 'item_protected' || isUnreadRefusal(code);
+      if (!answersScroll || !this.awaitsScrollAnswer()) return;
       this.scrollSent = null;
-      if (this.isActive && (code === 'item_use_refused' || code === 'item_protected')) showMapToast(document.body, message);
+      if (this.isActive && code === 'item_use_refused') showMapToast(document.body, message);
       this.refreshScroll();
     });
     document.addEventListener('visibilitychange', () => {
@@ -1497,27 +1498,30 @@ export class CombatScreen implements Screen {
       .map(unit => ({ hp: unit.hp, tier: this.playback.statics(unit.key)?.tier, passive: this.playback.statics(unit.key)?.passive }));
     const works = units.length > 0 && !finished && combatScrollsWork(special, enemies);
     if (!works && !special) return null;
-    const sent = this.scrollSent;
-    const waitsForAnswer = !!sent && sent.battleId === battleId && performance.now() - sent.at < SCROLL_ANSWER_MS;
-    if (this.selfUnit()?.scrollUsed || waitsForAnswer) return { state: 'used', count };
+    if (this.selfUnit()?.scrollUsed || (this.scrollSent?.battleId === battleId && this.awaitsScrollAnswer())) return { state: 'used', count };
     if (count === 0) return null;
     return { state: works && this.selfUnit() ? 'ready' : 'waiting', count };
   }
 
+  private awaitsScrollAnswer(): boolean {
+    return !!this.scrollSent && performance.now() - this.scrollSent.at < SCROLL_ANSWER_MS;
+  }
+
   private refreshScroll(): void {
+    if (this.selfUnit()?.scrollUsed) this.scrollSent = null;
     this.skillBar.setScroll(this.scrollButton());
     this.scrollPicker?.refresh();
   }
 
-  private onScrollButton(): void {
+  private onScrollButton(e: MouseEvent): void {
     const button = this.scrollButton();
     if (!button) return;
     if (button.state === 'used') showMapToast(document.body, COMBAT_SCROLL_REFUSAL_TEXT.used);
     else if (button.state === 'waiting') showMapToast(document.body, 'You can use a scroll once your next fight starts.');
-    else this.openScrollPicker();
+    else this.openScrollPicker(e);
   }
 
-  private openScrollPicker(): void {
+  private openScrollPicker(openedBy: MouseEvent): void {
     const battleId = this.playback.battleId;
     if (battleId === null || this.scrollPicker) return;
     this.closePopover();
@@ -1526,6 +1530,7 @@ export class CombatScreen implements Screen {
       read: () => (this.playback.battleId === battleId && this.scrollButton()?.state === 'ready' ? this.scrollModel() : null),
       onUse: use => this.useScroll(battleId, use),
       onClose: () => { this.scrollPicker = null; },
+      openedBy,
     });
   }
 

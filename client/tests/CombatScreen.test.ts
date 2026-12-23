@@ -1311,6 +1311,56 @@ describe('CombatScreen', () => {
       expect(t.gameClient.sendUseCombatScroll).toHaveBeenLastCalledWith(1, 'clean', 1, undefined);
     });
 
+    it('takes a double tap as one, so it never chooses on the next step', () => {
+      const t = start(fight([SELF, BOB, BOSS], { haste: 1 }));
+      const tapAt = (el: Element, detail: number, y = 100) =>
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX: 100, clientY: y }));
+      const firstRow = () => document.querySelector('.scroll-picker-row')!;
+      const title = () => picker()!.querySelector('h2')!.textContent;
+      tapAt(button(), 1);
+      tapAt(picker()!.closest('.scroll-picker-overlay')!, 1);
+      tapAt(firstRow(), 1);
+      expect(title()).toBe('Use it on whom?');
+      vi.advanceTimersByTime(600);
+      tapAt(firstRow(), 1);
+      expect(title()).toBe('Make which skill ready?');
+      tapAt(firstRow(), 1);
+      tapAt(firstRow(), 2, 200);
+      tapAt(document.querySelector('.scroll-picker-back')!, 2, 200);
+      expect(title()).toBe('Make which skill ready?');
+      expect(t.gameClient.sendUseCombatScroll).not.toHaveBeenCalled();
+      tapAt(firstRow(), 1, 300);
+      expect(t.gameClient.sendUseCombatScroll).toHaveBeenCalledExactlyOnceWith(1, 'haste', 4, 'bash');
+    });
+
+    it('takes only an answer to its own scroll as one', () => {
+      const t = start(fight([SELF, HIRED, BOSS], { haste: 1 }));
+      const toast = () => document.querySelector('.map-toast')?.textContent;
+      button().click();
+      tap('Ulf');
+      t.refuse('Slow down in chat.', 'chat_refused');
+      expect(button().dataset.state).toBe('used');
+      t.refuse('That fight is over.');
+      expect(toast()).toBe('That fight is over.');
+      expect(button().dataset.state).toBe('ready');
+
+      button().click();
+      tap('Ulf');
+      t.push(fight([{ ...SELF, scrollUsed: true }, HIRED, BOSS], {}));
+      vi.advanceTimersByTime(PLAYBACK_DUE_MS);
+      t.refuse('Not the scroll, right after it worked.');
+      expect(toast()).toBe('That fight is over.');
+    });
+
+    it('stops waiting for an answer after a few seconds', () => {
+      const t = start(fight([SELF, HIRED, BOSS], { haste: 1 }));
+      button().click();
+      tap('Ulf');
+      vi.advanceTimersByTime(5100);
+      t.refuse('Not the scroll.');
+      expect(document.querySelector('.map-toast')).toBeNull();
+    });
+
     it('goes straight to the skills for a player alone, steps back on Escape, and closes with the fight', () => {
       const t = start(fight([SELF, BOSS], { haste: 1 }));
       button().click();
