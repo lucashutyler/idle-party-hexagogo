@@ -20,6 +20,8 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
 
 **Sign-in emails and notification emails** share a sender but nothing else. Sign-in emails have their own SES client, no queue, no daily limit and no configuration set, and `Account.emailProblem` never stops them (see `notifications.md` → Email).
 
+**Linking Discord** is not a way to sign in: it needs a signed-in session, and only says where notifications go (see `notifications.md` → Discord).
+
 **Login screen.** `LoginScreen` is a real form with a labelled email field and an "Email me a sign-in code" button; errors are `role=alert`. After sending it shows "Check your email" with the address, a labelled code field (`inputmode=numeric`, `autocomplete=one-time-code`), a Sign in button, a resend button and "Use a different email". The form's submit goes to the code while the code field is up. `EmailSignIn` (`client/src/network/EmailSignIn.ts`) holds the current `loginId`, runs the poll and posts the code with it, and treats a code result like a poll result: approved enters the game (`App.enterAfterSignIn`), expired returns to the form, suspended opens the suspension screen, and a refused code shows in the alert line (`showCodeError`). Answers for a `loginId` it has left are dropped. While a code is being checked, a poll answering `expired` is ignored: a right code ends the login on the server before the code's own answer (which waits on the account and session writes) arrives. Resend posts `/auth/login` again for the same address and restarts the poll; "Use a different email" stops polling and returns to the form. An expired sign-in returns to the form with a message.
 
 ### Test servers

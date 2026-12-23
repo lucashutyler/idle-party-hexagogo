@@ -142,6 +142,97 @@ describe('notification settings window', () => {
     expect(send.mock.calls[0][0].cadence).toEqual({ email: 'daily', browser_push: 'hourly' });
   });
 
+  describe('Discord', () => {
+    const ROUTE = '/api/notifications/discord';
+    const saved: NotificationPreferences = { events: { dm_received: ['in_app', 'discord'] }, channelDisabled: {}, cadence: { discord: 'daily' } };
+    const box = () => container.querySelector<HTMLElement>('.notif-discord')!;
+    const cell = () => container.querySelector<HTMLInputElement>('[data-event="dm_received"][data-channel="discord"]');
+    const press = (action: string) => box().querySelector<HTMLElement>(`[data-discord="${action}"]`)!.click();
+    const bulk = (what: string) => container.querySelector<HTMLElement>(`[data-bulk="${what}"]`)!.click();
+    const show = async (body: object) => {
+      replies[ROUTE] = { body };
+      open(structuredClone(saved));
+      await settle();
+    };
+
+    it.each([['has none', { body: { configured: false, link: null } }], ['doesn\'t answer', { status: 500, body: {} }]])('leaves no trace when the server %s, and keeps what was saved', async (_what, reply) => {
+      replies[ROUTE] = reply;
+      open(structuredClone(saved));
+      await settle();
+      expect(box().hidden).toBe(true);
+      expect(cell()).toBeNull();
+      expect(container.querySelector('[data-cadence="discord"]')).toBeNull();
+      expect(container.querySelectorAll('.notif-prefs-cat-row td')[0].getAttribute('colspan')).toBe('4');
+      bulk('enable');
+      expect(send.mock.calls[0][0].events.dm_received).toContain('discord');
+      expect(send.mock.calls[0][0].events.quest_ready).not.toContain('discord');
+      expect(send.mock.calls[0][0].cadence).toEqual({ discord: 'daily' });
+    });
+
+    it('can\'t be ticked until an account is linked', async () => {
+      await show({ configured: true, link: null });
+      expect(box().textContent).toContain('Link Discord');
+      expect(cell()!.disabled).toBe(true);
+      expect(container.querySelector('.notif-prefs-unavailable')!.textContent).toContain('Discord: link your account first.');
+    });
+
+    it('is a channel like the others once linked, with the name shown as text', async () => {
+      await show({ configured: true, link: { name: '<b>Ada</b>' } });
+      expect(box().textContent).toContain('Linked to <b>Ada</b>.');
+      expect([cell()!.disabled, cell()!.checked]).toEqual([false, true]);
+      expect(container.querySelector<HTMLSelectElement>('[data-cadence="discord"]')!.value).toBe('daily');
+      cell()!.click();
+      expect(send.mock.calls[0][0].events.dm_received).toEqual(['in_app']);
+    });
+
+    it('says why messages don\'t arrive, and works again after a test gets through', async () => {
+      await show({ configured: true, inviteUrl: 'https://discord.gg/game', link: { name: 'Ada', problem: 'no_shared_server' } });
+      expect(box().textContent).toContain('Discord won\'t let us message Ada.');
+      expect(box().querySelector('a')!.getAttribute('href')).toBe('https://discord.gg/game');
+      expect(cell()!.disabled).toBe(true);
+      replies[`${ROUTE}/test`] = { status: 409, body: { error: 'Discord still won\'t.' } };
+      press('test');
+      await settle();
+      expect(box().querySelector('[role="status"]')!.textContent).toBe('Discord still won\'t.');
+      replies[`${ROUTE}/test`] = { body: { success: true } };
+      replies[ROUTE] = { body: { configured: true, link: { name: 'Ada' } } };
+      press('test');
+      await settle();
+      expect(box().textContent).toContain('Sent.');
+      expect(cell()!.disabled).toBe(false);
+    });
+
+    it('gives other advice on a server without an invite', async () => {
+      await show({ configured: true, link: { name: 'Ada', problem: 'refused' } });
+      expect(box().querySelector('a')).toBeNull();
+      expect(box().textContent).toContain('privacy settings');
+    });
+
+    it('asks before it unlinks', async () => {
+      await show({ configured: true, link: { name: 'Ada' } });
+      press('unlink');
+      await settle();
+      const calls = () => vi.mocked(fetch).mock.calls.map(([url]) => url).filter(url => url === `${ROUTE}/unlink`);
+      expect(calls()).toEqual([]);
+      replies[`${ROUTE}/unlink`] = { body: { success: true } };
+      replies[ROUTE] = { body: { configured: true, link: null } };
+      [...document.querySelectorAll('button')].filter(button => button.textContent!.trim() === 'Unlink').at(-1)!.click();
+      await settle();
+      await settle();
+      expect(calls()).toHaveLength(1);
+      expect(box().textContent).toContain('Unlinked.');
+      expect(cell()!.disabled).toBe(true);
+    });
+
+    it('looks again when the player comes back to the page', async () => {
+      await show({ configured: true, link: null });
+      replies[ROUTE] = { body: { configured: true, link: { name: 'Ada' } } };
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      expect(cell()!.disabled).toBe(false);
+    });
+  });
+
   it('takes over settings changed elsewhere, so it can\'t undo an unsubscribe link', () => {
     const push = open({ events: { dm_received: ['in_app', 'email'] }, channelDisabled: {} });
     const box = (channel: string) => container.querySelector<HTMLInputElement>(`[data-event="dm_received"][data-channel="${channel}"]`)!;

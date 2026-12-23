@@ -1,16 +1,18 @@
-import { WEEKLY_AWAY_DAYS, guildWeekEnd, weekSummaryText } from '@idle-party-rpg/shared';
+import { ALL_NOTIFICATION_CHANNELS, WEEKLY_AWAY_DAYS, guildWeekEnd, weekSummaryText } from '@idle-party-rpg/shared';
+import type { NotificationChannel } from '@idle-party-rpg/shared';
 import type { PlayerSession } from './PlayerSession.js';
 import type { NotificationService } from './social/NotificationService.js';
+import type { MeteredChannel } from './social/OutboxStore.js';
 
 const WEEKLY_EVENT = 'weekly_stats';
 const DAY_MS = 24 * 60 * 60_000;
 const PASS_EVERY_MS = 60_000;
-/** After this long a summary goes out without what holds it back: to the bell in quiet hours, and without email when there is no room. */
+/** After this long a summary goes out without what holds it back: to the bell in quiet hours, and without the channels that have no room. */
 const LATE_AFTER_MS = 3 * DAY_MS;
 
 export const WEEKLY_PER_PASS = 20;
-/** Of the day's notification emails, how many may have gone out before weekly ones wait. */
-export const WEEKLY_EMAIL_SHARE = 0.5;
+/** Of the day's notification emails, and of its Discord messages, how many may have gone out before weekly ones wait. */
+export const WEEKLY_SEND_SHARE = 0.5;
 
 interface WeeklyStatsSenderDeps {
   sessions: ReadonlyMap<string, PlayerSession>;
@@ -25,7 +27,8 @@ interface WeeklyStatsSenderDeps {
 
 interface Outgoing {
   session: PlayerSession;
-  withoutEmail: boolean;
+  /** No room under their limits. */
+  without: readonly NotificationChannel[];
 }
 
 /** Sends each player last week's totals, once. See docs/architecture/notifications.md → Weekly summary. */
@@ -67,36 +70,36 @@ export class WeeklyStatsSender {
       throw err;
     }
     for (const next of outgoing) this.send(next);
-    const unmailed = outgoing.filter(({ withoutEmail }) => withoutEmail).length;
-    if (unmailed > 0) console.warn(`[WeeklyStatsSender] ${unmailed} weekly summaries go out without an email, because there was no room under the email limits for days. See NOTIFICATION_EMAILS_PER_DAY.`);
+    const cut = outgoing.filter(({ without }) => without.length > 0).length;
+    if (cut > 0) console.warn(`[WeeklyStatsSender] ${cut} weekly summaries go out without an email or Discord message, because there was no room under the limits for days. See NOTIFICATION_EMAILS_PER_DAY and DISCORD_MESSAGES_PER_DAY.`);
   }
 
   private choose(now: number): Outgoing[] {
     const outgoing: Outgoing[] = [];
-    let emailsPlanned = 0;
+    const planned: Record<MeteredChannel, number> = { email: 0, discord: 0 };
     for (const session of this.deps.sessions.values()) {
       const { username, weekStats } = session;
       weekStats.roll(now);
       const week = weekStats.readyWeek;
       if (!week || outgoing.length >= WEEKLY_PER_PASS || this.deps.isBeingSuspended(username)) continue;
-      const { state, heldBy, sendsEmail } = this.deps.notify.readiness(username, WEEKLY_EVENT, { emailShare: WEEKLY_EMAIL_SHARE, emailsPlanned });
+      const { state, sendsOn = [], noRoomOn = [] } = this.deps.notify.readiness(username, WEEKLY_EVENT, { share: WEEKLY_SEND_SHARE, planned });
       if (state === 'off' || now - this.deps.lastSeenAt(username) > WEEKLY_AWAY_DAYS * DAY_MS) {
         weekStats.dropReady();
         continue;
       }
       const isLate = now - guildWeekEnd(week.weekStart) > LATE_AFTER_MS;
       if (state === 'wait' && !isLate) continue;
-      if (sendsEmail) emailsPlanned++;
-      outgoing.push({ session, withoutEmail: heldBy === 'email_limit' });
+      for (const channel of sendsOn) planned[channel]++;
+      outgoing.push({ session, without: noRoomOn });
     }
     return outgoing;
   }
 
-  private send({ session, withoutEmail }: Outgoing): void {
+  private send({ session, without }: Outgoing): void {
     const week = session.weekStats.takeForSending();
     const body = week && weekSummaryText(week);
     const { username } = session;
     if (!body || this.deps.sessions.get(username) !== session || this.deps.isBeingSuspended(username)) return;
-    this.deps.notify.notify(username, WEEKLY_EVENT, { title: 'Your week', body, ...(withoutEmail ? { onlyChannels: ['in_app', 'browser_push'] } : {}) });
+    this.deps.notify.notify(username, WEEKLY_EVENT, { title: 'Your week', body, onlyChannels: ALL_NOTIFICATION_CHANNELS.filter(channel => !without.includes(channel)) });
   }
 }

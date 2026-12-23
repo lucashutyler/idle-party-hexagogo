@@ -83,7 +83,7 @@ export interface GiftBatchView {
 }
 
 export type OutboundChannel = Exclude<NotificationChannel, 'in_app'>;
-export const OUTBOUND_CHANNELS: readonly OutboundChannel[] = ['browser_push', 'email'];
+export const OUTBOUND_CHANNELS: readonly OutboundChannel[] = ['browser_push', 'email', 'discord'];
 
 /** `world_event` news goes only to players who have it on, and a few times a day at most. */
 export type BroadcastTopic = 'general' | 'world_event';
@@ -115,6 +115,8 @@ export interface StaffToolOptions {
   guilds: { id: string; name: string; members: number }[];
   zones: { id: string; name: string }[];
   items: { id: string; name: string; rarity: string }[];
+  /** The ones this server has set up. */
+  channels: OutboundChannel[];
 }
 
 /** One line, as players will read it. */

@@ -32,6 +32,24 @@ export interface Account {
   /** Names the account in unsubscribe links, so they hold no email address or name. */
   mailId?: string;
   emailProblem?: EmailProblem;
+  discord?: DiscordLink;
+}
+
+/** The Discord account notifications go to. No access token is ever kept. */
+export interface DiscordLink {
+  /** Discord's id for the person. Never shown to anyone. */
+  id: string;
+  name: string;
+  linkedAt: string;
+  /** The direct message with them, once a message has got through. */
+  channelId?: string;
+  problem?: DiscordProblem;
+}
+
+/** Why Discord doesn't deliver to someone. */
+export interface DiscordProblem {
+  kind: 'refused' | 'no_shared_server';
+  at: string;
 }
 
 /** Why notification emails to an account stopped. Sign-in emails still go out. */
@@ -239,6 +257,31 @@ export class AccountStore {
     const account = this.findByEmail(email);
     if (!account?.emailProblem) return;
     delete account.emailProblem;
+    await this.save();
+  }
+
+  /** One Discord account belongs to one account here. The checks and the change are one step, so two links at once can't both pass. */
+  async linkDiscord(email: string, { id, name }: Pick<DiscordLink, 'id' | 'name'>): Promise<'linked' | 'taken' | 'suspended'> {
+    const account = this.findByEmail(email);
+    if (!account || account.deactivated) return 'suspended';
+    if (Object.values(this.accounts).some(other => other !== account && other?.discord?.id === id)) return 'taken';
+    account.discord = { id, name, linkedAt: new Date().toISOString() };
+    await this.save();
+    return 'linked';
+  }
+
+  async clearDiscord(email: string): Promise<void> {
+    const account = this.findByEmail(email);
+    if (!account) return;
+    delete account.discord;
+    await this.save();
+  }
+
+  /** Does nothing when the account is no longer linked to `discordId`. */
+  async updateDiscord(email: string, discordId: string, change: (link: DiscordLink) => DiscordLink): Promise<void> {
+    const account = this.findByEmail(email);
+    if (account?.discord?.id !== discordId) return;
+    account.discord = change(account.discord);
     await this.save();
   }
 

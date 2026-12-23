@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, openSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { build, preview, type ProxyOptions } from 'vite';
 import { BASE_URL, GAME_PORT, WEB_PORT } from './ports';
 import { writeContent, writePlayers } from './world';
@@ -32,6 +33,12 @@ const GAME_ENV = {
   VAPID_PUBLIC_KEY: '',
   VAPID_PRIVATE_KEY: '',
   VAPID_SUBJECT: '',
+  // Made up: discordStandIn.ts answers in Discord's place.
+  DISCORD_CLIENT_ID: 'e2e-app',
+  DISCORD_CLIENT_SECRET: 'e2e-secret',
+  DISCORD_BOT_TOKEN: 'e2e-bot',
+  DISCORD_INVITE_URL: 'https://discord.gg/e2e-game',
+  DISCORD_MESSAGES_PER_DAY: '',
 };
 
 function toGame(context: string): [string, ProxyOptions] {
@@ -48,7 +55,7 @@ async function start(): Promise<void> {
   execFileSync(process.execPath, [tsc, '-p', path.join(REPO, 'shared')], { stdio: 'inherit' });
 
   const log = openSync(path.join(RUN_DIR, 'game.log'), 'a');
-  const game = spawn(process.execPath, ['--import', 'tsx', path.join(REPO, 'server/src/index.ts')], {
+  const game = spawn(process.execPath, ['--import', 'tsx', '--import', pathToFileURL(path.join(E2E_DIR, 'discordStandIn.ts')).href, path.join(REPO, 'server/src/index.ts')], {
     cwd: GAME_CWD,
     env: { ...process.env, ...GAME_ENV },
     stdio: ['ignore', log, log],
