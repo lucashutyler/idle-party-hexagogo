@@ -8,6 +8,7 @@ import { MonstersTab } from '../src/admin/tabs/MonstersTab';
 import { SetsTab } from '../src/admin/tabs/SetsTab';
 import { SkillsTab } from '../src/admin/tabs/SkillsTab';
 import type { Tab } from '../src/admin/tabs/Tab';
+import { setReducedMotionOverride } from '../src/ui/motion';
 import type { ContentData } from '../src/admin/types';
 
 const RESISTS = Object.fromEntries(ELEMENT_RESIST_FIELDS.map((field, i) => [field, i + 3]));
@@ -24,7 +25,7 @@ const WOLF = {
 const RAT = { id: 'rat', name: 'Rat', hp: 1, damage: 1, damageType: 'physical', xp: 1, goldMin: 1, goldMax: 1 };
 const RING = { id: 'ring', name: 'Ember Ring', rarity: 'common', equipSlot: 'ring', ...RESISTS };
 const DRAUGHT = { id: 'draught', name: 'Draught', rarity: 'common', consumable: true, elixir: { durationMinutes: 5, bonuses: RESISTS } };
-const SET = { id: 'set', name: 'Ember Set', itemIds: ['ring'], breakpoints: [{ piecesRequired: 1, bonuses: RESISTS }] };
+const SET = { id: 'set', name: 'Ember Set', itemIds: ['ring'], breakpoints: [{ piecesRequired: 1, bonuses: RESISTS, look: { effect: 'embers', color: '#ff8a3d', color2: '#ffd27a', name: 'Ember Aura' } }] };
 const HIRE = { id: 'hire', name: 'Ash', className: 'Mage', level: 3, maxHp: 9, baseDamage: 2, damageType: 'fire', skillIds: [], emoji: '🔥' };
 const BOLT = {
   id: 'bolt', name: 'Frostbolt', description: '', className: 'Mage', type: 'active', unlockLevel: 1, sortOrder: 0, charge: 2, recovery: 1,
@@ -98,6 +99,7 @@ afterEach(() => {
   closeAllModals();
   container.remove();
   vi.unstubAllGlobals();
+  setReducedMotionOverride(null);
 });
 
 describe('opening an entry with elements and saving it changes nothing', () => {
@@ -110,6 +112,47 @@ describe('opening an entry with elements and saving it changes nothing', () => {
     ['skill', () => new SkillsTab(), 'bolt', '#skf-save', BOLT],
   ])('%s', async (_, tab, id, button, entry) => {
     expect(await save(open(tab(), id), button)).toEqual(entry);
+  });
+});
+
+describe('the look of a set tier', () => {
+  const isShown = (modal: HTMLElement) => ['.sf-look-replay', '.sf-look-still'].map(part => modal.querySelector<HTMLElement>(part)!.style.display !== 'none');
+  const tiers = (entry: Record<string, unknown>) => entry.breakpoints as { look?: object }[];
+
+  it('is shown while it is picked, and saved', async () => {
+    const modal = open(new SetsTab(), 'set');
+    set(modal, '.sf-look-effect', 'frost');
+    set(modal, '.sf-look-color', '#8fd8ff');
+    expect(modal.querySelector('.set-look')!.getAttribute('data-effect')).toBe('frost');
+    expect(modal.querySelector('.sf-look-about')!.textContent).toContain('crystals');
+    expect(tiers(await save(modal, '#sf-save'))[0].look).toEqual({ effect: 'frost', color: '#8fd8ff', color2: '#ffd27a', name: 'Ember Aura' });
+  });
+
+  it('can be played again, where it moves', () => {
+    setReducedMotionOverride(false);
+    const modal = open(new SetsTab(), 'set');
+    set(modal, '.sf-look-effect', 'frost');
+    const replay = modal.querySelector<HTMLButtonElement>('.sf-look-replay')!;
+    const layer = modal.querySelector('.set-look');
+    expect(isShown(modal)).toEqual([true, false]);
+    replay.click();
+    expect(modal.querySelector('.set-look')).not.toBe(layer);
+    expect(modal.querySelectorAll('.set-look')).toHaveLength(1);
+    set(modal, '.sf-look-effect', 'outline');
+    expect(isShown(modal)).toEqual([false, false]);
+  });
+
+  it('says why it is still when motion is reduced', () => {
+    setReducedMotionOverride(true);
+    const modal = open(new SetsTab(), 'set');
+    set(modal, '.sf-look-effect', 'frost');
+    expect(isShown(modal)).toEqual([false, true]);
+  });
+
+  it('is gone from the tier when None is picked', async () => {
+    const modal = open(new SetsTab(), 'set');
+    set(modal, '.sf-look-effect', '');
+    expect(tiers(await save(modal, '#sf-save'))[0]).not.toHaveProperty('look');
   });
 });
 

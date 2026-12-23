@@ -130,6 +130,24 @@ describe('cosmetics', () => {
   });
 });
 
+describe('set looks', () => {
+  const look = { effect: 'frost' as const, color: '#8fd8ff', name: 'Rime' };
+  const looking = (changes: object) => (_b: ContentBundle, c: ContentSnapshot) => {
+    c.sets = [{ id: 'rime', name: 'Rime', itemIds: [c.items[0].id], breakpoints: [{ piecesRequired: 1, bonuses: {}, look: { ...look, ...changes } }] }];
+  };
+
+  it('travel whole, without a field this server doesn\'t know, and a wrong one is refused', async () => {
+    for (const extra of [{}, { flatHp: 5 }]) {
+      const { content, warnings } = await unpack(looking(extra));
+      expect(content.sets![0].breakpoints[0].look).toEqual(look);
+      expect(JSON.stringify(warnings).includes('look.flatHp')).toBe('flatHp' in extra);
+    }
+    await refusal(looking({ color: 'url(https://x.test)' })).toThrow('look');
+    await refusal(looking({ color2: 'red' })).toThrow('look');
+    await refusal(looking({ effect: 'lasers' })).toThrow('look');
+  });
+});
+
 describe('shop prices', () => {
   it('travel with their percents and with lines that have no price of their own', async () => {
     const shop = { id: 'stall', name: 'Stall', inventory: [{ itemId: 'blade' }, { itemId: 'blade', price: 9 }], markupPercent: 400, buybackPercent: 40 };

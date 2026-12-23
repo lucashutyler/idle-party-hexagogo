@@ -1,0 +1,193 @@
+/* Effects of worn sets, behind a round portrait. The World Manager loads this too, so nothing here may need a game token without a fallback.
+   See docs/architecture/client.md → Set looks. */
+
+.set-look {
+  --spill: clamp(4px, calc(var(--portrait, 64px) * 0.16), 24px);
+  /* Nothing is painted inside it: a colour there would show through the action ring. */
+  --edge: calc(100% - var(--spill));
+  position: absolute;
+  inset: calc(-1 * var(--spill));
+  pointer-events: none;
+}
+.set-look::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, transparent calc(var(--edge) - 1px), var(--look-a) var(--edge), color-mix(in srgb, var(--look-a) 45%, transparent) calc(var(--edge) + 0.4 * var(--spill)), transparent 100%);
+  opacity: 0.75;
+}
+.set-look[data-effect="glow"]::before {
+  background: radial-gradient(closest-side, transparent calc(var(--edge) - 1px), var(--look-a) var(--edge), color-mix(in srgb, var(--look-b) 65%, transparent) calc(var(--edge) + 0.5 * var(--spill)), transparent 100%);
+  opacity: 1;
+}
+.set-look[data-effect="glow"][data-moves]::before {
+  animation: set-look-swell 2.4s ease-in-out 3;
+}
+.set-look[data-effect="outline"]::before {
+  inset: calc(var(--spill) - 4px);
+  background: conic-gradient(var(--look-a), var(--look-b), var(--look-a));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+  opacity: 1;
+}
+/* The border belongs to the dye. */
+.set-look[data-effect="outline"]:has(~ [data-dye])::before {
+  inset: 0;
+  background: radial-gradient(closest-side, transparent calc(var(--edge) - 1px), var(--look-a) var(--edge), color-mix(in srgb, var(--look-b) 45%, transparent) calc(var(--edge) + 0.4 * var(--spill)), transparent 100%);
+  -webkit-mask: none;
+  mask: none;
+  opacity: 0.75;
+}
+
+/* Six parts around the edge. translateY counts in the part's own height: the portrait ends near -340% and the layer near -450%. */
+.set-look i {
+  position: absolute;
+  left: 44.5%;
+  top: 44.5%;
+  width: 11%;
+  height: 11%;
+  border-radius: 50%;
+  background: var(--look-a);
+  opacity: 0;
+  animation: var(--play);
+}
+.set-look i:nth-child(even) {
+  background: var(--look-b);
+}
+.set-look i:nth-child(1) { --at: -75deg; animation-delay: 0s; }
+.set-look i:nth-child(2) { --at: 40deg; animation-delay: 0.7s; }
+.set-look i:nth-child(3) { --at: -20deg; animation-delay: 1.3s; }
+.set-look i:nth-child(4) { --at: 75deg; animation-delay: 0.3s; }
+.set-look i:nth-child(5) { --at: -48deg; animation-delay: 1s; }
+.set-look i:nth-child(6) { --at: 12deg; animation-delay: 1.7s; }
+.set-look[data-effect="embers"] { --play: set-look-rise 2.2s ease-out 3; }
+.set-look[data-effect="frost"] { --play: set-look-twinkle 2s ease-in-out 3; }
+.set-look[data-effect="motes"] { --play: set-look-circle 6.5s linear 1; }
+.set-look[data-effect="leaves"] { --play: set-look-fall 3s ease-in 2; }
+.set-look[data-effect="sparks"] { --play: set-look-shoot 1.1s ease-out 5; }
+.set-look[data-effect="shadow"] { --play: set-look-curl 6.5s ease-in-out 1; }
+.set-look:is([data-effect="frost"], [data-effect="motes"], [data-effect="shadow"]) i:nth-child(even) {
+  rotate: 180deg;
+}
+.set-look[data-effect="frost"] i {
+  border-radius: 0;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+.set-look[data-effect="leaves"] i {
+  border-radius: 0 100% 0 100%;
+}
+.set-look[data-effect="sparks"] i {
+  border-radius: 1px;
+}
+.set-look[data-effect="shadow"] i {
+  left: 35%;
+  top: 35%;
+  width: 30%;
+  height: 30%;
+  background: radial-gradient(closest-side, var(--look-a), transparent);
+}
+.set-look[data-effect="shadow"] i:nth-child(even) {
+  background: radial-gradient(closest-side, var(--look-b), transparent);
+}
+
+@keyframes set-look-swell {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@keyframes set-look-rise {
+  0% { transform: rotate(var(--at)) translateY(-320%) rotate(calc(-1 * var(--at))) scale(0.9); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: rotate(var(--at)) translateY(-360%) rotate(calc(-1 * var(--at))) translateY(-170%) scale(0.3); opacity: 0; }
+}
+@keyframes set-look-twinkle {
+  0%, 100% { transform: rotate(var(--at)) translateY(-390%) scale(0.2); opacity: 0; }
+  50% { transform: rotate(var(--at)) translateY(-390%) scale(1.5); opacity: 1; }
+}
+@keyframes set-look-circle {
+  0% { transform: rotate(var(--at)) translateY(-395%); opacity: 0; }
+  12%, 80% { opacity: 1; }
+  100% { transform: rotate(calc(var(--at) + 200deg)) translateY(-395%); opacity: 0; }
+}
+@keyframes set-look-fall {
+  0% { transform: rotate(var(--at)) translateY(-430%) rotate(0deg); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: rotate(calc(var(--at) * 1.9)) translateY(-400%) rotate(260deg); opacity: 0; }
+}
+@keyframes set-look-shoot {
+  0% { transform: rotate(var(--at)) translateY(-300%) scale(0.35, 0.8); opacity: 1; }
+  60%, 100% { transform: rotate(var(--at)) translateY(-520%) scale(0.2, 1.2); opacity: 0; }
+}
+@keyframes set-look-curl {
+  0% { transform: rotate(var(--at)) translateY(-110%) scale(0.7); opacity: 0; }
+  40% { opacity: 0.95; }
+  100% { transform: rotate(calc(var(--at) + 80deg)) translateY(-145%) scale(1.15); opacity: 0; }
+}
+
+:where(:root[data-motion="reduced"]) .set-look i {
+  display: none;
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) .set-look[data-effect="glow"][data-moves]::before {
+  animation: none;
+}
+:root[data-gear-effects="off"] .set-look,
+.combat-card.dead .set-look,
+.combat-stage.no-combat .set-look {
+  display: none;
+}
+
+/* Names and numbers stay over what spills out of the portrait. */
+.combat-card-portrait:has(.set-look) + .combat-card-info {
+  position: relative;
+  z-index: 1;
+}
+
+/* The square portraits of a profile and of Hero clip what is outside, so the effect fills the box. */
+:is(.profile-portrait, .hero-portrait) .set-look {
+  inset: 0;
+}
+:is(.profile-portrait, .hero-portrait) .set-look::before,
+:is(.profile-portrait, .hero-portrait) .set-look[data-effect="outline"]::before {
+  inset: 0;
+  border-radius: var(--radius-md, 10px);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--look-a) 80%, transparent), color-mix(in srgb, var(--look-b) 35%, transparent) 60%, transparent 100%);
+  -webkit-mask: none;
+  mask: none;
+}
+/* Over the picture's edge, which may have no see-through parts, and inside the dye's border. */
+:is(.profile-portrait, .hero-portrait) .set-look::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  z-index: 1;
+  border-radius: var(--radius-md, 10px);
+  box-shadow: inset 0 0 22px 4px color-mix(in srgb, var(--look-a) 80%, transparent);
+}
+.hero-portrait .set-look::after {
+  box-shadow: inset 0 0 8px 2px color-mix(in srgb, var(--look-a) 80%, transparent);
+}
+.profile-portrait:has(.set-look) .profile-portrait-img {
+  position: relative;
+}
+
+.set-look-preview {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  width: var(--portrait, 64px);
+  height: var(--portrait, 64px);
+  margin: 14px;
+}
+.set-look-preview-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid #3db2ff;
+  border-radius: 50%;
+  background: #0a0f24;
+  font-size: 28px;
+}

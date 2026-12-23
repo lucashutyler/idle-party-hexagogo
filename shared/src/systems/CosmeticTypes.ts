@@ -80,9 +80,11 @@ export const MAX_COSMETIC_NAME = 30;
 export const MAX_COSMETIC_DESCRIPTION = 200;
 export const MAX_DYE_COLORS = 2;
 
-const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
+export function isHexColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
 
-function textProblems(value: unknown, label: string, max: number): string[] {
+export function textProblems(value: unknown, label: string, max: number): string[] {
   const fine = isTextUpTo(value, max) && themeTextIssue(value, max) === null;
   return fine ? [] : [`${label} must be 1 to ${max} visible characters on one line, without HTML.`];
 }
@@ -94,7 +96,7 @@ function idProblems(id: unknown): string[] {
 
 function areColors(value: unknown): value is string[] {
   return Array.isArray(value) && value.length >= 1 && value.length <= MAX_DYE_COLORS
-    && value.every(color => typeof color === 'string' && COLOR_PATTERN.test(color));
+    && value.every(isHexColor);
 }
 
 function neededFieldProblems(kind: CosmeticKind, cosmetic: Record<string, unknown>): string[] {

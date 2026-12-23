@@ -49,7 +49,7 @@ export function registerVersionToolRoutes(router: Router, deps: VersionToolDeps)
     res.json({
       labels: CONTENT_SECTION_LABELS,
       problems: findContentIssues(snapshot),
-      advice: [...await findContentAdvice(snapshot, contentStore().getAllTileTypes()), ...findMonsterAdvice(snapshot), ...await findMissingSheets(snapshot, assetStore)],
+      advice: [...await findContentAdvice(snapshot, contentStore()), ...findMonsterAdvice(snapshot), ...await findMissingSheets(snapshot, assetStore)],
     });
   }));
 

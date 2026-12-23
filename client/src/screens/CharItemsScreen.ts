@@ -13,8 +13,9 @@ import type {
   SkillDefinition,
   ActiveElixir,
   PlayerLook,
+  SetLook,
 } from '@idle-party-rpg/shared';
-import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
+import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, activeSetLook, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
 import { COMBAT_PACE, MAX_GOLD, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
 import {
   computeEquipmentBonuses,
@@ -50,6 +51,7 @@ import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
 import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
 import { LookWindow, lookButtonHtml } from '../ui/LookWindow';
 import { companionHtml, ownLook, paintDye } from '../ui/look';
+import { setLookHtml } from '../ui/setLook';
 import { ItemDrag } from '../ui/ItemDrag';
 import { itemWarning } from '../ui/bulkSale';
 import { openMarket } from '../ui/MarketWindow';
@@ -673,10 +675,11 @@ export class CharItemsScreen implements Screen {
       }
     }
 
-    const lookKey = JSON.stringify([char.className, state.cosmetics?.worn, state.cosmetics?.owned, missingAssetRetryCount()]);
+    const setLook = activeSetLook(char.equipment, this.setDefs, char.className);
+    const lookKey = JSON.stringify([char.className, state.cosmetics?.worn, state.cosmetics?.owned, setLook, missingAssetRetryCount()]);
     if (lookKey !== this.lastLookKey) {
       this.lastLookKey = lookKey;
-      this.renderLook(state, char.className);
+      this.renderLook(state, char.className, setLook);
     }
 
     const heroKey = `${char.className}|${this.attackType(char)}|${missingAssetRetryCount()}`;
@@ -755,23 +758,23 @@ export class CharItemsScreen implements Screen {
     this.renderSegmentBar();
   }
 
-  private renderLook({ cosmetics }: ServerStateMessage, className: string): void {
+  private renderLook({ cosmetics }: ServerStateMessage, className: string, setLook: SetLook | null): void {
     const look = ownLook(cosmetics);
-    this.renderPortrait(className, look);
+    this.renderPortrait(className, look, setLook);
     paintDye(this.portraitEl, look);
     const button = this.container.querySelector<HTMLElement>('.hero-look-btn')!;
     button.hidden = !cosmetics;
     if (cosmetics) setHtml(button, lookButtonHtml(cosmetics));
   }
 
-  private renderPortrait(className: string, look: PlayerLook | undefined): void {
+  private renderPortrait(className: string, look: PlayerLook | undefined, setLook: SetLook | null): void {
     const img = renderTrackedImg(artworkUrl('class', className), {
       className: 'hero-portrait-img',
       alt: `${className} portrait`,
       lazy: true,
     });
     const glyph = CLASS_GLYPHS[className] ?? escapeHtml(className.charAt(0));
-    this.portraitEl.innerHTML = `${img}<span class="hero-portrait-glyph" aria-hidden="true">${glyph}</span>${companionHtml(look)}`;
+    this.portraitEl.innerHTML = `${setLookHtml(setLook)}${img}<span class="hero-portrait-glyph" aria-hidden="true">${glyph}</span>${companionHtml(look)}`;
   }
 
   private attackType({ className, damageType }: { className: string; damageType?: string }): string {

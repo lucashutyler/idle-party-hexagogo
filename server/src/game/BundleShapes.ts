@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, MAX_SET_LOOK_NAME, SET_EFFECTS, isHexColor, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems, GAME_RULES_SECTIONS,
   tileLookProblems,
@@ -7,7 +7,7 @@ import {
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
   GuildWarSettings, HarvestNode, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
-  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, ShopItem, SkillDefinition,
+  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetBreakpoint, SetDefinition, SetLook, ShopDefinition, ShopItem, SkillDefinition,
   TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition, GameRulesSection,
 } from '@idle-party-rpg/shared';
 import { z } from 'zod';
@@ -130,9 +130,11 @@ const zone = object<ZoneDefinition>({
 });
 
 const setBonuses = object<SetBonuses>({ ...statBonuses, grantedSkillIds: ids(100).optional() });
+const hexColor = color.refine(isHexColor, 'must be a color like #aabbcc');
+const setLook = object<SetLook>({ effect: z.enum(SET_EFFECTS), color: hexColor, color2: hexColor.optional(), name: text(MAX_SET_LOOK_NAME).optional() });
 const set = object<SetDefinition>({
   id: safeId, name, itemIds: ids(500), classRestriction: list(className, 50).optional(),
-  breakpoints: list(z.strictObject({ piecesRequired: number, bonuses: setBonuses }), 100),
+  breakpoints: list(object<SetBreakpoint>({ piecesRequired: number, bonuses: setBonuses, look: setLook.optional() }), 100),
 });
 
 const shop = object<ShopDefinition>({

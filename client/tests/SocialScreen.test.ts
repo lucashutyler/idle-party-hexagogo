@@ -1017,8 +1017,16 @@ describe('SocialScreen guild applications', () => {
     expect(body.querySelector('.look-worn')!.textContent).toBe('Dye: Moss · Companion: Fox');
     dismissTop();
     t.screen['showPlayerProfile']('bob');
+    t.profile({
+      ...bob, equipment: { ring: 'rime_ring' },
+      setDefinitions: { rime: { id: 'rime', name: 'Rime', itemIds: ['rime_ring'], breakpoints: [{ piecesRequired: 1, bonuses: {}, look: { effect: 'frost', color: '#8fd8ff', name: 'Hoar & Rime' } }] } },
+    });
+    expect(document.querySelector('.profile-portrait')!.firstElementChild!.getAttribute('data-effect')).toBe('frost');
+    expect(document.querySelector('.player-profile-body .look-worn')!.textContent).toBe('Set look: Hoar & Rime');
+    dismissTop();
+    t.screen['showPlayerProfile']('bob');
     t.profile(bob);
-    expect(document.querySelector('.player-profile-body')!.querySelector('[data-dye], .look-companion, .look-title, .look-worn')).toBeNull();
+    expect(document.querySelector('.player-profile-body')!.querySelector('[data-dye], .look-companion, .look-title, .look-worn, .set-look')).toBeNull();
     dismissTop();
   });
 
