@@ -13,11 +13,12 @@ export interface OutcomeChoices {
   slot: string;
   ignoredOnly: boolean;
   skillClass: string;
+  priceItem: string;
   sorts: Record<string, SortState>;
 }
 
 export function defaultOutcomeChoices(): OutcomeChoices {
-  return { xpBand: OUTCOME_ALL, xpParty: OUTCOME_ALL, partyBand: OUTCOME_ALL, rarity: '', slot: '', ignoredOnly: false, skillClass: '', sorts: {} };
+  return { xpBand: OUTCOME_ALL, xpParty: OUTCOME_ALL, partyBand: OUTCOME_ALL, rarity: '', slot: '', ignoredOnly: false, skillClass: '', priceItem: '', sorts: {} };
 }
 
 const CHART_ROWS = 10;
@@ -27,10 +28,12 @@ const EVERY_LEVEL: Choice = { value: OUTCOME_ALL, label: 'Every level' };
 const BY_WIPES: SortState = { key: 'rate', down: true };
 const BY_DROPS: SortState = { key: 'dropped', down: true };
 const BY_SHARE: SortState = { key: 'share', down: true };
+const BY_GOLD: SortState = { key: 'gold', down: true };
 
 /** The sort a table starts with, so a click on its heading can turn it round. */
 export function defaultSort(tableId: string): SortState {
   if (tableId === 'skills') return BY_SHARE;
+  if (tableId === 'prices') return BY_GOLD;
   return tableId === 'items' ? BY_DROPS : BY_WIPES;
 }
 

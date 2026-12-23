@@ -7,6 +7,7 @@ import type { Choice } from '../analytics/charts';
 import { classXpHtml, defaultOutcomeChoices, defaultSort, fightsHtml, itemsHtml, totalsHtml } from '../analytics/outcomeViews';
 import type { OutcomeChoices } from '../analytics/outcomeViews';
 import { goldHtml, groupsHtml, skillsHtml } from '../analytics/liveViews';
+import { pricesHtml } from '../analytics/pricesView';
 import { defaultHoursChoices } from '../analytics/hoursView';
 import type { HoursChoices } from '../analytics/hoursView';
 import { analyticsReportHtml } from '../analytics/peopleView';
@@ -21,6 +22,7 @@ const VIEWS = {
   fights: 'Lost fights',
   items: 'Items',
   gold: 'Gold',
+  prices: 'Market prices',
   skills: 'Skills',
   groups: 'Parties',
 } as const;
@@ -32,6 +34,7 @@ const OUTCOME_VIEWS: Record<Exclude<ViewId, 'people'>, (report: OutcomeReport, c
   fights: fightsHtml,
   items: itemsHtml,
   gold: goldHtml,
+  prices: pricesHtml,
   skills: skillsHtml,
   groups: groupsHtml,
 };

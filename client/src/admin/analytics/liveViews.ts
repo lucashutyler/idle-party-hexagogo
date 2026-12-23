@@ -1,5 +1,5 @@
-import { GOLD_FLOWS, OUTCOME_ALL, OUTCOME_MIN_CHARACTERS } from '@idle-party-rpg/shared';
-import type { GoldReason, OutcomeGoldDay, OutcomeReport, OutcomeSkillRow } from '@idle-party-rpg/shared';
+import { GOLD_FLOWS, GOLD_PLACES, OUTCOME_ALL, OUTCOME_MIN_CHARACTERS, goldTakenOut } from '@idle-party-rpg/shared';
+import type { GoldPlace, GoldReason, OutcomeGoldDay, OutcomeReport, OutcomeSkillRow } from '@idle-party-rpg/shared';
 import { escapeHtml } from '../api';
 import { bars, card, change, choiceHtml, columns, empty, formatDuration, netColumns, section, share, sortableTable, stat, sum, table, whole } from './charts';
 import type { SortColumn } from './charts';
@@ -17,6 +17,25 @@ const FLOW_LABELS: Record<typeof GOLD_FLOWS[GoldReason], string> = {
 const number = (value: number | string): string => `<td class="analytics-num">${typeof value === 'number' ? whole(value) : value}</td>`;
 const row = (label: string, cells: readonly (number | string)[]): string => `<tr><td>${escapeHtml(label)}</td>${cells.map(number).join('')}</tr>`;
 
+function sinksText(r: OutcomeReport): string {
+  const takenOut = (period: 'count' | 'previous'): number | null => {
+    const total = (flow: typeof GOLD_FLOWS[GoldReason]): number => r.totals.reduce((sum, t) => (GOLD_FLOWS[t.id as GoldReason] === flow ? sum + t[period] : sum), 0);
+    return goldTakenOut({ made: total('in'), spent: total('out'), refunded: total('back') });
+  };
+  const [now, before] = [takenOut('count'), takenOut('previous')];
+  if (now === null) return '';
+  return `<p>Costs took <strong>${share(now, 1)}</strong> of the gold made, after what was given back.${before === null ? '' : ` In the period before: ${share(before, 1)}.`}</p>`;
+}
+
+function heldHtml({ gold: { held } }: OutcomeReport): string {
+  const places = (Object.entries(GOLD_PLACES) as [GoldPlace, string][]).map(([id, label]) => ({ id, label, count: held[id] }));
+  const all = sum(places);
+  const amount = (count: number): string => `${whole(count)} (${share(count, all)})`;
+  return section('Where all the gold is now', `
+    <p class="analytics-note">${whole(all)} gold in all. This counts every player, however long they have been away, so it is more than the table above it. Staff are left out, but a guild bank counts in full unless the whole guild is staff. Gold in the mail from staff or a guild room counts as made only once it is taken.</p>
+    <div class="analytics-grid">${card('Gold by place', bars(places, all, { value: c => amount(c.count), tip: c => `${c.label}: ${amount(c.count)}` }))}</div>`);
+}
+
 export function goldHtml(r: OutcomeReport): string {
   const net = (day: OutcomeGoldDay): number => day.made + day.refunded - day.spent;
   const totalOf = (valueOf: (day: OutcomeGoldDay) => number): number => r.gold.daily.reduce((total, day) => total + valueOf(day), 0);
@@ -30,13 +49,14 @@ export function goldHtml(r: OutcomeReport): string {
   ])).join('');
   const days = [...r.gold.daily].reverse().map(day => row(day.day, [day.made, day.spent, day.refunded, signed(net(day))])).join('');
   return `
-    ${intro(r, 'Gold is counted when it changes hands, and only what fits in a full purse. Tips, guild bank moves, trades, gifts and Market sales pass between players, so they are neither made nor spent. The fee the Market keeps is spent.')}
+    ${intro(r, 'Gold is counted when it changes hands, and only what fits in a full purse. Tips, guild bank moves, trades, gifts and Market sales pass between players, so they are neither made nor spent. The fee the Market keeps is spent. What things sell for is under Market prices.')}
     <div class="admin-stats">
       ${stat('Gold made', totalOf(day => day.made))}
       ${stat('Gold spent', totalOf(day => day.spent))}
       ${stat('Given back', totalOf(day => day.refunded))}
       ${stat('Net', signed(totalOf(net)))}
     </div>
+    ${sinksText(r)}
     ${section('Day by day', `<div class="analytics-grid">
       ${card('Gold made each day', columns(r.gold.daily, d => d.made, whole))}
       ${card('Gold spent each day', columns(r.gold.daily, d => d.spent, whole))}
@@ -46,7 +66,8 @@ export function goldHtml(r: OutcomeReport): string {
     ${section('Where gold comes from and goes', table(['What', 'Kind', '#This period', '#Period before', '#Change'], reasons))}
     ${section(`What players hold now <span class="admin-count-badge">${r.groups.characters} here in this range</span>`, r.gold.purses.length === 0 ? empty('Nobody has played in this range yet.') : `
       <p class="analytics-note">The numbers under 10% to 90% are the gold held by the character at that point, from poorest to richest. They need ${OUTCOME_MIN_CHARACTERS} characters.</p>
-      ${table(['Level', '#Characters', '#All their gold', '#10%', '#25%', '#Middle', '#75%', '#90%', '#Held by the richest tenth'], purses)}`)}`;
+      ${table(['Level', '#Characters', '#All their gold', '#10%', '#25%', '#Middle', '#75%', '#90%', '#Held by the richest tenth'], purses)}`)}
+    ${heldHtml(r)}`;
 }
 
 const skillShare = (skill: OutcomeSkillRow): number | null => (skill.available < OUTCOME_MIN_CHARACTERS ? null : skill.equipped / skill.available);

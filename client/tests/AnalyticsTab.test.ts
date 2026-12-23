@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ITEM_OUTCOMES, OUTCOME_ALL } from '@idle-party-rpg/shared';
-import type { AnalyticsHours, AnalyticsPathCell, AnalyticsReport, FightResult, OutcomeFightRow, OutcomeItemRow, OutcomeReport, OutcomeSkillRow, OutcomeXpCell } from '@idle-party-rpg/shared';
+import type { AnalyticsHours, AnalyticsPathCell, AnalyticsReport, FightResult, OutcomeFightRow, OutcomeItemRow, OutcomePriceRow, OutcomeReport, OutcomeSkillRow, OutcomeXpCell } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
-import { change, netColumns, share, sortRows } from '../src/admin/analytics/charts';
+import { change, line, netColumns, share, sortRows } from '../src/admin/analytics/charts';
 import { hoursHtml, shiftHours } from '../src/admin/analytics/hoursView';
 import { newPlayerPathHtml } from '../src/admin/analytics/newPlayerPath';
 import { analyticsReportHtml } from '../src/admin/analytics/peopleView';
@@ -21,6 +21,9 @@ const item = (id: string, over: Partial<Omit<OutcomeItemRow, 'counts'>> & { coun
 const skill = (id: string, over: Partial<OutcomeSkillRow> = {}): OutcomeSkillRow => ({
   id, label: id, className: 'Knight', type: 'passive', unlockLevel: 1, available: 0, equipped: 0, medianLevel: null, equips: 0, unequips: 0, ignored: false, ...over,
 });
+const price = (id: string, over: Partial<OutcomePriceRow>): OutcomePriceRow => ({
+  id, label: id, rarity: 'common', listed: 0, unsold: 0, sales: 0, units: 0, gold: 0, average: null, previousAverage: null, value: null, daily: [], ...over,
+});
 const xpCell = (className: string, band: string, xpPerHour: number | null): OutcomeXpCell => ({
   className, band, party: OUTCOME_ALL, players: xpPerHour === null ? 1 : 5, fights: 10, wins: 9, ms: 3_600_000, xpPerHour,
   previous: { players: 5, fights: 5, wins: 5, ms: 1, xpPerHour: 100 }, daily: [null, xpPerHour],
@@ -31,7 +34,10 @@ const outcomes: OutcomeReport = {
   levelBands: ['1', '2-4'], classes: [{ id: 'Knight', label: 'Knight' }, { id: 'Mage', label: 'Mage' }],
   daily: [{ day: '2026-12-20', fights: 5, lost: 1, ms: 1000, levels: 0 }, { day: '2026-12-21', fights: 6, lost: 0, ms: 1000, levels: 2 }],
   fights: fights('fights', { win: 30, wipe: 10 }), previousFights: fights('fights', {}),
-  totals: [{ id: 'level_up', label: 'Levels gained', count: 12, previous: 10 }],
+  totals: [
+    { id: 'level_up', label: 'Levels gained', count: 12, previous: 10 },
+    { id: 'gold_fights', label: 'Gold from fights', count: 110, previous: 0 }, { id: 'gold_spent', label: 'Gold spent in shops', count: 60, previous: 0 }, { id: 'gold_refunds', label: 'Gold back', count: 5, previous: 0 },
+  ],
   xp: [xpCell('Knight', OUTCOME_ALL, 150), xpCell('Mage', OUTCOME_ALL, null), xpCell('Knight', '2-4', 77)],
   xpSources: [{ className: 'Knight', label: 'Knight', fights: 3, quests: 1, dungeons: 0 }],
   zones: [fights('calm', { win: 99, wipe: 1 }), fights('deadly', { win: 10, wipe: 10 }), fights('rare', { wipe: 3 })],
@@ -42,6 +48,15 @@ const outcomes: OutcomeReport = {
     purses: [
       { band: OUTCOME_ALL, players: 6, total: 1234, topShare: 0.5, percentiles: { p10: 1, p25: 2, median: 333, p75: 4, p90: 5 } },
       { band: '1', players: 1, total: 7, topShare: null, percentiles: null },
+    ],
+    held: { purses: 600, banks: 300, mail: 100, trades: 0, tips: 0 },
+  },
+  market: {
+    daily: [{ day: '2026-12-20', sales: 0, gold: 0, fees: 0 }, { day: '2026-12-21', sales: 9, gold: 4321, fees: 216 }],
+    items: [
+      price('<vest>', { gold: 4000, sales: 6, units: 8, average: 500, previousAverage: 400, value: 90, listed: 12, unsold: 2, daily: [null, 500] }),
+      price('ore', { gold: 321, sales: 5, units: 107, average: 3.04, daily: [null, 3.04] }),
+      price('rare', { gold: 0, listed: 1 }),
     ],
   },
   skills: [skill('guard', { available: 10, equipped: 4 }), skill('<shout>', { className: 'Mage', available: 8, ignored: true }), skill('new', { available: 2, equipped: 2 })],
@@ -232,6 +247,14 @@ describe('gold, skills and parties', () => {
     expect([...container.querySelectorAll('tr')].find(row => row.firstElementChild?.textContent === '1')!.textContent).toContain('Too few');
   });
 
+  it('says how much of the gold made costs take, and where all of it is', async () => {
+    await show('gold');
+    expect(container.textContent).toContain('Costs took 50% of the gold made');
+    expect(container.textContent).not.toContain('In the period before:');
+    expect(container.textContent).toContain('1,000 gold in all');
+    expect(container.textContent).toContain('300 (30%)');
+  });
+
   it('gives no share for a skill few could equip, lists ignored ones and filters by class', async () => {
     await show('skills');
     const row = (name: string) => [...container.querySelectorAll('tr')].filter(tr => tr.firstElementChild?.textContent === name).at(-1)!.textContent;
@@ -253,6 +276,30 @@ describe('gold, skills and parties', () => {
 
   it('shows how many left among those who joined others', () => {
     expect(container.textContent).toContain('25% (1)');
+  });
+});
+
+describe('Market prices', () => {
+  const cells = (name: string) => [...[...container.querySelectorAll('tr')].find(row => row.firstElementChild?.textContent === name)!.children].map(td => td.textContent);
+
+  it('lists what sells, and gives no average for a few sales', async () => {
+    await show('prices');
+    expect(container.innerHTML).toContain('&lt;vest&gt;');
+    expect(cells('<vest>')).toEqual(['<vest>', '500', '400', '+25%', '90', '6', '8', '4,000', '12', '2', '80%']);
+    expect(cells('ore').slice(0, 5)).toEqual(['ore', '3', '—', '—', '—']);
+    expect(cells('rare')[1]).toBe('Too few sales');
+    control<HTMLButtonElement>('sort-prices-average').click();
+    expect(cells('<vest>')[1]).toBe('500');
+  });
+
+  it('shows the price of the item picked, and only offers items with one', async () => {
+    await show('prices');
+    expect([...control<HTMLSelectElement>('priceItem').options].map(o => o.value)).toEqual(['<vest>', 'ore']);
+    expect(container.querySelector('.analytics-line')!.innerHTML).toContain('2026-12-21: 500 gold');
+    choose('priceItem', 'ore');
+    expect(container.querySelector('.analytics-line')!.innerHTML).toContain('2026-12-21: 3 gold');
+    expect(container.querySelector('.analytics-line')!.innerHTML).toContain('2026-12-20: no sales');
+    expect(document.activeElement).toBe(control('priceItem'));
   });
 });
 
@@ -292,6 +339,14 @@ describe('chart helpers', () => {
     root.innerHTML = netColumns([{ day: 'a', n: 30 }, { day: 'b', n: -10 }], d => d.n, String);
     const [up, down] = [...root.querySelectorAll<HTMLElement>('.analytics-column > span')].map(bar => [bar.style.height, bar.style.bottom]);
     expect([up, down]).toEqual([['75%', '25%'], ['25%', '0%']]);
+  });
+
+  it('breaks a line where there is no value', () => {
+    const root = document.createElement('div');
+    root.innerHTML = line([1, 2, null, 3, null, 5, 4].map((n, i) => ({ day: `d${i}`, n })), d => d.n, String, 'none');
+    expect([...root.querySelectorAll('polyline')].map(l => l.getAttribute('points'))).toEqual(['0.5,95 1.5,72.5', '5.5,5 6.5,27.5']);
+    expect(root.querySelectorAll('.analytics-point > span')).toHaveLength(5);
+    expect(root.textContent).toContain('Highest: 5Lowest: 1');
   });
 
   it('sorts nulls last either way', () => {
