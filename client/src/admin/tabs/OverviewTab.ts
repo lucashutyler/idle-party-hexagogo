@@ -157,11 +157,11 @@ function liveHtml(live: LiveOverview): string {
   const rows = (counts: readonly LiveCount[]): string => counts.map(c =>
     `<tr><td>${escapeHtml(c.label)}</td>${[c.online, c.offline, c.online + c.offline].map(n => `<td class="analytics-num">${n.toLocaleString('en-US')}</td>`).join('')}</tr>`).join('');
   const places = (heading: string, counts: readonly LiveCount[]): string =>
-    (counts.length === 0 ? empty('Nobody is playing.') : table([heading, '#Online', '#Offline', '#All'], rows(counts)));
+    (counts.length === 0 ? empty('Nobody is playing.') : table(`Players by ${heading.toLowerCase()}`, [heading, '#Online', '#Offline', '#All'], rows(counts)));
   return `
     ${section(`What parties are doing <span class="admin-count-badge">${live.parties}</span>`, `
       <p class="analytics-note">A party is online when any of its players is connected. Parties keep fighting while everyone is away.</p>
-      ${table(['Parties', '#Online', '#Offline', '#All'], rows(live.activities))}`)}
+      ${table('What parties are doing', ['Parties', '#Online', '#Offline', '#All'], rows(live.activities))}`)}
     <div class="analytics-grid">
       ${section('Characters by zone', places('Zone', live.zones))}
       ${section(`Fullest rooms <span class="admin-count-badge">${live.rooms.length} of ${live.occupiedRooms} with someone in</span>`, places('Room', live.rooms))}

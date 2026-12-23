@@ -73,7 +73,7 @@ function offerSubHtml({ leaderUsername, memberCount }: GuildAllianceOfferInfo): 
 function offersHtml(title: string, offers: readonly GuildAllianceOfferInfo[], actions: readonly (readonly [AllianceAction, string])[], busy: boolean): string {
   if (offers.length === 0) return '';
   return `
-    <h3 class="social-group-header">${title}</h3>
+    <h2 class="social-group-header">${title}</h2>
     <ul class="guild-perks">${offers.map(offer => offerRowHtml(offer, actions, busy)).join('')}</ul>`;
 }
 

@@ -8,6 +8,7 @@ import { DEV_BOT_EMAIL_DOMAIN } from '../game/DevSeed.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { FriendInvites } from '../game/social/FriendInvites.js';
 import { baseItemId } from '@idle-party-rpg/shared';
+import type { GoldPlace } from '@idle-party-rpg/shared';
 
 /** Reads the live game for analytics. */
 export function createAnalyticsSources(
@@ -93,6 +94,26 @@ export function createOutcomeSources(
         for (const itemId of session.getEquippedItemIds()) count(itemId, 'worn', 1);
       }
       return totals;
+    },
+    goldHeld(isLeftOut) {
+      const held: Record<GoldPlace, number> = { purses: 0, banks: 0, mail: 0, trades: 0, tips: 0 };
+      const pm = playerManager();
+      if (!pm) return held;
+      const count = (place: GoldPlace, owner: string, gold = 0): void => { if (gold > 0 && !isLeftOut(owner)) held[place] += gold; };
+      for (const session of pm.getAllSessions()) count('purses', session.username, session.getGold());
+      for (const { members, bank, warRewards } of pm.guilds.getAll()) {
+        if (members.every(member => isLeftOut(member.username))) continue;
+        const waiting = warRewards?.find(({ itemId }) => itemId === null)?.amount ?? 0;
+        held.banks += (bank?.gold ?? 0) + waiting;
+      }
+      for (const username of pm.mailboxes.getAllUsernames()) {
+        for (const { gold } of pm.mailboxes.getMailbox(username)) count('mail', username, gold);
+      }
+      for (const { initiator, target } of pm.trades.getAllTrades()) {
+        for (const side of [initiator, target]) if (side) count('trades', side.username, side.gold);
+      }
+      for (const { owner, tipGold } of pm.commissions.all()) count('tips', owner, tipGold);
+      return held;
     },
     live(isLeftOut, since) {
       const pm = playerManager();

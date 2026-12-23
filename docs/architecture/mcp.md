@@ -121,7 +121,7 @@ Referential-integrity guards mirror `ContentStore`'s live-delete guards (item re
 
 **Balance stats** (`tools/balanceTools.ts`, `BalanceStats.ts`) — read-only, and the one tool about how the game is played rather than its content:
 
-- `balance_stats` — the [game totals](analytics.md#game-totals) report in short: XP per hour, share of fights lost, items, skills, gold and parties, for 7, 30 or 90 days. `sections`, `className`, `levels`, `zone` and `limit` narrow it. It holds totals only and names no player. Rows below the report's own minimum samples are dropped and counted in `tooFew`. Each admin gets 20 calls a minute, whichever token they use, and a report is reused for a minute. Both live in one `BalanceStats` made with the router, because a tool server is built for every request.
+- `balance_stats` — the [game totals](analytics.md#game-totals) report in short: XP per hour, share of fights lost, items, skills, gold (with the share costs took and where it all is), Market prices and parties, for 7, 30 or 90 days. `sections`, `className`, `levels`, `zone` and `limit` narrow it. It holds totals only and names no player. Rows below the report's own minimum samples are dropped and counted in `tooFew`. Each admin gets 20 calls a minute, whichever token they use, and a report is reused for a minute. Both live in one `BalanceStats` made with the router, because a tool server is built for every request.
 
 **Simulate battle** (`tools/simulateTools.ts`, `SimulationRunner.ts`) — read-only test fights with a made-up party:
 

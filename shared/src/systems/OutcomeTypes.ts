@@ -50,6 +50,7 @@ export const GAME_EVENTS = {
   gold_sold: 'Gold from selling items',
   gold_gifts: 'Gold from staff gifts',
   gold_guild_rooms: 'Gold from guild rooms, by mail',
+  gold_guild_room_banks: 'Gold from guild rooms, into guild banks',
   gold_spent: 'Gold spent in shops',
   gold_artisans: 'Gold spent on artisans',
   gold_cosmetics: 'Gold spent on dyes and companions',
@@ -80,6 +81,7 @@ export const GOLD_FLOWS = {
   gold_sold: 'in',
   gold_gifts: 'in',
   gold_guild_rooms: 'in',
+  gold_guild_room_banks: 'in',
   gold_spent: 'out',
   gold_artisans: 'out',
   gold_cosmetics: 'out',
@@ -105,12 +107,24 @@ type ReasonsOf<Flow> = { [K in GoldReason]: typeof GOLD_FLOWS[K] extends Flow ? 
 export type GoldGain = ReasonsOf<'in' | 'back' | 'passed_in'>;
 export type GoldCost = ReasonsOf<'out' | 'passed_out'>;
 
+/** Everywhere gold can be right now. */
+export const GOLD_PLACES = {
+  purses: 'Purses',
+  banks: 'Guild banks',
+  mail: 'Mailboxes, not taken yet',
+  trades: 'Set aside in trades',
+  tips: 'Set aside as commission tips',
+} as const;
+export type GoldPlace = keyof typeof GOLD_PLACES;
+
 /** Matches every level band or every party kind. */
 export const OUTCOME_ALL = 'all';
 
 /** Below these the reports give no rate: a few players or fights say little. */
 export const OUTCOME_MIN_PLAYERS = 3;
 export const OUTCOME_MIN_FIGHTS = 20;
+/** For an item's Market prices. */
+export const OUTCOME_MIN_SALES = 5;
 /** For shares and percentiles over characters. */
 export const OUTCOME_MIN_CHARACTERS = 5;
 /** Gear counts as ignored when at least `gained` came in and under `equipShare` of it was put on. */
@@ -204,6 +218,34 @@ export interface OutcomePurseRow {
   percentiles: { p10: number; p25: number; median: number; p75: number; p90: number } | null;
 }
 
+export interface OutcomeMarketDay {
+  /** UTC, `YYYY-MM-DD`. */
+  day: string;
+  sales: number;
+  /** What buyers paid, the fee included. */
+  gold: number;
+  fees: number;
+}
+
+/** What one item, enhancements included, sells for on the Market. Prices are gold for one. */
+export interface OutcomePriceRow {
+  id: string;
+  label: string;
+  rarity: ItemRarity | null;
+  listed: number;
+  unsold: number;
+  sales: number;
+  units: number;
+  gold: number;
+  /** Null with fewer than `OUTCOME_MIN_SALES` sales in the period. */
+  average: number | null;
+  previousAverage: number | null;
+  /** What one sells for at full value now. Null for an item no longer in the game. */
+  value: number | null;
+  /** The average on each day of the range, null on one without a sale. Empty when `average` is null. */
+  daily: (number | null)[];
+}
+
 export interface OutcomeSkillRow {
   id: string;
   label: string;
@@ -274,9 +316,21 @@ export interface OutcomeReport {
   rooms: OutcomeFightRow[];
   parties: OutcomePartyRow[];
   items: OutcomeItemRow[];
-  gold: { daily: OutcomeGoldDay[]; purses: OutcomePurseRow[] };
+  gold: { daily: OutcomeGoldDay[]; purses: OutcomePurseRow[]; held: Record<GoldPlace, number> };
+  market: { daily: OutcomeMarketDay[]; items: OutcomePriceRow[] };
   skills: OutcomeSkillRow[];
   groups: OutcomeGroups;
+}
+
+/** Share of the gold made that was taken out again, after what was given back. Null when none was made. */
+export function goldTakenOut({ made, spent, refunded }: Omit<OutcomeGoldDay, 'day'>): number | null {
+  return made > 0 ? Math.max(0, spent - refunded) / made : null;
+}
+
+/** `goldTakenOut` over a report's totals, for its period or the one before. */
+export function goldShareTakenOut(totals: readonly OutcomeTotal[], period: 'count' | 'previous'): number | null {
+  const total = (flow: typeof GOLD_FLOWS[GoldReason]): number => totals.reduce((sum, row) => (GOLD_FLOWS[row.id as GoldReason] === flow ? sum + row[period] : sum), 0);
+  return goldTakenOut({ made: total('in'), spent: total('out'), refunded: total('back') });
 }
 
 /** Share of fights the party lost, stalls included. Null when there are too few fights to say. */

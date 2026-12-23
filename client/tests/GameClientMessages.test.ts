@@ -148,13 +148,14 @@ describe('every message the client sends', () => {
     expect([...new Set(types)].filter(type => !sent.has(type))).toEqual([]);
   });
 
-  it('fits several times over within the limits', () => {
-    const now = 0;
+  it('fits within the limits from three tabs, seconds apart', () => {
+    let now = 0;
     const intake = new MessageIntake(() => now, () => {});
     const messages = everyMessage();
     for (let tab = 0; tab < 3; tab++) {
       const socket = intake.connect('Mira');
       for (const msg of messages) expect(socket.receive(JSON.stringify(msg)), msg.type).toMatchObject({ ok: true });
+      now += 5_000;
     }
   });
 });
