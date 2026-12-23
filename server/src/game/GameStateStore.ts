@@ -107,6 +107,8 @@ export interface PlayerSaveData {
   harvestReadyAt?: Record<string, number>;
   /** Timed boss id → the start (epoch ms) of the last appearance that paid this player. Absent → none. */
   bossClaims?: Record<string, number>;
+  /** Timed boss notifications of the last 24 hours: notice id → when it was sent (epoch ms). Absent → none. */
+  bossNotices?: Record<string, number>;
   /** Waypoint rooms this player has stood in. Absent → none. */
   foundWaypointIds?: string[];
   /** Active quests the player has accepted (status: accepted/in_progress/ready). */

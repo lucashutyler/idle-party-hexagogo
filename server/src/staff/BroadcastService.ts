@@ -1,6 +1,7 @@
 import { MAX_BROADCAST_TEXT, OUTBOUND_CHANNELS, cleanStaffText, describeEventModifiers, isWorldEventNotice, worldEventNoticeId } from '@idle-party-rpg/shared';
 import type { ActiveWorldEvent, BroadcastPreview, BroadcastTopic, BroadcastView, OutboundChannel, StaffAudience } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../game/PlayerManager.js';
+import { WORLD_EVENTS_PER_DAY } from '../game/social/NotificationService.js';
 import type { NotifyVars } from '../game/social/NotificationService.js';
 import { renameInList, renamed } from '../game/UsernameKeyed.js';
 import { SAMPLE_NAMES } from './GiftService.js';
@@ -14,8 +15,6 @@ import { StaffPreviews, StaffRefusal } from './StaffPreviews.js';
 export const BROADCASTS_PER_HOUR = 5;
 /** Pushes and emails go out a few at a time, so the email provider doesn't refuse a burst. */
 export const OUTBOUND_PER_SECOND = 10;
-/** World event news in any 24 hours, across all admins. General announcements, such as maintenance, don't count. */
-export const WORLD_EVENTS_PER_DAY = 3;
 /** Starts at the same moment are recorded a little after it. */
 const START_NOTICE_GRACE_MS = 60_000;
 const HOUR_MS = 60 * 60_000;
@@ -122,7 +121,7 @@ export class BroadcastService {
     }
 
     const isWorldEvent = draft.topic === 'world_event';
-    if (isWorldEvent && this.worldEventsSince(this.now() - DAY_MS) >= WORLD_EVENTS_PER_DAY) {
+    if (isWorldEvent && this.worldEventsToday() >= WORLD_EVENTS_PER_DAY) {
       throw new StaffRefusal(`World event news has gone out ${WORLD_EVENTS_PER_DAY} times in the last 24 hours. Wait before you send more.`, 429);
     }
 
@@ -160,7 +159,7 @@ export class BroadcastService {
       if (this.runsHandled.has(id)) continue;
       this.runsHandled.add(id);
       if (this.log.find(id)) continue;
-      if (this.worldEventsSince(this.now() - DAY_MS) >= WORLD_EVENTS_PER_DAY || this.wasHeldBackAtStart(event)) {
+      if (this.worldEventsToday() >= WORLD_EVENTS_PER_DAY || this.wasHeldBackAtStart(event)) {
         console.log(`[Broadcast] No notice for world event ${event.id}: ${WORLD_EVENTS_PER_DAY} went out in the last 24 hours`);
         continue;
       }
@@ -195,6 +194,11 @@ export class BroadcastService {
       this.unreached.delete(recipients);
     }
     this.deliver(record, recipients);
+  }
+
+  /** World event news in the last 24 hours. */
+  worldEventsToday(): number {
+    return this.worldEventsSince(this.now() - DAY_MS);
   }
 
   private worldEventsSince(since: number): number {

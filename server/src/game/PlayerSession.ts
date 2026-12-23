@@ -206,7 +206,7 @@ import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
 import { addItemWithParts } from './ItemDefinitions.js';
 import type { PlayerSaveData } from './GameStateStore.js';
 import type { ContentStore } from './ContentStore.js';
-import { restoreBossClaims } from './BossContent.js';
+import { restoreBossClaims, restoreBossNotices } from './BossContent.js';
 import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
@@ -340,6 +340,8 @@ export class PlayerSession {
   private harvestReadyAt = new Map<string, number>();
   /** Timed boss id → the start of the last appearance that paid this player. Kept through a master reset. */
   private bossClaims = new Map<string, number>();
+  /** Boss notice id → when it was sent. */
+  private bossNotices = new Map<string, number>();
   private foundWaypoints = new Set<string>();
   outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number, levelBefore: number) => void;
@@ -2262,6 +2264,15 @@ export class PlayerSession {
     this.bossClaims.set(scheduleId, startsAt);
   }
 
+  /** Records a boss notification to send now. False when it was sent before, or `limit` went out in the last 24 hours. */
+  takeBossNotice(noticeId: string, limit: number): boolean {
+    const now = Date.now();
+    this.bossNotices = restoreBossNotices(Object.fromEntries(this.bossNotices), now);
+    if (this.bossNotices.has(noticeId) || this.bossNotices.size >= limit) return false;
+    this.bossNotices.set(noticeId, now);
+    return true;
+  }
+
   // ── Kill mastery ──────────────────────────────────────
 
   getMonsterKills(): Record<string, number> { return { ...this.monsterKills }; }
@@ -2959,6 +2970,7 @@ export class PlayerSession {
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
       bossClaims: this.bossClaims.size > 0 ? Object.fromEntries(this.bossClaims) : undefined,
+      bossNotices: this.bossNotices.size > 0 ? Object.fromEntries(this.bossNotices) : undefined,
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -3137,6 +3149,7 @@ export class PlayerSession {
       : 0;
     session['harvestReadyAt'] = restoreHarvestWaits(data.harvestReadyAt, content, Date.now());
     session['bossClaims'] = restoreBossClaims(data.bossClaims, content.getAllBossSchedules(), Date.now());
+    session['bossNotices'] = restoreBossNotices(data.bossNotices, Date.now());
     session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time

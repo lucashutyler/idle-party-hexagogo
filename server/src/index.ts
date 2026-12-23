@@ -2272,6 +2272,7 @@ async function start() {
   await giftCodes.load();
   await broadcasts.load();
   playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
+  playerManager.bossNotices.worldEventNews = () => broadcasts.worldEventsToday();
   await playerWatch.load();
   analytics.start();
   outcomes.start();

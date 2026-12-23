@@ -56,7 +56,13 @@ A broadcast has a `topic`. `general` is the above. `world_event` uses `world_ann
 
 **Seasons** (`PlayerManager`, category `world_event`): `season_ended`, on in-app by default, goes to each player who won something, with their places and prizes. Its id is made from the season's id and start (letters, digits and dashes only, or a tapped push would be ignored), so a repeat after a crash adds no second entry. `season_started` is off by default. Tapping one opens the Season tab, on the season that ended (`payload.occurrence`) or the running one. See `content.md` → Seasons.
 
-**Timed bosses** are told by a server chat line only. A notification would hook onto `BossSchedules.onAnnounce` (`content.md` → Timed bosses).
+**Timed bosses** (`BossNotices`, category `world_event`): `boss_rising`, off by default on every channel, goes out when `BossSchedules.onAnnounce` fires, on top of the line in server chat.
+
+- **Who.** Only players who have found the boss's room, so a notification never names a boss or room its reader doesn't know. The others get none, not even an unnamed one.
+- **Once per appearance.** The entry's id is `bossNoticeId` (a hash of the boss id and start). It goes into `PlayerSaveData.bossNotices` and every save is written before anything is sent, so a crash loses a notification rather than repeating it, and a deploy that changes `announceMinutes` sends no second one. If the write fails nothing goes out. A boss moved to another start is a new appearance. One whose announcement fell due while the server was down is not told.
+- **Daily limit.** `WORLD_EVENTS_PER_DAY` (3) in 24 hours, counted for each player: the boss notifications they got, plus the world event news sent to everyone if they have that on. It works one way only: boss notifications, which few players ask for, never hold back news that is on for everyone.
+- **Out of date.** `NotifyVars.expiresAt` is the boss's start, and becomes the push's time to live, so a phone that was off doesn't get it afterwards. A summary carries `summaryBody`, which gives the date and time in UTC instead of the minutes left.
+- **A tap** opens the boss's room on the map. The entry has the room in `payload.roomId`. A push without an entry has only its id, which the client looks up among the bosses the server told it of (`bossRoomId`). Once the boss is gone it opens the map.
 
 ## Summaries
 
@@ -107,6 +113,7 @@ Clicking a notification (dropdown row or live toast) can navigate the player to 
 | `trade_proposed`, `trade_countered` | Social → Party, plus the trade window if the trade is still open | That is where the offer is answered. |
 | `market_sold`, `market_unsold` | Hero, with the Market open on My listings | What is still for sale is there. |
 | `season_started`, `season_ended` | Leaderboard → Season, on the running season or the past ones | The final standings are there. |
+| `boss_rising` | Map, on the boss's room, or the map once the boss of an entry-less push is gone | The room says when it rises, and Go is there. |
 | Any `category: 'quest'` event | Quest log | The quest is listed there. |
 | `auto_retreat` | Settings → Player Options (`{ kind: 'options' }`) | The notification's only action is changing the auto-retreat threshold there. |
 | Everything else (e.g. `friend_request_accepted`) | No-op | Informational only — nothing left to act on. |

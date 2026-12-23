@@ -116,6 +116,15 @@ export function restoreBossClaims(saved: unknown, bosses: Readonly<Record<string
     typeof claim[1] === 'number' && Number.isFinite(claim[1]) && (known.has(claim[0]) || claim[1] > oldest)));
 }
 
+/** How long a player's save remembers a boss notification: longer than one can be ahead of its boss. */
+export const BOSS_NOTICE_MEMORY_MS = 24 * 60 * MINUTE_MS;
+
+export function restoreBossNotices(saved: unknown, now: number): Map<string, number> {
+  if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return new Map();
+  return new Map(Object.entries(saved as Record<string, unknown>).filter((notice): notice is [string, number] =>
+    typeof notice[1] === 'number' && Number.isFinite(notice[1]) && notice[1] > now - BOSS_NOTICE_MEMORY_MS));
+}
+
 export const bossInRoom = (bosses: Iterable<BossSchedule>, tileId: string) => find(bosses, boss => boss.tileId === tileId);
 export const bossWithEncounter = (bosses: Iterable<BossSchedule>, encounterId: string) => find(bosses, boss => boss.encounterId === encounterId);
 export const bossRewarding = (bosses: Iterable<BossSchedule>, itemId: string) => find(bosses, boss => !!boss.rewards?.some(entry => entry.itemId === itemId));

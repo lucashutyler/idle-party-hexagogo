@@ -87,6 +87,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'quest_weekly_open', category: 'quest', label: 'Weekly quest available again', defaultChannels: [] },
   { eventKey: 'world_room_gated', category: 'world_event', label: 'Moved because your room was locked, removed or cut off', defaultChannels: ['in_app'] },
   { eventKey: 'world_announcement', category: 'world_event', label: 'News about a world event', defaultChannels: ['in_app'] },
+  { eventKey: 'boss_rising', category: 'world_event', label: 'A timed boss is about to rise in a room you\'ve found', defaultChannels: [] },
   { eventKey: 'season_ended', category: 'world_event', label: 'You or your guild won something in a season', defaultChannels: ['in_app'] },
   { eventKey: 'season_started', category: 'world_event', label: 'A new season started', defaultChannels: [] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
@@ -260,6 +261,8 @@ export type NotificationNavigationTarget =
   | { kind: 'crafting' }
   | { kind: 'market' }
   | { kind: 'season'; part: 'now' | 'past'; occurrence?: string }
+  /** Without a room, `noticeId` tells which boss. */
+  | { kind: 'boss'; roomId?: string; noticeId?: string }
   | { kind: 'none' };
 
 /**
@@ -305,6 +308,10 @@ export function resolveNotificationNavigation(
     case 'market_sold':
     case 'market_unsold':
       return { kind: 'market' };
+    case 'boss_rising': {
+      const roomId = entry.payload?.roomId;
+      return { kind: 'boss', ...(typeof roomId === 'string' ? { roomId } : {}) };
+    }
     case 'season_started':
       return { kind: 'season', part: 'now' };
     case 'season_ended': {

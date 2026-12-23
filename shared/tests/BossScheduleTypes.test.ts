@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_BOSS_SCHEDULES, bossCountProblem, bossRisesText, bossScheduleProblems, isBossEncounter, resolveEncounter, schedulesOverlap, shownAppearance,
+  MAX_BOSS_SCHEDULES, bossCountProblem, bossNoticeId, bossRisesText, bossScheduleProblems, bossTimeInSummary, isBossEncounter, resolveEncounter, schedulesOverlap, shownAppearance,
 } from '../src/index.js';
 import type { BossSchedule, EncounterDefinition, MonsterDefinition, WorldEventSchedule } from '../src/index.js';
 
@@ -118,5 +118,12 @@ describe('shownAppearance', () => {
     expect(bossRisesText('The Warden', 'Gull Point', 10)).toBe('The Warden rises at Gull Point in 10 minutes.');
     expect(bossRisesText('The Warden', 'Gull Point', 1)).toContain('in 1 minute.');
     expect(bossRisesText('The Warden', null, 10)).toBe('The Warden rises in 10 minutes, in a room you haven\'t found.');
+    expect(bossTimeInSummary('The Warden', 'Gull Point', FRIDAY + 12 * HOUR)).toBe('The Warden, at Gull Point from 1 Jan, 12:00 UTC.');
+  });
+
+  it('names each appearance in a way a tapped push can carry', () => {
+    const ids = [bossNoticeId({ id: 'a', startsAt: 1 }), bossNoticeId({ id: 'a', startsAt: 2 }), bossNoticeId({ id: 'b, of: x '.repeat(14), startsAt: 1 })];
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(id).toMatch(/^[\w-]{1,64}$/);
   });
 });

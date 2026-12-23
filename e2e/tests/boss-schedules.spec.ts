@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import { lowContrastOf } from '../contrast';
 import { ADMIN_EMAIL, BOSSES } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { bossNoticeId } from '../../shared/src/systems/BossScheduleTypes';
+import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, splashGone, test } from './fixtures';
 
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
@@ -119,6 +120,39 @@ test('a player hears nothing of a boss in a room they have not found', async ({ 
     expect(states.join('\n')).not.toContain(name);
     expect(states.join('\n')).not.toContain(roomName);
   }
+});
+
+test('a player turns boss notifications on, and a tapped one opens the room', async ({ page }) => {
+  const { id, roomName } = BOSSES.coming;
+  const states: string[] = [];
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => { states.push(String(payload)); }));
+  await enterGame(page, 'duelist');
+  const startOf = () => states.filter(text => text.includes(id)).map(text => (JSON.parse(text) as { bosses?: { id: string; startsAt: number }[] }).bosses?.find(boss => boss.id === id)?.startsAt).find(at => at !== undefined);
+  await expect.poll(startOf).toBeDefined();
+
+  const openSettings = async () => {
+    await page.getByRole('button', { name: /^Settings/ }).first().click();
+    await page.locator('#btn-notifications').click();
+    return page.getByRole('dialog', { name: 'Notifications' });
+  };
+  const label = 'A timed boss is about to rise in a room you\'ve found';
+  const settings = await openSettings();
+  const inGame = settings.locator('input[data-event="boss_rising"][data-channel="in_app"]');
+  await expect(inGame).toHaveAttribute('aria-label', new RegExp(label));
+  await expect(settings.locator('input[data-event="boss_rising"]:checked')).toHaveCount(0);
+  await expectNoAxeProblems(page, 'notification settings');
+  await inGame.check();
+  await settings.getByText(label).scrollIntoViewIfNeeded();
+  await expectNoSidewaysScroll(page);
+  await shot(page, 'notification settings');
+  await expect.poll(() => states.some(text => text.includes('"boss_rising":["in_app"]'))).toBe(true);
+
+  // The test site hands / with a query to the game server for the socket.
+  await page.goto(`/index.html?notif=${bossNoticeId({ id, startsAt: startOf()! })}&event=boss_rising`);
+  await expect(page.getByRole('region', { name: `Selected room: ${roomName}` })).toBeVisible({ timeout: 30_000 });
+  await splashGone(page);
+  await shot(page, 'tapped notification');
+  await (await openSettings()).locator('input[data-event="boss_rising"][data-channel="in_app"]').uncheck();
 });
 
 test('an author schedules a timed boss in a draft', async ({ page }) => {

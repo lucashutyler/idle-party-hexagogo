@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveWorldEvent, NotificationPreferences } from '@idle-party-rpg/shared';
-import { BROADCASTS_PER_HOUR, BroadcastService, OUTBOUND_PER_SECOND, WORLD_EVENTS_PER_DAY } from '../src/staff/BroadcastService.js';
+import { BROADCASTS_PER_HOUR, BroadcastService, OUTBOUND_PER_SECOND } from '../src/staff/BroadcastService.js';
+import { WORLD_EVENTS_PER_DAY } from '../src/game/social/NotificationService.js';
 import type { BroadcastRecord } from '../src/staff/BroadcastService.js';
 import { parseStaffAudience } from '../src/staff/StaffAudience.js';
 import { StaffWorld, memoryLog } from './staffFixture.js';

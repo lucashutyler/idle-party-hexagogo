@@ -26,9 +26,10 @@ export function parsePushTarget(raw: unknown): PushTarget | null {
 }
 
 /** Where a push leads when its notification is no longer, or never was, in the inbox. */
-export function pushNavigationWithoutEntry(eventKey: string): NotificationNavigationTarget {
+export function pushNavigationWithoutEntry({ id, eventKey }: PushTarget): NotificationNavigationTarget {
   if (eventKey === 'dm_received') return { kind: 'chat' };
   if (eventKey === 'trade_proposed' || eventKey === 'trade_countered') return { kind: 'party' };
+  if (eventKey === 'boss_rising') return { kind: 'boss', noticeId: id };
   const def = getNotificationEventDefinition(eventKey);
   return def ? resolveNotificationNavigation({ category: def.category, eventKey }) : { kind: 'none' };
 }

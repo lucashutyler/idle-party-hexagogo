@@ -1,10 +1,11 @@
 import { MAX_GOLD } from './CharacterStats.js';
 import type { DungeonReward } from './DungeonTypes.js';
 import type { EncounterDefinition } from './EncounterTypes.js';
+import { hashString } from './Forecast.js';
 import { PARTY_GRID, gridCells, monsterGridOf } from './GridShape.js';
 import { lootProblems } from './HarvestTypes.js';
 import type { MonsterDefinition } from './MonsterTypes.js';
-import { currentOccurrence, nextStart, occurrencesBetween, scheduleProblems } from './WorldEventTypes.js';
+import { currentOccurrence, nextStart, occurrenceId, occurrencesBetween, scheduleProblems } from './WorldEventTypes.js';
 import type { EventOccurrence, WorldEventSchedule } from './WorldEventTypes.js';
 
 /** A boss that takes over one room's fights for a while. See docs/architecture/content.md → Timed bosses. */
@@ -140,6 +141,17 @@ export function shownAppearance(boss: Pick<BossSchedule, 'schedule' | 'announceM
   if (running) return running;
   const startsAt = nextStart(boss.schedule, now);
   return startsAt !== null && now >= startsAt - announceMinutesOf(boss) * MINUTE_MS ? currentOccurrence(boss.schedule, startsAt) : null;
+}
+
+/** The id of the one notification about this appearance. A tapped push holds nothing else, and allows no more than 64 letters, digits, _ and -. */
+export function bossNoticeId(boss: { id: string; startsAt: number }): string {
+  return `boss-${hashString(occurrenceId(boss))}`;
+}
+
+/** "The Tide Warden, at Gull Point from 1 Jan, 12:00 UTC.", for a summary, which can go out after the boss rose. */
+export function bossTimeInSummary(name: string, roomName: string, startsAt: number): string {
+  const time = new Date(startsAt).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return `${name}, at ${roomName} from ${time} UTC.`;
 }
 
 /** "The Tide Warden rises at Gull Point in 10 minutes." Without a room, for players who haven't found it. */

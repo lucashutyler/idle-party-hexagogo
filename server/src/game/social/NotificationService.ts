@@ -13,6 +13,8 @@ export interface NotificationDeliveryContext {
   entry: NotificationEntry;
   /** Keep the entry but show no live toast: the player has this event off in-app. */
   inboxOnly?: true;
+  /** When the news is out of date (epoch ms), and a push that hasn't arrived should not. */
+  expiresAt?: number;
 }
 
 /** Add a new delivery avenue (SMS, Discord, ...) by implementing this — no dispatcher changes needed. */
@@ -35,6 +37,10 @@ export interface NotifyVars {
   onlyChannels?: readonly NotificationChannel[];
   /** The player already got this in-app, so quiet hours must not add it to the inbox again. */
   inInbox?: boolean;
+  /** See `NotificationDeliveryContext.expiresAt`. */
+  expiresAt?: number;
+  /** The body in a summary, which can go out after `body` stopped being true. */
+  summaryBody?: string;
 }
 
 /** Keys here are `[username, eventKey, dedupeKey?]`, and a dedupe key can be a username. */
@@ -62,6 +68,9 @@ export const OUTBOUND_LIMITS = {
   browser_push: { limit: 5, windowMs: 10 * 60_000 },
   email: { limit: 3, windowMs: 60 * 60_000 },
 } as const;
+
+/** World event news in any 24 hours, across all admins. General announcements, such as maintenance, don't count. */
+export const WORLD_EVENTS_PER_DAY = 3;
 
 const DEDUPE_PRUNE_EVERY_MS = 60_000;
 
@@ -153,12 +162,12 @@ export class NotificationService {
       const outgoing = this.withinLimit(username, channel, entry);
       if (!outgoing) continue;
       try {
-        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}) });
+        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}), ...(vars.expiresAt !== undefined ? { expiresAt: vars.expiresAt } : {}) });
       } catch (err) {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }
     }
-    for (const channel of summarised) this.addToDigest(username, channel, entry);
+    for (const channel of summarised) this.addToDigest(username, channel, vars.summaryBody === undefined ? entry : { ...entry, body: vars.summaryBody });
   }
 
   /** Sends the summaries that are due. Overlapping calls share one pass. */
