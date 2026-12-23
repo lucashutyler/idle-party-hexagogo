@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CODEX_CAPS, CODEX_DROP_TALLY_MAX, CODEX_RECENT_MAX, isCodexId, isCodexRef } from '@idle-party-rpg/shared';
+import { CODEX_CAPS, CODEX_DROP_TALLY_MAX, CODEX_RECENT_MAX, baseItemId, isCodexId, isCodexRef } from '@idle-party-rpg/shared';
 import type { CodexKind, CodexRef, CodexSaveData } from '@idle-party-rpg/shared';
 
 export type CodexFightPlace =
@@ -148,7 +148,8 @@ export class CodexKnowledge {
     if (!isRecord(raw)) return;
     this.insertAll(this.monsters, raw.monsters, CODEX_CAPS.monsters);
     this.insertAll(this.encounters, raw.encounters, CODEX_CAPS.encounters);
-    this.insertAll(this.items, raw.items, CODEX_CAPS.items);
+    // Older saves hold variant keys here.
+    if (Array.isArray(raw.items)) this.insertAll(this.items, raw.items.map(baseItemId), CODEX_CAPS.items);
     this.insertAll(this.shops, raw.shops, CODEX_CAPS.shops);
     this.insertAll(this.dungeons, raw.dungeons, CODEX_CAPS.dungeons);
     this.insertAll(this.lore, raw.lore, CODEX_CAPS.lore);

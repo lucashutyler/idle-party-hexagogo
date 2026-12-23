@@ -1,5 +1,5 @@
 import type { CodexCutscene, CodexKind, CodexLore, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
+import { baseItemId, buildMasteryEntry, codexRefKey, getEquippedBaseIds, getEquippedItemIds, knowsRecipe, listUnequippedEntries, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { monsterTraitsHtml, weaknessText } from '../damageTypes';
@@ -8,7 +8,7 @@ import { stationNamesHtml } from '../craftStation';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials, rarityKey, rarityLabel } from '../ItemIcon';
 import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
-import { ROOM_ICONS } from '../RoomActions';
+import { ROOM_ICONS, UNKNOWN_DOOR_TEXT } from '../RoomActions';
 import { isLevelDanger, levelBandText, partyBestLevel, travelLevelNote } from '../roomLevels';
 import type { LoreText } from './LorePages';
 import type { CodexIndex, CodexItemEntry, CodexLoreGroup, CodexSort, CodexTravelBlock, CodexWorld } from './codexModel';
@@ -145,8 +145,9 @@ function itemKindText(def: ItemDefinition): string {
 }
 
 function ownedText(itemId: string, state: ServerStateMessage | null): string {
-  const count = state?.character?.inventory?.[itemId] ?? 0;
-  const equipped = getEquippedItemIds(state?.character?.equipment ?? {}).has(itemId);
+  const count = listUnequippedEntries(state?.character?.inventory ?? {})
+    .reduce((sum, [key, held]) => sum + (baseItemId(key) === itemId ? held : 0), 0);
+  const equipped = getEquippedBaseIds(state?.character?.equipment ?? {}).has(itemId);
   return [count > 0 ? `You have ${n(count)}` : '', equipped ? 'Equipped' : ''].filter(Boolean).join(' · ');
 }
 
@@ -609,7 +610,7 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
     const icon = `<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.travel}</span>`;
     out.push(dest
       ? `${icon}<span>Door to ${codexLinkHtml({ kind: 'room', id: dest.id }, roomName(dest))}</span>`
-      : `${icon}A door to a room you haven't found`);
+      : `${icon}${UNKNOWN_DOOR_TEXT}`);
   }
   return out;
 }

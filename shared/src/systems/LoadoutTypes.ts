@@ -98,7 +98,7 @@ export interface LoadoutEquipmentInput {
   equipment: Equipment;
   getItem: (id: string) => ItemDefinition | undefined;
   className: string;
-  /** Items the party's room or route needs: they stay on. */
+  /** Base ids of items the party's room or route needs: they stay on, or give way to another copy. */
   lockedItemIds: readonly string[];
 }
 
@@ -132,7 +132,8 @@ export function planLoadoutEquipment(input: LoadoutEquipmentInput): LoadoutEquip
     const comingOff = [...before].filter(id => !after.has(id));
     const goingOn = [...after].filter(id => !before.has(id));
 
-    const locked = comingOff.find(id => lockedItemIds.includes(id));
+    const keptBaseIds = new Set([...after].map(baseItemId));
+    const locked = comingOff.find(id => lockedItemIds.includes(baseItemId(id)) && !keptBaseIds.has(baseItemId(id)));
     if (locked) return skip(locked, 'locked');
     const full = comingOff.find(id => countOf(inventory, id) >= MAX_STACK);
     if (full) return skip(full, 'bag_full');

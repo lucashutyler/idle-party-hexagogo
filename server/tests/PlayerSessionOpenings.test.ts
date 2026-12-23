@@ -141,6 +141,13 @@ describe('Now open', () => {
     expect(journal(session, 'opened')).toEqual([]);
   });
 
+  it('announces a gate met with an enhanced copy of its item', () => {
+    const { session } = world({ east: gated({ requiredQuestIds: ['bridge'], requiredItemId: 'lantern' }) });
+    session['character']!.equipment.relic = 'lantern~u1';
+    turnIn(session, 'bridge');
+    expect(journal(session, 'opened')).toEqual(['Now open: East Field']);
+  });
+
   it('collapses more than three openings into one line', () => {
     const gate = gated({ requiredQuestIds: ['bridge'] });
     const { session, hex } = world({ east: gate, farWest: gate, far: gate, farEast: gate });

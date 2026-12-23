@@ -27,9 +27,10 @@ import {
   isTwoHandedEquipped,
   getOwnedItemIds,
   getEquippedItemIds,
-  hasItemEquipped as inventoryHasItemEquipped,
+  getEquippedBaseIds,
+  holdsAnyCopy,
   getZone,
-  setAppliesToClass,
+  getSetsWithPieces,
   createDefaultSkillLoadout,
   findAttackSkill,
   isActionSkill,
@@ -52,7 +53,6 @@ import {
   MAX_CRAFT_QUEUE,
   craftXpFor,
   baseItemId,
-  parseItemKey,
   isTileTraversable,
   canClassEquipItem,
   emptyPotionBelt,
@@ -189,6 +189,7 @@ import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition 
 import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
+import { addItemWithParts } from './ItemDefinitions.js';
 import type { PlayerSaveData } from './GameStateStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -882,7 +883,7 @@ export class PlayerSession {
     const now: RoomEntryMemberInfo = {
       username: this.username,
       level: this.character.level,
-      equippedItemIds: this.getEquippedItemIds(),
+      equippedItemIds: this.getEquippedBaseIds(),
       completedQuestIds: completed,
     };
     const was: RoomEntryMemberInfo = { ...now, level: before.level, completedQuestIds: before.completed };
@@ -1009,12 +1010,8 @@ export class PlayerSession {
       if (def) defs[itemId] = def;
     };
 
-    // Owned items (unequipped + equipped, deduped), with the gems and enchants set in them
     for (const itemId of getOwnedItemIds(this.character.inventory, this.character.equipment)) {
-      addDef(itemId);
-      const parts = parseItemKey(itemId);
-      if (parts) [parts.baseId, ...parts.sockets, parts.enchantId].forEach(addDef);
-      for (const entry of defs[itemId]?.salvage ?? []) addDef(entry.itemId);
+      addItemWithParts(defs, itemId, id => this.content.getItem(id));
     }
     for (const job of this.craftQueue.jobs) {
       addDef(job.targetKey);
@@ -1070,17 +1067,8 @@ export class PlayerSession {
    */
   private getOwnedSetDefinitions(): Record<string, SetDefinition> {
     if (!this.character) return {};
-    const ownedItemIds = getOwnedItemIds(this.character.inventory, this.character.equipment);
-
-    const allSets = this.content.getAllSets();
-    const result: Record<string, SetDefinition> = {};
-    for (const [id, set] of Object.entries(allSets)) {
-      if (!setAppliesToClass(set, this.character.className)) continue;
-      if (set.itemIds.some(itemId => ownedItemIds.has(itemId))) {
-        result[id] = set;
-      }
-    }
-    return result;
+    const { inventory, equipment, className } = this.character;
+    return getSetsWithPieces(getOwnedItemIds(inventory, equipment), this.content.getAllSets(), className);
   }
 
   /** Shop for the player's current room. Resolve rooms by GUID — col/row repeat across maps. */
@@ -2236,9 +2224,9 @@ export class PlayerSession {
   private codexBackfill(runDungeonId: unknown): CodexBackfill {
     const items = new Set<string>();
     if (this.character) {
-      for (const itemId of Object.keys(this.character.inventory)) items.add(itemId);
+      for (const itemId of Object.keys(this.character.inventory)) items.add(baseItemId(itemId));
       for (const itemId of Object.values(this.character.equipment)) {
-        if (typeof itemId === 'string') items.add(itemId);
+        if (typeof itemId === 'string') items.add(baseItemId(itemId));
       }
     }
     const dungeons = [...this.clearedDungeons];
@@ -2994,7 +2982,7 @@ export class PlayerSession {
   handleEquipItem(itemId: string): boolean {
     if (!this.character) return false;
     const def = this.content.getItem(itemId);
-    if (!def || !def.equipSlot) return false;
+    if (!def || !def.equipSlot || this.equipLockRefusal(itemId)) return false;
 
     const result = equipItem(this.character.inventory, this.character.equipment, itemId, this.content.itemTable(), this.character.className);
     if (result.success) {
@@ -3016,19 +3004,23 @@ export class PlayerSession {
     );
   }
 
-  /** Check if the player has a specific item equipped in any slot. */
-  hasItemEquipped(itemId: string): boolean {
-    if (!this.character) return false;
-    return inventoryHasItemEquipped(itemId, this.character.equipment);
+  /** Whether the player holds the item or any enhanced copy of it, worn or in the bags. */
+  holdsAnyCopy(baseId: string): boolean {
+    return !!this.character && holdsAnyCopy(baseId, this.character.inventory, this.character.equipment);
   }
 
-  /** Every item ID currently equipped — used to evaluate room entry gates. */
+  /** What is worn, by base item: what room entry gates look at. */
+  getEquippedBaseIds(): Set<string> {
+    return getEquippedBaseIds(this.character?.equipment ?? {});
+  }
+
+  /** Exact keys of what is worn, enhanced copies included. */
   getEquippedItemIds(): Set<string> {
     if (!this.character) return new Set();
     return getEquippedItemIds(this.character.equipment);
   }
 
-  /** Get item IDs locked by the current tile and remaining path (required for traversal). */
+  /** Get base item IDs locked by the current tile and remaining path (required for traversal). */
   getLockedItemIds(): string[] {
     const locked = new Set<string>();
     const tile = this.getCurrentTile?.();
@@ -3040,20 +3032,37 @@ export class PlayerSession {
     return [...locked];
   }
 
-  handleUnequipItem(slot: EquipSlot): { success: boolean; lockedByTile?: boolean } {
-    if (!this.character) return { success: false };
-    if (!EQUIP_SLOTS.includes(slot)) return { success: false };
+  /** Why the party's room or route keeps the player from putting this on, because of what would come off. */
+  equipLockRefusal(itemId: string): ServerErrorMessage | null {
+    if (!this.character) return null;
+    const { inventory, equipment, className } = this.character;
+    const after = { ...equipment };
+    equipItemForceDestroy({ ...inventory }, after, itemId, this.content.itemTable(), className);
+    const kept = getEquippedBaseIds(after);
+    const worn = this.getEquippedBaseIds();
+    const lost = this.getLockedItemIds().find(id => worn.has(id) && !kept.has(id));
+    return lost ? this.routeLockRefusal(lost) : null;
+  }
+
+  private routeLockRefusal(baseId: string): ServerErrorMessage {
+    return plainError(`Cannot unequip ${this.content.getItem(baseId)?.name ?? 'this item'} — required for this route`);
+  }
+
+  /** Null once taken off. */
+  handleUnequipItem(slot: EquipSlot): ServerErrorMessage | null {
+    if (!this.character || !EQUIP_SLOTS.includes(slot)) return plainError('Cannot unequip item');
 
     // Check if the equipped item in this slot is locked by tile traversal
     const equippedInSlot = this.character.equipment[slot];
     if (equippedInSlot) {
-      const lockedIds = this.getLockedItemIds();
-      if (lockedIds.includes(equippedInSlot)) return { success: false, lockedByTile: true };
+      const baseId = baseItemId(equippedInSlot);
+      if (this.getLockedItemIds().includes(baseId)) return this.routeLockRefusal(baseId);
     }
 
     const result = unequipItem(this.character.inventory, this.character.equipment, slot, this.content.itemTable());
-    if (result.success) this.reconcileLoadoutAfterEquipmentChange();
-    return { success: result.success };
+    if (!result.success) return plainError('Cannot unequip item');
+    this.reconcileLoadoutAfterEquipmentChange();
+    return null;
   }
 
   /** Save what is worn and equipped now under `name`. Null once saved. */
@@ -3180,6 +3189,8 @@ export class PlayerSession {
     const def = this.content.getItem(itemId);
     if (!def || !def.equipSlot) return plainError('Cannot equip item');
 
+    const locked = this.equipLockRefusal(itemId);
+    if (locked) return locked;
     const displaced = getItemsDisplacedByEquip(def, this.character.equipment);
     for (const destroyedId of displaced) {
       const kept = this.protectedItemRefusal(destroyedId);

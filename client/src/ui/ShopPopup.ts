@@ -3,6 +3,7 @@ import type { WorldCache } from '../network/WorldCache';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import type { SellLine, PricedShop, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
 import {
+  baseItemId,
   getUnequippedCount,
   listUnequippedEntries,
   getOwnedItemIds,
@@ -356,9 +357,9 @@ export class ShopPopup {
     const char = state.character;
     if (!char) return { owned: [], equipped: [] };
     const pieces = new Set(Object.values(state.setDefinitions ?? {})
-      .filter(set => set.itemIds.includes(itemId))
+      .filter(set => set.itemIds.includes(baseItemId(itemId)))
       .flatMap(set => set.itemIds));
-    const inSet = (ids: Set<string>) => [...ids].filter(id => pieces.has(id)).sort();
+    const inSet = (ids: Set<string>) => [...ids].filter(id => pieces.has(baseItemId(id))).sort();
     return {
       owned: inSet(getOwnedItemIds(char.inventory, char.equipment)),
       equipped: inSet(getEquippedItemIds(char.equipment)),

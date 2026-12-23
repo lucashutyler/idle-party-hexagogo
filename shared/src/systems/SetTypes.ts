@@ -327,6 +327,17 @@ export function getSetsForItem(
   return result;
 }
 
+/** The sets `className` can activate that have a piece among `itemKeys`, keyed by set id. Enhanced copies count. */
+export function getSetsWithPieces(
+  itemKeys: Set<string>,
+  sets: Record<string, SetDefinition>,
+  className: string | null,
+): Record<string, SetDefinition> {
+  const held = baseIds(itemKeys);
+  return Object.fromEntries(Object.entries(sets)
+    .filter(([, set]) => setAppliesToClass(set, className) && set.itemIds.some(id => held.has(id))));
+}
+
 function baseIds(keys: Set<string> | undefined): Set<string> {
   return new Set([...(keys ?? [])].map(baseItemId));
 }

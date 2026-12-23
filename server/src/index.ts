@@ -18,6 +18,7 @@ import { createServer } from 'http';
 import type { IncomingMessage } from 'http';
 import { WS_SERVER_OPTIONS } from './wsServerOptions.js';
 import { clientAcceptsPartialState } from './game/StatePush.js';
+import { profileDefinitions } from './game/ItemDefinitions.js';
 import { GameLoop } from './game/GameLoop.js';
 import { COMBAT_BACKPRESSURE_BYTES, GIFT_NOT_FOUND } from './game/PlayerManager.js';
 import type { GoToPlayerResult } from './game/PlayerManager.js';
@@ -72,9 +73,9 @@ import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
 import type { ClientDungeonFinderMessage } from '@idle-party-rpg/shared';
 import type { PlayerManager } from './game/PlayerManager.js';
-import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
+import type { ClassName, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
 import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice, parseNotificationPreferences } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, isQuestScreen, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, isQuestScreen, parseLockTarget, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
 import { LEADERS_ONLY, moveRefusalText } from './game/MoveRefusals.js';
 import { canMove } from './game/social/PartySystem.js';
 import { parseForecastRequestTarget } from './game/ForecastService.js';
@@ -790,6 +791,11 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        const locked = session.equipLockRefusal(msg.itemId);
+        if (locked) {
+          ws.send(JSON.stringify(locked));
+          return;
+        }
         if (!session.handleEquipItem(msg.itemId)) {
           // Check if blocked by full inventory for the equipped item
           const blockInfo = session.getEquipBlockInfo(msg.itemId);
@@ -837,17 +843,9 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        const unequipResult = session.handleUnequipItem(msg.slot);
-        if (!unequipResult.success) {
-          if (unequipResult.lockedByTile) {
-            const lockedIds = session.getLockedItemIds();
-            const lockedName = lockedIds.length > 0
-              ? (gameLoop.contentStore.getItem(lockedIds[0])?.name ?? 'this item')
-              : 'this item';
-            ws.send(JSON.stringify({ type: 'error', message: `Cannot unequip ${lockedName} — required for this route` }));
-          } else {
-            ws.send(JSON.stringify({ type: 'error', message: 'Cannot unequip item' }));
-          }
+        const refusal = session.handleUnequipItem(msg.slot);
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
           return;
         }
         playerManager.sendStateToParty(username);
@@ -1147,42 +1145,11 @@ wss.on('connection', (ws, req) => {
         const partyId = targetSession.getPartyId();
         const party = partyId ? playerManager.parties.getParty(partyId) : null;
 
-        // Resolve item definitions for equipped items
-        const itemDefs: Record<string, ItemDefinition> = {};
-        const equippedItemIds = getEquippedItemIds(profile.equipment);
-        for (const itemId of equippedItemIds) {
-          const def = gameLoop.contentStore.getItem(itemId);
-          if (def) itemDefs[itemId] = def;
-        }
-
         // Build party member list
         const partyMembers = (party?.members ?? []).map(m => {
           const s = playerManager.getSessionByUsername(m.username);
           return { username: m.username, className: s?.getClassName() ?? undefined, level: s?.getLevel() };
         });
-
-        // Resolve set definitions for sets containing equipped items.
-        // Only include sets the TARGET's class can activate — viewing a Bard's
-        // Knight-restricted item shouldn't surface the Knight set on their profile.
-        const allSets = gameLoop.contentStore.getAllSets();
-        const profileSetDefs: Record<string, import('@idle-party-rpg/shared').SetDefinition> = {};
-        for (const [id, set] of Object.entries(allSets)) {
-          if (!setAppliesToClass(set, profile.className)) continue;
-          if (set.itemIds.some(itemId => equippedItemIds.has(itemId))) {
-            profileSetDefs[id] = set;
-          }
-        }
-
-        // Include defs for every piece of any included set so the popup can render piece names
-        // (otherwise unowned pieces fall back to displaying their item GUID).
-        for (const set of Object.values(profileSetDefs)) {
-          for (const itemId of set.itemIds) {
-            if (!itemDefs[itemId]) {
-              const def = gameLoop.contentStore.getItem(itemId);
-              if (def) itemDefs[itemId] = def;
-            }
-          }
-        }
 
         ws.send(JSON.stringify({
           type: 'player_profile',
@@ -1194,8 +1161,7 @@ wss.on('connection', (ws, req) => {
           guildApply: playerManager.guildApplyView(username, guild),
           equipment: profile.equipment,
           skillLoadout: profile.skillLoadout,
-          itemDefinitions: itemDefs,
-          setDefinitions: profileSetDefs,
+          ...profileDefinitions(gameLoop.contentStore, profile.equipment, profile.className),
           partyMembers,
           goTo: playerManager.goToView(username, msg.username),
           place: playerManager.playerPlace(username, msg.username),

@@ -958,6 +958,20 @@ button.map-status-retry {
   grid-area: head;
   min-width: 0;
 }
+#screen-map:not([data-sheet="side"]) .room-sheet-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+}
+#screen-map:not([data-sheet="side"]) .room-sheet-sub {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+#screen-map:not([data-sheet="side"]) .room-sheet-station-kind,
+#screen-map:not([data-sheet="side"]) .room-sheet-action[data-left-out="1"],
+#screen-map[data-sheet="side"] .room-sheet-actions-more {
+  display: none;
+}
 .room-sheet-name {
   overflow: hidden;
   white-space: nowrap;
@@ -975,12 +989,12 @@ button.map-status-retry {
   font-weight: 700;
   color: var(--text-2);
 }
+.room-sheet-sub-noxp::after,
 .room-sheet-sub-action::after,
 .room-sheet-sub-party-fog:not(:last-child)::after,
 .room-sheet-sub-level:not(:last-child)::after,
 .room-sheet-sub-effects:not(:last-child)::after,
 .room-sheet-sub > :not(.room-sheet-sub-level) + .room-sheet-sub-route::before,
-.room-sheet-sub-noxp::before,
 .room-sheet-sub-station::before {
   content: ' · ';
   color: var(--text-2);
@@ -993,8 +1007,7 @@ button.map-status-retry {
   color: var(--gold);
 }
 .room-sheet-sub-level[data-danger="1"],
-.room-status-chip-level[data-danger="1"],
-.room-view-action-level[data-danger="1"] {
+.room-status-chip-level[data-danger="1"] {
   color: var(--red);
 }
 .room-sheet-sub-level[data-danger="1"]::before,
@@ -1008,11 +1021,15 @@ button.map-status-retry {
   color: var(--text-1);
 }
 .room-sheet-actions {
-  position: absolute;
-  top: 8px;
-  right: 52px;
   display: flex;
+  align-items: center;
   gap: 8px;
+  margin-left: 8px;
+}
+.room-sheet-actions-more {
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  text-shadow: 0 1px 3px rgba(var(--shade-rgb), 0.9);
 }
 .room-sheet-action {
   display: flex;
@@ -1434,10 +1451,10 @@ button.room-sheet-go[hidden] { display: none; }
   padding: 0 14px;
 }
 #screen-map[data-sheet="side"] .room-sheet-actions {
-  position: static;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
-  margin-top: 10px;
+  margin: 10px 0 0;
 }
 #screen-map[data-sheet="side"] .room-sheet-action {
   gap: 8px;
@@ -1564,7 +1581,6 @@ button.room-view-action-harvest {
 }
 .room-view-action-level {
   margin-left: 6px;
-  color: var(--text-2);
   font-size: var(--fs-xs);
 }
 @media (min-width: 768px) {
@@ -1642,6 +1658,68 @@ button.room-view-action-harvest {
 .room-view-current {
   min-height: 0;
 }
+.room-view-header {
+  flex: none;
+}
+/* The information gives way first; the buttons scroll only once it is down to its minimum. */
+.room-view-part {
+  position: relative;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.room-view-part-info {
+  flex: 1 9999 auto;
+}
+.room-view-current .room-view-part-info {
+  min-height: 96px;
+}
+/* The margin and padding keep glows and focus rings from being cut at the edge of the scrolling box. */
+.room-view-info,
+.room-view-actions {
+  position: relative;
+  margin: 0 -10px;
+  padding: 4px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.room-view-info {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.room-view-info > * {
+  flex: none;
+}
+.room-view-current .room-view-info {
+  gap: 12px;
+}
+.room-view-info:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: -3px;
+}
+.room-view-part[data-more="1"] > * {
+  mask-image: linear-gradient(180deg, #000 calc(100% - 28px), rgba(0, 0, 0, 0.25));
+}
+.room-view-part[data-more="1"]::after {
+  content: '▾';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 28px;
+  height: 18px;
+  margin-left: -14px;
+  background: var(--bg-0);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-pill);
+  color: var(--gold);
+  font-size: var(--fs-md);
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}
 
 @media (max-width: 767px) {
   .room-view-overlay,
@@ -1657,6 +1735,29 @@ button.room-view-action-harvest {
     max-height: 85dvh;
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
+  }
+  .room-view-current .room-view-name {
+    font-size: var(--fs-2xl);
+  }
+}
+@media (max-height: 480px) {
+  .room-view-name,
+  .room-view-current .room-view-name {
+    font-size: var(--fs-xl);
+  }
+  .room-view-current,
+  .room-view-remote {
+    max-height: 94dvh;
+  }
+  .room-view-content {
+    padding-block: 10px;
+    gap: 6px;
+  }
+  .room-view-remote {
+    padding-block: 10px;
+  }
+  .room-view-actions {
+    max-height: 32dvh;
   }
 }
 

@@ -18,7 +18,7 @@
 export interface RoomEntryRequirements {
   /** Minimum character level (inclusive) every member must have. */
   minLevel?: number;
-  /** Item every member must have equipped. */
+  /** Item every member must have equipped; an enhanced copy counts. */
   requiredItemId?: string;
   /** Quests every member must have completed (turned in). */
   requiredQuestIds?: string[];
@@ -33,7 +33,7 @@ export interface RoomEntryRequirements {
 export interface RoomEntryMemberInfo {
   username: string;
   level: number;
-  /** Item IDs currently equipped by this member. */
+  /** Base ids of what this member wears (`getEquippedBaseIds`), never variant keys. */
   equippedItemIds: ReadonlySet<string>;
   /** Quest IDs this member has turned in. */
   completedQuestIds: ReadonlySet<string>;
