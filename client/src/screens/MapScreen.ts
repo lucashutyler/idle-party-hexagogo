@@ -19,8 +19,9 @@ import type { ServerForecastMessage } from '@idle-party-rpg/shared';
 import { DEFAULT_COMBAT_PREFS } from '@idle-party-rpg/shared';
 import { RoomView } from '../ui/RoomView';
 import { guildWarFeed } from '../ui/guildWarFeed';
-import { bossCard, bossLine, bossTakesOver, bossTitle, currentBosses, isBossUp } from '../ui/bossText';
+import { bossCard, bossStateText, bossTakesOver, bossTitle, currentBosses, isBossUp } from '../ui/bossText';
 import type { BossCard } from '../ui/bossText';
+import { leadsParty } from '../ui/partyRole';
 import { guildRoomSummary } from '../ui/guildWarText';
 import type { GuildRoomSummary } from '../ui/guildWarText';
 import { openGuildWar } from '../ui/GuildWarWindow';
@@ -541,11 +542,7 @@ export class MapScreen implements Screen {
   }
 
   private canMove(): boolean {
-    const state = this.gameClient.lastState;
-    if (!state?.social?.party) return true;
-    const me = state.social.party.members.find(m => m.username === state.username);
-    if (!me) return true;
-    return me.role === 'owner' || me.role === 'leader';
+    return leadsParty(this.gameClient.lastState);
   }
 
   /** Returns whether the order went out. Coordinates ride along only on the party's map, for older servers. */
@@ -1026,7 +1023,7 @@ export class MapScreen implements Screen {
       partyFog: !!info.partyFog,
       effects: roomEffectLines(tileDef, this.worldCache),
       station: stationOf(tileDef?.type, state, this.worldCache),
-      boss: boss && bossLine(boss),
+      boss: boss && { title: bossTitle(boss), state: bossStateText(boss) },
       guildRoom: this.guildRoomOf(tileDef?.id, state) ?? undefined,
       lock: this.roomLock(tileDef, state),
       route,

@@ -246,6 +246,23 @@ describe('in versions', () => {
     expect(content.bossSchedules).toEqual([boss()]);
   });
 
+  it('drops a broken reward of a live boss that an older draft keeps, and copies nothing in when none is broken', async () => {
+    await server.loop.contentStore.addOrUpdateBossSchedule(boss());
+    const old = await snapshot();
+    delete old.bossSchedules;
+    await server.loop.versionStore.saveSnapshot(versionId, old);
+    const clear = (body = {}) => server.call('POST', `/versions/${versionId}/remove-broken-links`, body);
+    expect(await clear()).toMatchObject({ status: 200, body: { removed: 0 } });
+    expect(await snapshot()).not.toHaveProperty('bossSchedules');
+    old.items = old.items.filter(item => item.id !== CROWN.id);
+    await server.loop.versionStore.saveSnapshot(versionId, old);
+    expect(await problems()).toEqual([expect.stringContaining("unknown item 'test_crown'")]);
+    expect(await clear({ type: 'bossSchedules', id: 'warden' })).toMatchObject({ status: 200, body: { removed: 1 } });
+    expect(await problems()).toEqual([]);
+    expect((await snapshot()).bossSchedules).toEqual([boss({ rewards: [] })]);
+    expect(live()).toEqual({ warden: boss() });
+  });
+
   it('shows up in a comparison', async () => {
     await upsert();
     const compared = JSON.stringify(await use('compare_versions', { versionId }));

@@ -51,6 +51,10 @@ export interface CodexIndex {
   recipesMaking: ReadonlyMap<string, readonly RecipeDefinition[]>;
   recipesUsing: ReadonlyMap<string, readonly RecipeDefinition[]>;
   dungeonsOfMonster: ReadonlyMap<string, readonly string[]>;
+  /** Found rooms where it was part of a timed boss fight. */
+  bossRoomsOfMonster: ReadonlyMap<string, readonly string[]>;
+  /** Met monsters of the timed bosses fought in a room. */
+  bossMonstersOfRoom: ReadonlyMap<string, readonly string[]>;
   dungeonsRewarding: ReadonlyMap<string, readonly string[]>;
   entrancesOfDungeon: ReadonlyMap<string, readonly string[]>;
   recent: readonly CodexRef[];
@@ -146,6 +150,8 @@ export function buildCodexIndex(codex: ServerCodexMessage | null, state: ServerS
   const recipesMaking = new Map<string, RecipeDefinition[]>();
   const recipesUsing = new Map<string, RecipeDefinition[]>();
   const dungeonsOfMonster = new Map<string, string[]>();
+  const bossRoomsOfMonster = new Map<string, string[]>();
+  const bossMonstersOfRoom = new Map<string, string[]>();
   const dungeonsRewarding = new Map<string, string[]>();
   const entrancesOfDungeon = new Map<string, string[]>();
   const tableOfRoom = new Map<string, CodexTable>();
@@ -194,6 +200,15 @@ export function buildCodexIndex(codex: ServerCodexMessage | null, state: ServerS
     if (tile.dungeonId) push(entrancesOfDungeon, tile.dungeonId, id);
   }
 
+  for (const { roomId, monsters: fought } of codex?.bossRooms ?? []) {
+    if (!rooms.has(roomId)) continue;
+    for (const monsterId of fought) {
+      if (!monsters.has(monsterId)) continue;
+      push(bossRoomsOfMonster, monsterId, roomId);
+      push(bossMonstersOfRoom, roomId, monsterId);
+    }
+  }
+
   for (const dungeon of codex?.dungeons ?? []) {
     for (const monsterId of dungeon.monsters) if (monsters.has(monsterId)) push(dungeonsOfMonster, monsterId, dungeon.id);
     const def = world.getDungeon(dungeon.id);
@@ -233,6 +248,8 @@ export function buildCodexIndex(codex: ServerCodexMessage | null, state: ServerS
     recipesMaking,
     recipesUsing,
     dungeonsOfMonster,
+    bossRoomsOfMonster,
+    bossMonstersOfRoom,
     dungeonsRewarding,
     entrancesOfDungeon,
     recent: [],

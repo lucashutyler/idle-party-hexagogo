@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_BOSS_SCHEDULES, bossCountProblem, bossRisesText, bossScheduleProblems, isBossEncounter, schedulesOverlap, shownAppearance,
+  MAX_BOSS_SCHEDULES, bossCountProblem, bossRisesText, bossScheduleProblems, isBossEncounter, resolveEncounter, schedulesOverlap, shownAppearance,
 } from '../src/index.js';
-import type { BossSchedule, EncounterDefinition, WorldEventSchedule } from '../src/index.js';
+import type { BossSchedule, EncounterDefinition, MonsterDefinition, WorldEventSchedule } from '../src/index.js';
 
 const FRIDAY = Date.parse('2027-01-01T00:00:00Z');
 const HOUR = 3_600_000;
@@ -70,9 +70,35 @@ describe('isBossEncounter', () => {
     expect(isBossEncounter({ id: 'e', name: 'E', type: 'explicit', placements: [{ monsterId: 'rat', gridPosition: 0 }, { monsterId: 'king', gridPosition: 1 }] }, MONSTERS)).toBe(true);
     expect(isBossEncounter(pool(['rat', 1], ['god', 1]), MONSTERS)).toBe(true);
     expect(isBossEncounter(pool(['rat', 1], ['king', 0]), MONSTERS)).toBe(false);
-    expect(isBossEncounter(pool(['god', 0], ['king', 0]), MONSTERS)).toBe(true);
+    expect(isBossEncounter(pool(['god', 0], ['king', 0]), MONSTERS)).toBe(false);
+    expect(isBossEncounter(pool(['god', 0], ['king', 1]), MONSTERS)).toBe(true);
     expect(isBossEncounter(pool(), MONSTERS)).toBe(false);
     expect(isBossEncounter(pool(['toString', 1]), MONSTERS)).toBe(false);
+  });
+
+  const monster = (id: string, tier: 'trash' | 'boss'): MonsterDefinition => ({ id, name: id, hp: 1, damage: 1, damageType: 'physical', xp: 1, goldMin: 0, goldMax: 0, tier });
+  const FIGHTERS: Record<string, MonsterDefinition> = Object.fromEntries([monster('king', 'boss'), ...['a', 'b', 'c'].map(id => monster(id, 'trash'))].map(m => [m.id, m]));
+  it.each<[string, [string, number, number][], number | undefined, boolean]>([
+    ['more kinds than places, so the trim can drop the boss', [['king', 1, 1], ['a', 1, 1], ['b', 1, 1], ['c', 1, 1]], 3, false],
+    ['a place for every kind', [['king', 1, 1], ['a', 1, 1], ['b', 1, 1], ['c', 1, 1]], 4, true],
+    ['large counts trimmed around the boss', [['king', 1, 1], ['a', 3, 9], ['b', 2, 9]], 3, true],
+    ['one that never comes takes no place', [['king', 1, 1], ['a', 1, 1], ['b', 0, 0]], 2, true],
+    ['no places at all', [['king', 1, 1]], 0, false],
+    ['the usual limit', [['king', 1, 1], ['a', 9, 9]], undefined, true],
+  ])('agrees with what is rolled: %s', (_what, entries, roomMax, expected) => {
+    const encounter: EncounterDefinition = { id: 'e', name: 'E', type: 'random', monsterPool: entries.map(([monsterId, min, max]) => ({ monsterId, min, max })), ...(roomMax !== undefined ? { roomMax } : {}) };
+    expect(isBossEncounter(encounter, FIGHTERS)).toBe(expected);
+    const rolls = Array.from({ length: 200 }, () => resolveEncounter(encounter, FIGHTERS).some(m => m.id === 'king'));
+    expect(rolls.every(Boolean)).toBe(expected);
+  });
+
+  it('does not count on a boss that may find no free cell', () => {
+    const placed = (count: number): EncounterDefinition => ({
+      id: 'e', name: 'E', type: 'explicit', gridShape: { cols: 3, rows: 3 },
+      placements: Array.from({ length: count }, (_, i) => ({ monsterId: i === count - 1 ? 'king' : 'a', gridPosition: i })),
+    });
+    expect([isBossEncounter(placed(9), FIGHTERS), isBossEncounter(placed(10), FIGHTERS)]).toEqual([true, false]);
+    expect(resolveEncounter(placed(10), FIGHTERS).some(m => m.id === 'king')).toBe(false);
   });
 });
 

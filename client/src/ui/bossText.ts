@@ -38,6 +38,11 @@ export function bossTakesOver(boss: ClientBoss, now = Date.now()): boolean {
   return isBossUp(boss, now) && (!!boss.fighting || (!boss.paid && !boss.stoodDown));
 }
 
+/** Marks a forecast shown beside a boss as being about the room's other fights. */
+export function usualForecastText(headline: string): string {
+  return `Usual monsters: ${headline.charAt(0).toLowerCase()}${headline.slice(1)}`;
+}
+
 export function bossIcon({ icon }: Pick<ClientBoss, 'icon'>): string {
   return icon || BOSS_ICON;
 }
@@ -56,7 +61,7 @@ export function bossStateText(boss: ClientBoss, now = Date.now()): string {
   return boss.paid ? 'you\'ve had your reward' : bossTimeText(boss, now);
 }
 
-/** "👹 Tide Warden · 24 min left", for the room sheet and the map. */
+/** "👹 Tide Warden · 24 min left", for the map. */
 export function bossLine(boss: ClientBoss, now = Date.now()): string {
   return `${bossTitle(boss)} · ${bossStateText(boss, now)}`;
 }

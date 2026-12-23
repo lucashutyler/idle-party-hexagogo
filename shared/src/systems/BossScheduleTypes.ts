@@ -1,6 +1,7 @@
 import { MAX_GOLD } from './CharacterStats.js';
 import type { DungeonReward } from './DungeonTypes.js';
 import type { EncounterDefinition } from './EncounterTypes.js';
+import { PARTY_GRID, gridCells, monsterGridOf } from './GridShape.js';
 import { lootProblems } from './HarvestTypes.js';
 import type { MonsterDefinition } from './MonsterTypes.js';
 import { currentOccurrence, nextStart, occurrencesBetween, scheduleProblems } from './WorldEventTypes.js';
@@ -117,9 +118,16 @@ export function isBossEncounter(encounter: EncounterDefinition, monsters: Readon
     const tier = Object.prototype.hasOwnProperty.call(monsters, monsterId) ? monsters[monsterId].tier : undefined;
     return tier === 'boss' || tier === 'raid';
   };
-  if (encounter.type === 'explicit') return (encounter.placements ?? []).some(isBoss);
-  const pool = encounter.monsterPool ?? [];
-  return pool.some(entry => isBoss(entry) && entry.min > 0) || (pool.length > 0 && pool.every(isBoss));
+  const cells = gridCells(PARTY_GRID);
+  if (encounter.type === 'explicit') {
+    const placements = encounter.placements ?? [];
+    const allSeated = encounter.gridShape === undefined || placements.length <= gridCells(monsterGridOf(encounter.gridShape) ?? PARTY_GRID);
+    return placements.some(isBoss) && (allSeated || placements.every(isBoss));
+  }
+  const pool = (encounter.monsterPool ?? []).filter(entry => entry.max > 0);
+  const room = Math.floor(Math.min(encounter.roomMax ?? cells, cells));
+  // resolveEncounter trims the largest counts first, so a kind is lost only when there are more kinds than places.
+  return room > 0 && pool.some(entry => isBoss(entry) && entry.min > 0) && (pool.length <= room || pool.every(isBoss));
 }
 
 export function announceMinutesOf({ announceMinutes = DEFAULT_BOSS_ANNOUNCE_MINUTES }: Pick<BossSchedule, 'announceMinutes'>): number {

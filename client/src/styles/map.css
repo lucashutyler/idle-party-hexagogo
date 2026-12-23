@@ -1028,12 +1028,35 @@ button.map-status-retry {
   font-weight: 700;
   color: var(--text-2);
 }
+.room-sheet-boss {
+  display: flex;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--gold);
+}
+.room-sheet-boss-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.room-sheet-boss-time {
+  flex: none;
+  white-space: pre;
+}
+#screen-map:not([data-sheet="side"]) .room-sheet-boss {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+#screen-map:not([data-sheet="side"]) .room-sheet-boss + .room-sheet-sub {
+  grid-row: 3;
+}
 .room-sheet-sub-noxp::after,
 .room-sheet-sub-action::after,
 .room-sheet-sub-party-fog:not(:last-child)::after,
 .room-sheet-sub-level:not(:last-child)::after,
 .room-sheet-sub-effects:not(:last-child)::after,
-.room-sheet-sub-boss:not(:last-child)::after,
 .room-sheet-sub > :not(.room-sheet-sub-level) + .room-sheet-sub-route::before,
 .room-sheet-sub-station::before {
   content: ' · ';
@@ -1043,7 +1066,6 @@ button.map-status-retry {
   color: #7fd8ff;
 }
 .room-sheet-sub-main,
-.room-sheet-sub-boss,
 .room-sheet-sub-effects {
   color: var(--gold);
 }
@@ -1151,7 +1173,7 @@ button.map-status-retry {
   inset: 0;
   background: linear-gradient(90deg, rgba(var(--sheet-lo-rgb), 0.82) 0%, rgba(var(--sheet-lo-rgb), 0.55) 55%, rgba(var(--sheet-lo-rgb), 0.35) 100%);
 }
-#screen-map:not([data-sheet="side"]) .room-sheet[data-explored="1"] :is(.room-sheet-name, .room-sheet-sub, .room-sheet-forecast-word) {
+#screen-map:not([data-sheet="side"]) .room-sheet[data-explored="1"] :is(.room-sheet-name, .room-sheet-boss, .room-sheet-sub, .room-sheet-forecast-word, .room-sheet-forecast-usual) {
   text-shadow: 0 1px 3px rgba(var(--shade-rgb), 0.9);
 }
 
@@ -1225,8 +1247,8 @@ button.map-status-retry {
     "foot foot";
 }
 
-/* A lock card, a refusal or a guild room grows the bottom sheet; MapScreen reads its height for the controls above it. */
-#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"]) {
+/* A lock card, a refusal, a guild room or a timed boss grows the bottom sheet; MapScreen reads its height for the controls above it. */
+#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"], [data-boss="1"]) {
   height: auto;
   min-height: 112px;
   max-height: min(300px, 60%);
@@ -1237,13 +1259,13 @@ button.map-status-retry {
 #screen-map:not([data-sheet="side"]) .room-sheet[data-notice="1"] .room-sheet-forecast {
   display: none;
 }
-#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"]) .room-sheet-buttons {
+#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"], [data-boss="1"]) .room-sheet-buttons {
   position: static;
   grid-area: foot;
   flex-wrap: wrap;
   gap: 6px 8px;
 }
-#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"]) .room-sheet-lock {
+#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"], [data-boss="1"]) .room-sheet-lock {
   flex-basis: 100%;
   max-height: none;
   justify-content: flex-start;
@@ -1251,7 +1273,7 @@ button.map-status-retry {
   font-size: var(--fs-xs);
 }
 
-#screen-map:not([data-sheet="side"]) .room-sheet[data-guild="1"]:not([data-lock="1"], [data-notice="1"]) .room-sheet-buttons {
+#screen-map:not([data-sheet="side"]) .room-sheet:is([data-guild="1"], [data-boss="1"]):not([data-lock="1"], [data-notice="1"]) .room-sheet-buttons {
   margin-left: 84px;
 }
 
@@ -1365,6 +1387,7 @@ button.room-sheet-close::before {
 }
 .room-sheet-forecast[hidden] { display: none; }
 .room-sheet-forecast-text { display: none; }
+.room-sheet-forecast-usual,
 .room-sheet-forecast-word {
   position: absolute;
   left: 0;
@@ -1373,6 +1396,11 @@ button.room-sheet-close::before {
   font-weight: 800;
   line-height: 13px;
   color: var(--text-2);
+}
+
+.room-sheet-forecast-usual {
+  top: -2px;
+  bottom: auto;
 }
 
 .room-status-chip::before {
@@ -1680,7 +1708,7 @@ button.room-view-action-harvest {
 .room-view-action-lock {
   margin-left: 6px;
 }
-#screen-map[data-sheet="side"] :is(.room-sheet-sub-action, .room-sheet-forecast-word) {
+#screen-map[data-sheet="side"] :is(.room-sheet-sub-action, .room-sheet-forecast-word, .room-sheet-forecast-usual) {
   display: none;
 }
 

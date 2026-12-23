@@ -94,6 +94,31 @@ describe('Codex reply secrecy', () => {
   });
 });
 
+describe('timed bosses in the Codex', () => {
+  const schedule = { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 } as const;
+  const bossAt = (tileId: string, encounterId = 'boss_room') => ({ id: `at_${tileId}`, name: 'Hidden Name', description: 'x', tileId, encounterId, schedule });
+  const withBosses = (...bosses: ReturnType<typeof bossAt>[]) =>
+    Object.assign(codexContent(), { getAllBossSchedules: () => Object.fromEntries(bosses.map(b => [b.id, b])) });
+  const met = { monsters: ['cave_boss'], encounters: ['boss_room'] };
+
+  it('places a fought one in its found room, apart from the zone\'s table', () => {
+    const { reply, knowledge } = build(withBosses(bossAt('field'), bossAt('ridge')), met, ['field', 'mill']);
+    expect(reply.bossRooms).toEqual([{ roomId: 'field', monsters: ['cave_boss'] }]);
+    expect(reply.tables).toEqual([]);
+    expect(JSON.stringify(reply)).not.toContain('Hidden Name');
+    expectOnlyDiscovered(reply, knowledge, withBosses(bossAt('field')), ['field', 'mill']);
+  });
+
+  it.each<[string, CodexSaveData, string[], string]>([
+    ['one not fought, though its monster is known', { monsters: ['cave_boss'] }, ALL_ROOMS, 'field'],
+    ['one in a room that is not found', met, ['mill'], 'field'],
+    ['one in a blocked room', met, ALL_ROOMS, 'pond'],
+    ['one that is gone', met, ALL_ROOMS, 'nowhere'],
+  ])('leaves out %s', (_what, save, unlocked, tileId) => {
+    expect(build(withBosses(bossAt(tileId)), save, unlocked).reply).not.toHaveProperty('bossRooms');
+  });
+});
+
 describe('Codex tables', () => {
   it('shows a table only for found, walkable rooms; a room with its own table gets its own key', () => {
     const save = { monsters: ['goblin', 'bear', 'toad'], encounters: ['bears', 'toads'] };

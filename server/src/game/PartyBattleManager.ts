@@ -797,7 +797,7 @@ export class PartyBattleManager {
   /** The appearance this party is fighting right now, as `occurrenceId` names it. */
   bossFought(partyId: string): string | undefined {
     const boss = this.entries.get(partyId)?.boss;
-    if (!boss || this.bossStoodDown(partyId) === appearanceId(boss)) return undefined;
+    if (!boss) return undefined;
     const { schedule, startsAt, unpaid } = boss;
     return unpaid.some(username => this.getSession(username)?.hasClaimedBoss(schedule.id, startsAt) === false) ? appearanceId(boss) : undefined;
   }
@@ -1750,11 +1750,17 @@ export class PartyBattleManager {
   }
 
   private standDown(entry: PartyBattleEntry): void {
-    if (!entry.boss) return;
-    entry.bossStoodDown = appearanceId(entry.boss);
-    for (const username of entry.members) {
-      this.getSession(username)?.addLogEntry(`${entry.boss.schedule.name} still stands. You fight the usual monsters here until your party's owner or a leader tries again.`, 'battle');
-    }
+    const { boss } = entry;
+    if (!boss) return;
+    const appearance = appearanceId(boss);
+    const up = this.bossAt(entry.serverParty.tile.id);
+    const canRetry = up !== null && appearanceId(up) === appearance;
+    entry.bossStoodDown = appearance;
+    entry.boss = undefined;
+    const outcome = canRetry
+      ? `${boss.schedule.name} still stands. You fight the usual monsters here until your party's owner or a leader tries again from this room on the Map.`
+      : `${boss.schedule.name} still stands, but its time here is over.`;
+    for (const username of entry.members) this.getSession(username)?.addLogEntry(outcome, 'battle');
   }
 
   private grantBossReward(session: PlayerSession, { name, rewardGold = 0, rewardXp = 0, rewards = [] }: BossSchedule): void {

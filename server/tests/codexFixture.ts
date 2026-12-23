@@ -229,6 +229,7 @@ export function expectOnlyDiscovered(
     ...reply.tables.flatMap(t => t.monsters),
     ...reply.fights.flat(),
     ...reply.dungeons.flatMap(d => d.monsters),
+    ...(reply.bossRooms ?? []).flatMap(r => r.monsters),
     ...reply.recent.filter(r => r.kind === 'monster').map(r => r.id),
   ];
   for (const id of monsterIds) expect(knowledge.hasMonster(id), `monster ${id}`).toBe(true);
@@ -253,6 +254,10 @@ export function expectOnlyDiscovered(
   const index = codexContentIndex(content);
   const fought = new Set(knowledge.encounterIds());
   const sameFight = (a: readonly string[], b: readonly string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  for (const { roomId } of reply.bossRooms ?? []) {
+    expect(found.some(t => t.id === roomId), `boss room ${roomId}`).toBe(true);
+    expect(index.bossEncounters.get(roomId)?.some(id => fought.has(id)), `boss fought in ${roomId}`).toBe(true);
+  }
   for (const table of reply.tables) {
     expect(foundKeys.has(table.key), `table ${table.key}`).toBe(true);
     const spawns = index.tables.get(table.key)?.spawns ?? [];

@@ -43,6 +43,7 @@ test('a player who lost goes from Battle to the room and tries again', async ({ 
   await enterGame(page, 'beaten');
   const bar = page.locator('.boss-bar');
   await expect(bar).toContainText(name);
+  await expect(bar).toContainText('Lost · tap to try again');
   await expect(bar).toContainText(/\d+ (h|min).* left/);
   await expect(bar).toContainText(roomName);
   await expectNoSidewaysScroll(page);
@@ -53,6 +54,7 @@ test('a player who lost goes from Battle to the room and tries again', async ({ 
   const again = card.getByRole('button', { name: 'Fight it again' });
   await expect(again).toBeVisible({ timeout: 30_000 });
   await expect(again).toBeInViewport({ ratio: 1 });
+  await expect(card.locator('.room-view-forecast-text')).toContainText('Usual monsters:', { timeout: 30_000 });
   expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const parts = ['.boss-card-title', '.boss-card-time', '.boss-card-text', '.boss-card-status'];
   expect(await lowContrastOf(page, parts.map(selector => ({ selector, needs: 4.5 })), true)).toEqual([]);
@@ -83,7 +85,13 @@ test('a player sees a fight with a boss, and one that is about to rise', async (
   await sideways(page, 'list sideways');
   await list.getByRole('button', { name: `Show ${coming.roomName}` }).click();
   const sheet = page.getByRole('region', { name: `Selected room: ${coming.roomName}` });
-  await expect(sheet.locator('.room-sheet-sub-boss')).toContainText(`${coming.name} · rises in`);
+  await expect(sheet.locator('.room-sheet-boss')).toContainText(`${coming.name} · rises in`);
+  await expect(sheet.locator('.room-sheet-sub-zone')).toBeInViewport({ ratio: 1 });
+  await expect(sheet.locator('.room-sheet-forecast')).toContainText('Usual', { timeout: 30_000 });
+  const boxOf = async (selector: string) => (await sheet.locator(selector).boundingBox())!;
+  const [time, whole, sub, go] = [await boxOf('.room-sheet-boss-time'), (await sheet.boundingBox())!, await boxOf('.room-sheet-sub'), await boxOf('.room-sheet-go')];
+  expect(time.x + time.width).toBeLessThanOrEqual(whole.x + whole.width);
+  expect(sub.y + sub.height).toBeLessThanOrEqual(go.y);
   await expect(page.locator('.three-map-boss[data-look="coming"]')).toBeVisible();
   await expect(page.locator('.three-map-boss[data-look="up"]')).toBeVisible();
   await expectNoAxeProblems(page, 'room sheet with a timed boss');

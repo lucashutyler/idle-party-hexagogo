@@ -235,7 +235,30 @@ describe('losing to a timed boss', () => {
     expect(w.pm.handleChallengeBoss('alice')).toBeNull();
     expect(facing(w)).toEqual(['gnat']);
     expect(bossSeenBy(w, 'alice')![0].stoodDown).toBeUndefined();
+    expect(bossSeenBy(w, 'alice')![0].fighting).toBeUndefined();
     expect(newFight(w)).toEqual(['warden']);
+  });
+
+  it('is not "fighting" when told to try again before the next fight starts', async () => {
+    const w = await bossWorld({ deadly: true });
+    newFight(w);
+    finish(w, 'defeat');
+    expect(w.journal('alice').join()).toContain('tries again from this room on the Map');
+    expect(w.pm.handleChallengeBoss('alice')).toBeNull();
+    expect(bossSeenBy(w, 'alice')![0].stoodDown).toBeUndefined();
+    expect(bossSeenBy(w, 'alice')![0].fighting).toBeUndefined();
+    expect(newFight(w)).toEqual(['warden']);
+    expect(bossSeenBy(w, 'alice')![0].fighting).toBe(true);
+  });
+
+  it('offers no other try in the journal once the boss\'s time is up', async () => {
+    const w = await bossWorld({ deadly: true });
+    newFight(w);
+    vi.setSystemTime(NOW + 2 * HOUR);
+    finish(w, 'defeat');
+    const journal = w.journal('alice').join();
+    expect(journal).toContain('The Warden still stands, but its time here is over.');
+    expect(journal).not.toContain('tries again');
   });
 
   it('counts running away as losing', async () => {

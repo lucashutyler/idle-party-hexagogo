@@ -1473,6 +1473,7 @@ export type {
   CodexShop,
   CodexTable,
   CodexDungeon,
+  CodexBossRoom,
   ServerCodexMessage,
 } from './systems/CodexTypes.js';
 export {

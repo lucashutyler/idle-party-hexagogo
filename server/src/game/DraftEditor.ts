@@ -208,8 +208,12 @@ export class DraftEditor {
       const own = snapshot.tileTypes;
       const kept = this.tileTypesOf(snapshot);
       snapshot.tileTypes = structuredClone(kept);
+      const ownBosses = snapshot.bossSchedules;
+      const bosses = this.bossesFor(snapshot);
+      snapshot.bossSchedules = structuredClone(bosses);
       const removed = removeBrokenLinks(snapshot, only);
       if (!own?.length && isDeepStrictEqual(snapshot.tileTypes, kept)) snapshot.tileTypes = own;
+      if (!ownBosses && isDeepStrictEqual(snapshot.bossSchedules, bosses)) delete snapshot.bossSchedules;
       if (removed > 0) await this.persist(versionId, snapshot);
       return { success: true, removed };
     });

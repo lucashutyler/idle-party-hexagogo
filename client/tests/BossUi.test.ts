@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActiveWorldEvent, ClientBoss, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { ActiveWorldEvent, ClientBoss, ForecastResult, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../src/network/GameClient';
 import { RoomView } from '../src/ui/RoomView';
 import type { TileClickInfo } from '../src/ui/ThreeWorldMap';
@@ -110,6 +110,20 @@ describe('the bar on Battle', () => {
     expect(root.hidden).toBe(true);
   });
 
+  it('says that the party lost, and who can try again', () => {
+    const lost = { ...WARDEN, stoodDown: true as const };
+    const party = (role: string) => ({ username: 'me', social: { party: { members: [{ username: 'me', role }] } } }) as unknown as Partial<ServerStateMessage>;
+    const { push, chip } = mount({ bosses: [lost], ...party('leader') });
+    const detail = () => chip()!.querySelector('.world-bar-detail')!.textContent;
+    expect(detail()).toBe('Lost · tap to try again · 24 min left · Gull Point');
+    push({ bosses: [lost], ...party('member') });
+    expect(detail()).toBe('Lost · 24 min left · Gull Point');
+    push({ bosses: [lost, { ...WARDEN, id: 'b' }], ...party('owner') });
+    expect(detail()).toBe('Lost · 24 min left · +1 more · Gull Point');
+    chip()!.click();
+    expect(document.querySelector('.confirm-list-detail')!.textContent).toBe('Lost · 24 min left');
+  });
+
   it('opens the room of the only boss, and lists several', () => {
     const { push, chip, showRoom } = mount({ bosses: [WARDEN] });
     chip()!.click();
@@ -156,6 +170,19 @@ describe('the room card', () => {
     expect(document.activeElement).toBe(document.querySelector('.room-view-close'));
     view.updateBoss('r1', null);
     expect(slot()!.hidden).toBe(true);
+  });
+
+  it('marks the forecast as the usual monsters\' while a boss is shown', () => {
+    const forecast = { key: 'k', partyKey: 'p', sims: 200, wins: 200, losses: 0, stalemates: 0, winPct: 100, ci: [98, 100], medianMs: 12_000, p90Ms: null, atMs: 0, killEtaMs: null, reasons: [] } as unknown as ForecastResult;
+    const view = new RoomView(document.body, () => {}, undefined, undefined, () => ({ result: forecast, autoRetreat: 0 }));
+    const text = () => document.querySelector('.room-view-forecast-text')!.textContent;
+    view.roomId = 'r1';
+    view.forecastTileId = 'r1';
+    view.boss = bossCard({ ...WARDEN, stoodDown: true }, HERE, NOW);
+    view.show(info);
+    expect(text()).toMatch(/^Usual monsters: wins every fight/);
+    view.updateBoss('r1', null);
+    expect(text()).toMatch(/^Wins every fight/);
   });
 
   it('shows nothing about a room that isn\'t found', () => {

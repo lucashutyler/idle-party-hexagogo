@@ -14,7 +14,7 @@ import { lookBadgeHtml, lookTitleHtml } from './look';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
-import { bossCardHtml } from './bossText';
+import { bossCardHtml, usualForecastText } from './bossText';
 import type { BossCard } from './bossText';
 import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
@@ -153,7 +153,9 @@ export class RoomView {
   /** Follows the boss of the room on screen, whose time runs and whose state changes while the card is open. */
   updateBoss(roomId: string, boss: BossCard | null): void {
     if (this.overlay.style.display === 'none' || this.roomId !== roomId) return;
+    const relabel = !boss !== !this.boss;
     this.boss = boss;
+    if (relabel && this.shownForecastTileId && this.forecastProvider) this.updateForecast(this.shownForecastTileId, this.forecastProvider(this.shownForecastTileId));
     // On the modal, not the slot: a card that comes or goes moves every button below it.
     deferWhilePressed(this.modal, () => this.fillBoss());
   }
@@ -457,7 +459,7 @@ export class RoomView {
     const detailsId = `room-forecast-details-${this.shownForecastTileId ?? ''}`;
     setHtml(slot, `<button type="button" class="room-view-forecast-btn" aria-expanded="${this.forecastExpanded}" aria-controls="${this.escapeHtml(detailsId)}">`
       + renderForecastRing(state.result, { kind: 'room', stale: state.stale })
-      + `<span class="room-view-forecast-text">${this.escapeHtml(headline)}</span>`
+      + `<span class="room-view-forecast-text">${this.escapeHtml(this.boss ? usualForecastText(headline) : headline)}</span>`
       + '<span class="room-view-forecast-more" aria-hidden="true">ⓘ</span></button>'
       + `<div class="room-view-forecast-details" id="${this.escapeHtml(detailsId)}"${this.forecastExpanded ? '' : ' hidden'}>`
       + renderForecastPopover(state.result, {

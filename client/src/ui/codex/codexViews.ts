@@ -496,14 +496,15 @@ export function codexMonsterHtml(monsterId: string, ctx: CodexViewContext, expan
     parts.push(section(`Drops · ${n(counts.found)} of ${n(counts.kinds)} found`, body));
   }
 
-  const roomIds = closestRooms(index.roomsOfMonster.get(monster.id) ?? [], state, world);
+  const usualRooms = new Set(index.roomsOfMonster.get(monster.id) ?? []);
+  const roomIds = closestRooms([...new Set([...usualRooms, ...index.bossRoomsOfMonster.get(monster.id) ?? []])], state, world);
   const dungeons = (index.dungeonsOfMonster.get(monster.id) ?? [])
     .map(id => dungeonLine(id, ctx, name => `In ${name} (dungeon)`)).filter(Boolean);
   const where: string[] = [];
   if (roomIds.length > 0) {
     const hereId = partyRoom(state, world)?.id;
     if (hereId && roomIds.includes(hereId)) {
-      where.push('<p class="codex-note">It lives here, in the room your party is in.</p>');
+      where.push(`<p class="codex-note">${usualRooms.has(hereId) ? 'It lives here, in the room your party is in.' : 'It comes with a timed boss here, in the room your party is in.'}</p>`);
     } else {
       const block = travelBlock(state);
       const nearest = index.rooms.get(roomIds[0])!;
@@ -512,7 +513,7 @@ export function codexMonsterHtml(monsterId: string, ctx: CodexViewContext, expan
     const shown = expanded ? roomIds : roomIds.slice(0, CODEX_ROOM_PREVIEW);
     where.push(lines(shown.map(id => {
       const tile = index.rooms.get(id)!;
-      return codexLinkHtml({ kind: 'room', id }, roomName(tile)) + meta(placeText(tile, world));
+      return codexLinkHtml({ kind: 'room', id }, roomName(tile)) + meta(`${usualRooms.has(id) ? '' : 'with a timed boss · '}${placeText(tile, world)}`);
     })));
     if (shown.length < roomIds.length) {
       where.push(`<button type="button" class="codex-more" data-codex-expand="1">Show all ${n(roomIds.length)}</button>`);
@@ -657,7 +658,9 @@ export function codexRoomHtml(roomId: string, ctx: CodexViewContext): string {
     const title = fights.length > 0 ? "Other monsters you've met that live here" : "Monsters you've met that live here";
     parts.push(section(title, lines(others.map(monsterLink))));
   }
-  if (fights.length === 0 && others.length === 0) parts.push(emptyLine("You haven't met anything that lives here yet."));
+  const bosses = index.bossMonstersOfRoom.get(tile.id) ?? [];
+  if (bosses.length > 0) parts.push(section("Timed boss fights you've had here", lines(bosses.map(monsterLink))));
+  if (fights.length === 0 && others.length === 0 && bosses.length === 0) parts.push(emptyLine("You haven't met anything that lives here yet."));
   return `<div class="codex-entry codex-room">${parts.join('')}</div>`;
 }
 

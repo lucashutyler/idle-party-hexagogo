@@ -915,7 +915,7 @@ describe('a timed boss', () => {
   });
 
   it('is named in the sheet of a found room, never of an unfound one', async () => {
-    const line = () => document.querySelector('.room-sheet-sub-boss')?.textContent;
+    const line = () => document.querySelector('.room-sheet-boss')?.textContent;
     const m = await mount(partyState({ bosses: [boss('v1')] }));
     m.screen.openRoom('v1');
     expect(line()).toBe('👹 Warden · 24 min left');

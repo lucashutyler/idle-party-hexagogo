@@ -3,6 +3,7 @@ import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import { bossTimeText, bossTitle, currentBosses } from './bossText';
 import { escapeHtml } from './ItemIcon';
+import { leadsParty } from './partyRole';
 import { bringToFront, release } from './ModalStack';
 import { deferWhilePressed, setHtml } from './render';
 import { worldStatus } from './worldEffects';
@@ -36,7 +37,7 @@ export class WorldBar {
       this.status = worldStatus(this.gameClient.lastState, this.worldCache);
       this.bosses = currentBosses(this.gameClient.lastState).filter(boss => !boss.paid);
       this.root.hidden = !this.status && this.bosses.length === 0;
-      setHtml(this.root, (this.status ? barHtml(this.status) : '') + (this.bosses.length > 0 ? bossBarHtml(this.bosses) : ''));
+      setHtml(this.root, (this.status ? barHtml(this.status) : '') + (this.bosses.length > 0 ? bossBarHtml(this.bosses, leadsParty(this.gameClient.lastState)) : ''));
     });
   }
 
@@ -46,9 +47,14 @@ export class WorldBar {
   }
 }
 
-/** The time comes first on its line: beside an event on a narrow phone the rest is cut off. */
-function bossBarHtml([first, ...others]: ClientBoss[]): string {
-  const time = bossTimeText(first);
+/** "Lost · 24 min left" once the party has stood down. */
+function bossProgressText(boss: ClientBoss, retryHint = ''): string {
+  return (boss.stoodDown ? `Lost${retryHint} · ` : '') + bossTimeText(boss);
+}
+
+/** What matters most comes first on its line: beside an event on a narrow phone the rest is cut off. */
+function bossBarHtml([first, ...others]: ClientBoss[], leads: boolean): string {
+  const time = bossProgressText(first, leads && others.length === 0 ? ' · tap to try again' : '');
   const more = others.length > 0 ? ` · +${others.length} more` : '';
   return `<button type="button" class="world-bar boss-bar">`
     + `<span class="world-bar-title">${escapeHtml(bossTitle(first))}</span>`
@@ -59,7 +65,7 @@ function bossBarHtml([first, ...others]: ClientBoss[]): string {
 function showBossList(bosses: readonly ClientBoss[], showRoom: (roomId: string) => void): void {
   const overlay = openListDialog('Timed bosses', bosses.map(boss => `<li class="confirm-list-row">
         <span class="confirm-list-text">${escapeHtml(bossTitle(boss))}</span>
-        <span class="confirm-list-detail">${escapeHtml(bossTimeText(boss))}</span>
+        <span class="confirm-list-detail">${escapeHtml(bossProgressText(boss))}</span>
         <button type="button" class="pixel-btn boss-list-show" data-room-id="${escapeHtml(boss.tileId)}">Show ${escapeHtml(boss.roomName)}</button>
       </li>`).join(''));
   overlay.element.addEventListener('click', (e) => {

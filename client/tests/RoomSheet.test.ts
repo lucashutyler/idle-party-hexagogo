@@ -509,6 +509,19 @@ describe('RoomSheet', () => {
     expect(q('.room-sheet-forecast-word').textContent).toBe('Safe');
   });
 
+  it('says the number is about the usual monsters from the moment a boss is announced', () => {
+    provider.mockReturnValue({ result: result() });
+    const settle = () => { vi.advanceTimersByTime(ROOM_SHEET_FORECAST_DEBOUNCE_MS); return [q('.room-sheet-forecast').textContent, q('.room-sheet-forecast-text').textContent!.slice(0, 15)]; };
+    sheet.show(makeModel());
+    expect(settle()[0]).not.toContain('Usual');
+    sheet.update(makeModel({ boss: { title: '👹 Warden', state: 'rises in 8 min' } }));
+    expect(settle()).toEqual([expect.stringMatching(/^Usual:.*Safe/), 'Usual monsters:']);
+    expect(q('.room-sheet-boss').textContent).toBe('👹 Warden · rises in 8 min');
+    expect(q('.room-sheet-sub').textContent).not.toContain('Warden');
+    sheet.update(makeModel());
+    expect(settle()[0]).not.toContain('Usual');
+  });
+
   it('starts a forecast on a push once the room has a different target, as when it gets explored', () => {
     sheet.show(makeModel({ forecastTileId: null }));
     expect(q('.room-sheet-forecast').hidden).toBe(true);
@@ -579,7 +592,7 @@ describe('RoomSheet', () => {
 describe('the lock card in the bottom sheet', () => {
   const css = readFileSync(resolve(__dirname, '../src/styles/map.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
-  const bottom = '#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"])';
+  const bottom = '#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"], [data-boss="1"])';
 
   it('scrolls the sheet as a whole, so the card\'s buttons are never hidden in a box of their own', () => {
     expect(rules.find(r => r.selector === bottom)?.body).toMatch(/overflow-y:\s*auto/);
