@@ -15,7 +15,7 @@ import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
-  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
+  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
   TileTypeDefinition, TileTypeLook, CutsceneDefinition, BossSchedule, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
@@ -127,10 +127,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   /** Shared body of the deprecated artwork upload aliases — validation lives in the store. */
   async function writeAssetFromRequest(req: Request, res: Response, kind: string, id: string): Promise<void> {
     if (!isManagedAssetKind(kind)) {
-      const reason = isDeferredAssetKind(kind)
-        ? `The "${kind}" artwork kind is not managed through this API yet.`
-        : `Unknown artwork kind: ${kind}`;
-      res.status(400).json({ error: reason });
+      res.status(400).json({ error: `Unknown artwork kind: ${kind}` });
       return;
     }
     if (!req.file) { res.status(400).json({ error: 'No file uploaded.' }); return; }
@@ -1017,10 +1014,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   router.delete('/artwork/:kind/:id', async (req, res) => {
     if (!isManagedAssetKind(req.params.kind)) {
-      const reason = isDeferredAssetKind(req.params.kind)
-        ? `The "${req.params.kind}" artwork kind is not managed through this API yet.`
-        : `Unknown artwork kind: ${req.params.kind}`;
-      res.status(400).json({ error: reason });
+      res.status(400).json({ error: `Unknown artwork kind: ${req.params.kind}` });
       return;
     }
     try {

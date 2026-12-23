@@ -38,20 +38,20 @@ const REPLACE_WAIT_MS = 20;
 let tempFileSeq = 0;
 
 /** Write to a temp file beside `file`, then rename it over `file`, so a reader or a crash never sees half a file. */
-export async function writeFileAtomic(file: string, text: string, options: AtomicWriteOptions = {}): Promise<void> {
+export async function writeFileAtomic(file: string, data: string | Buffer, options: AtomicWriteOptions = {}): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${++tempFileSeq}.tmp`;
   try {
     if (options.fsync) {
       const handle = await open(tmp, 'w');
       try {
-        await handle.writeFile(text, 'utf-8');
+        await handle.writeFile(data, 'utf-8');
         await handle.sync();
       } finally {
         await handle.close();
       }
     } else {
-      await writeFile(tmp, text, 'utf-8');
+      await writeFile(tmp, data, 'utf-8');
     }
     await replaceFile(tmp, file);
   } catch (err) {

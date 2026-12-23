@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { ASSET_KIND_INFO, isValidAssetId, canonicalAssetId, assetFormat, assetPublicPath } from '@idle-party-rpg/shared';
 import type { AssetFormat, AssetKind } from '@idle-party-rpg/shared';
+import { writeFileAtomic } from './JsonFiles.js';
 
 /**
  * Swappable store for the game's imagery, satisfying the data-folder rule in
@@ -241,8 +242,7 @@ export class AssetStore {
     if (maxSide && Math.max(width, height) > maxSide) {
       throw new AssetValidationError(`${label} art can be at most ${maxSide} pixels a side. Got ${width}x${height}.`);
     }
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, image);
+    await writeFileAtomic(file, image);
     const info = await this.stat(kind, id);
     // stat() only returns null if the write vanished underneath us.
     if (!info) throw new Error(`Failed to read back ${kind} artwork "${id}" after writing it.`);

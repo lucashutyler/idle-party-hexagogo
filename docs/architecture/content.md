@@ -797,8 +797,8 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | --- | --- | --- | --- |
 | `item` | Inventory / loot / shop icons | `ItemDefinition.id` | square |
 | `monster` | Combat-screen portraits | `MonsterDefinition.id` | square |
-| `set` ⏸ | Equipment-set browser | `SetDefinition.id` | square |
-| `shop` ⏸ | Room-view shop action button | `ShopDefinition.id` | square |
+| `set` | Optional picture beside a set's name in an item's window and on the item's Codex page; without one only the name shows | `SetDefinition.id` | square |
+| `shop` | The room's shop button and the Codex; a tile with initials without it | `ShopDefinition.id` | square |
 | `zone` | Zone art, and the last-resort combat backdrop | `ZoneDefinition.id` (the zone tag, not `displayName`) | square |
 | `tile` | Per-room map art overriding the room-type art | `WorldTileDefinition.id` (room GUID) | square |
 | `tile-type` | Baseline map art for every room of a type | `TileTypeDefinition.id` | square |
@@ -822,12 +822,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 
 **Per-room backdrop overrides are keyed by the room GUID.** `combat-bg` and `room-bg` used to address a room as `{zoneId}-{col}-{row}`, which multi-map worlds broke: `getWorld().tiles` is flat across every map and a zone carries no `mapId`, so two maps that each hold a room at the same coordinates in the same zone collapsed onto one filename — uploading a backdrop for one silently repainted the other. The GUID is map-unique and survives col/row edits, so it is what new overrides are filed under. **The legacy composite key is still served**: art already uploaded under it keeps rendering (the client tries the GUID first, then the composite, then the zone default), and `AssetCoverage.overrideIdsFor` counts both shapes as overrides so live uploads are never reported as orphans.
 
-**⏸ Deferred kinds.** `set` and `shop` are in the registry — still mounted, still served, still type-checked — but listed in `DEFERRED_ASSET_KINDS` rather than `MANAGED_ASSET_KINDS`, so the assets API, the MCP tools, and the coverage report all skip them and the routes reject them with a 400 explaining why. Each is blocked on a client-side problem that would make managing its art misleading:
-
-- `set`: nothing in the client renders set art at all, so coverage would pressure authors to draw art that never appears.
-- `shop`: the client side is fixed — `RoomView.renderCurrentRoom` now requests `/shop-artwork/{ShopDefinition.id}.png`, matching the uploader — so un-deferring is just the list move.
-
-Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and keep serving. Un-deferring a kind is a one-line move between the two lists (plus whatever client fix unblocked it); `shared/tests/AssetKinds.test.ts` asserts the two lists partition `ASSET_KINDS`, so a kind can't be added without landing in one of them.
+**Shop pictures are keyed by shop id.** Until 8 October 2026 the room view asked for them by the room's zone id. A picture still filed under a zone id is drawn nowhere and is listed under `orphans`; upload it again under the shop's id.
 
 **Fallback chains** — several kinds resolve through a chain rather than a single file, and the registry's `fallbacks` mirror what the render sites actually do:
 

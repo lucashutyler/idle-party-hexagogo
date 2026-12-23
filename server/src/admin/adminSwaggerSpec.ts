@@ -1125,7 +1125,7 @@ export const adminSwaggerSpec = {
     { name: 'Zones', description: 'Zone definition CRUD' },
     { name: 'Skills', description: 'Skill definition CRUD and per-class slot schedules' },
     { name: 'World', description: 'World map tile CRUD' },
-    { name: 'Assets', description: 'Game imagery — kind registry, coverage audit, and upload/delete. PNG, or WebP for the kind `map-sheet`. The `set` and `shop` kinds exist in the game but are not managed here yet; GET /api/admin/assets lists them under `deferred` with the reason. Assets are live and unversioned: they are not part of ContentSnapshot, so uploads bypass the draft/publish/deploy flow and take effect immediately.' },
+    { name: 'Assets', description: 'Game imagery — kind registry, coverage audit, and upload/delete. PNG, or WebP for the kind `map-sheet`. Assets are live and unversioned: they are not part of ContentSnapshot, so uploads bypass the draft/publish/deploy flow and take effect immediately.' },
     { name: 'Versions', description: 'Content versioning' },
     { name: 'Players', description: 'Player management' },
     { name: 'Staff tools', description: 'Gifts, broadcasts and the player inspector. Browser session only: API tokens get 403. Gifts also need a super admin.' },
@@ -2268,31 +2268,18 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Assets'],
         summary: 'Describe every asset kind',
-        description: 'The shared ASSET_KIND_INFO registry — what kinds exist, where they are served from, how they are keyed, and the upload size ceiling. Clients should read kinds from here rather than hard-coding them. Kinds the game has but this API does not manage yet come back under `deferred` instead of `kinds`.',
+        description: 'The shared ASSET_KIND_INFO registry — what kinds exist, where they are served from, how they are keyed, and the upload size ceiling. Clients should read kinds from here rather than hard-coding them.',
         responses: {
           200: {
             description: 'Kind registry',
             content: { 'application/json': { schema: {
               type: 'object',
-              required: ['kinds', 'deferred', 'maxBytes'],
+              required: ['kinds', 'maxBytes'],
               properties: {
                 kinds: {
                   type: 'object',
-                  description: 'Managed kinds, keyed by asset kind. Only these are valid on the routes below.',
+                  description: 'Every kind, keyed by asset kind. Only these are valid on the routes below.',
                   additionalProperties: { $ref: '#/components/schemas/AssetKindInfo' },
-                },
-                deferred: {
-                  type: 'array',
-                  description: 'Kinds that exist in the game and are still served statically, but are not managed through this API yet. Sending one to any /assets route returns 400.',
-                  items: {
-                    type: 'object',
-                    required: ['kind', 'label', 'reason'],
-                    properties: {
-                      kind: { type: 'string', example: 'shop' },
-                      label: { type: 'string', example: 'Shop' },
-                      reason: { type: 'string', description: 'Why the kind is held back' },
-                    },
-                  },
                 },
                 maxBytes: { type: 'number', description: 'Maximum upload size in bytes', example: 524288 },
               },
@@ -2307,7 +2294,7 @@ export const adminSwaggerSpec = {
         summary: 'Audit which content is missing artwork',
         description: 'Joins every asset folder against the content expected to have art in it. Accounts for the fallback chains the client actually walks, so an id with no art of its own can still report that it renders real art via another kind.',
         parameters: [
-          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
+          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
           { name: 'includeEntries', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "Set to 'true' to include the per-id entries array on each kind" },
           { name: 'missingOnly', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "With includeEntries, set to 'true' to list only ids that have no art of their own" },
           { name: 'limit', in: 'query', required: false, schema: { type: 'number' }, description: 'Cap on entries per kind. Defaults to 500.' },
@@ -2330,7 +2317,7 @@ export const adminSwaggerSpec = {
         summary: 'List every stored asset of one kind',
         description: 'Reads the kind\'s folder and returns full metadata per file, sorted by id. A kind with no folder yet simply returns an empty list.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
         ],
         responses: {
           200: {
@@ -2355,7 +2342,7 @@ export const adminSwaggerSpec = {
         tags: ['Assets'],
         summary: 'Metadata for one asset',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Format varies by kind — see idFormat on GET /api/admin/assets' },
         ],
         responses: {
@@ -2377,7 +2364,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload or replace an image',
         description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG, or a real WebP for the kind `map-sheet` — the header is verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Letters, numbers, spaces, dots, dashes, and underscores only; no `..` runs' },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -2407,7 +2394,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete an asset',
         description: 'Idempotent — deleting art that is not there still succeeds, with `removed: false`.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -2435,7 +2422,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload artwork (deprecated)',
         description: 'Deprecated alias kept so an older client build does not break mid-deploy. Use POST /api/admin/assets/{kind}/{id}, which returns the stored asset metadata and reports oversized uploads as a JSON 400.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         requestBody: {
@@ -2458,7 +2445,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete artwork (deprecated)',
         description: 'Deprecated alias. Use DELETE /api/admin/assets/{kind}/{id}, which also reports whether a file was actually removed.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {

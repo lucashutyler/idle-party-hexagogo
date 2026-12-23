@@ -11,8 +11,6 @@
  *
  * `kind` is any of the shared registry's `MANAGED_ASSET_KINDS`, which also
  * drive the server's static mounts and the `/api/admin/assets` endpoints.
- * Kinds listed in `DEFERRED_ASSET_KINDS` have no working endpoint yet and are
- * excluded by the type.
  */
 
 import { assetFormat, assetPublicPath } from '@idle-party-rpg/shared';
@@ -20,11 +18,7 @@ import type { ManagedAssetKind } from '@idle-party-rpg/shared';
 import { forgetArtUrls } from '../map/roomArt';
 
 export interface ArtworkSectionOpts {
-  /**
-   * Server kind id — picks the folder. Restricted to the kinds the assets API
-   * manages, so wiring an uploader to a deferred kind is a compile error rather
-   * than a modal that 400s when the admin clicks Upload.
-   */
+  /** Server kind id — picks the folder. */
   kind: ManagedAssetKind;
   /** The entity id whose artwork is being edited. Empty for unsaved entities. */
   id: string;

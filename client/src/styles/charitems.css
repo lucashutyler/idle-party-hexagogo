@@ -485,7 +485,12 @@
 .item-popup-stats div { display: flex; justify-content: space-between; margin-bottom: 2px; }
 .item-popup-stats .stat-label { color: var(--text-3); }
 .item-popup-set-section { border-top: 1px solid var(--stroke); padding-top: 8px; margin-top: 8px; font-size: var(--fs-md); }
-.item-popup-set-name { color: var(--gold); font-weight: 800; margin-bottom: 4px; }
+.item-popup-set-head { margin-bottom: 4px; }
+.item-popup-set-head:has(.asset-loaded) { display: flex; align-items: center; gap: 8px; text-align: left; }
+.item-popup .item-popup-set-head { justify-content: center; }
+.item-popup-set-img { flex: none; width: 40px; height: 40px; object-fit: contain; }
+.item-popup-set-img:not(.asset-loaded) { display: none; }
+.item-popup-set-name { min-width: 0; overflow-wrap: anywhere; color: var(--gold); font-weight: 800; }
 .item-popup-set-pieces { margin-bottom: 4px; }
 .item-popup-set-piece { color: var(--text-3); margin-left: 8px; }
 .item-popup-set-piece.owned { color: var(--text-2); }

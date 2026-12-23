@@ -157,7 +157,7 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
 
     return `
       <div class="item-popup-set-section">
-        <div class="item-popup-set-name">${headerName} (${equippedCount}/${set.itemIds.length})</div>
+        <div class="item-popup-set-head">${renderTrackedImg(artworkUrl('set', set.id), { className: 'item-popup-set-img' })}<div class="item-popup-set-name">${headerName} (${equippedCount}/${set.itemIds.length})</div></div>
         <div class="item-popup-set-pieces">${piecesHtml}</div>
         <div class="item-popup-set-breakpoints">${breakpointLines}</div>
       </div>`;
