@@ -69,7 +69,7 @@ export function guildProgressHtml(progress: ServerGuildProgressMessage, buyer: P
     <div class="guild-perk-points">${points === 0 ? 'No points' : pointsText(points)} to spend on perks</div>
     <div class="guild-bank-note">Each new level can bring points. ${buyer.isLeader ? 'You choose the perks for your guild, and it keeps them for good.' : 'Your guild leader chooses the perks.'}</div>
     ${levels.map(level => `
-      <h3 class="social-group-header">From level ${level}</h3>
+      <h2 class="social-group-header">From level ${level}</h2>
       <ul class="guild-perks">${perks.filter(perk => perk.level === level).map(perk => perkHtml(perk, buyer)).join('')}</ul>`).join('')}`;
 }
 

@@ -1,8 +1,9 @@
-import type { MonsterTier, PlayerLook } from '@idle-party-rpg/shared';
+import type { MonsterTier, PlayerLook, SetLook } from '@idle-party-rpg/shared';
 import type { PlaybackUnit } from './CombatPlayback';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { taggedNameHtml } from '../ui/guildTag';
 import { companionHtml, paintDye } from '../ui/look';
+import { setLookHtml } from '../ui/setLook';
 import { escapeHtml, formatAmount, hpTier, initials, MAX_VISIBLE_PIPS, pipsKey, statusPips, TIER_INFO } from './CombatFormat';
 import type { MonsterLevelBadge } from './CombatFormat';
 
@@ -56,6 +57,8 @@ export class UnitCard {
   private readonly hpNow: HTMLElement;
   private readonly hpMax: HTMLElement;
   private identityKey = '';
+  private shownName = '';
+  private setLookKey = '';
   private lastHpText = '';
   private lastAct = -1;
   private lastHp = -1;
@@ -136,6 +139,8 @@ export class UnitCard {
     const key = `${id.name}|${id.guildTag ?? ''}|${id.isSelf}|${id.henchman}|${id.passive}|${id.art ?? ''}|${id.icon ?? ''}|${id.emoji ?? ''}|${level}|${id.tier ?? ''}|${id.look ? JSON.stringify([id.look.dye, id.look.companion]) : ''}`;
     if (key === this.identityKey) return;
     this.identityKey = key;
+    if (id.name !== this.shownName) this.setLook(undefined);
+    this.shownName = id.name;
     this.el.classList.toggle('self', id.isSelf);
     this.el.classList.toggle('henchman', id.henchman);
     this.el.classList.toggle('passive', id.passive);
@@ -154,6 +159,15 @@ export class UnitCard {
     this.companionEl.innerHTML = companionHtml(id.look);
     this.writeTier(id.tier);
     this.writeLevel(id.level ?? null);
+  }
+
+  /** Lasts until the next call or another fighter takes the seat. `moves` plays its moving parts, once for each `battleId`. */
+  setLook(look: SetLook | undefined, battleId: number | null = null, moves = false): void {
+    const key = look ? JSON.stringify([look, moves, moves && battleId]) : '';
+    if (key === this.setLookKey) return;
+    this.setLookKey = key;
+    this.portraitEl.querySelector(':scope > .set-look')?.remove();
+    this.portraitEl.insertAdjacentHTML('afterbegin', setLookHtml(look, moves));
   }
 
   /** A hire has nothing to open, so its card is not a button. Its name is its own text, with health as the description so that a change isn't a new name. */

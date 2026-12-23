@@ -7,6 +7,7 @@ import type { CutsceneTrigger, QuestDefinition } from '@idle-party-rpg/shared';
 import type WebSocket from 'ws';
 import { scene } from './cutsceneFixture.js';
 import { fakeWs } from './itemRulesFixture.js';
+import type { GameOutcomeSink } from '../src/game/GameOutcomes.js';
 import { BATTLE, DAY, HOUR, NOON, WarWorld } from './guildWarFixture.js';
 
 let w: WarWorld;
@@ -306,6 +307,19 @@ describe('the reward', () => {
     expect(w.session('Ada').getGold()).toBe(before + 7);
     expect(w.pm.denyGift('Ada', gem.id)).toBeNull();
     expect(w.mail('Ada')).toEqual([]);
+  });
+
+  it('counts as gold made once, whether the bank has room or not', async () => {
+    const [event, guildEvent] = [vi.fn(), vi.fn()];
+    w.pm.setOutcomeSink({ event, guildEvent } as unknown as GameOutcomeSink);
+    w.pm.guildBanks.deposit(w.guild(w.lanterns), 'Ada', { itemId: null, amount: MAX_GOLD - 30 });
+    w.assign('Ada', 'keep', 'Ada');
+    await w.battle();
+    w.pm.guildBanks.emptyAll();
+    w.pm.tickGuilds(Date.now() + HOUR);
+    expect(w.gold(w.lanterns)).toBe(70);
+    expect(event.mock.calls.filter(([, id]) => String(id).startsWith('gold_'))).toEqual([]);
+    expect(guildEvent.mock.calls).toEqual([[w.guild(w.lanterns).members.map(m => m.username), 'gold_guild_room_banks', 100]]);
   });
 
   it('waits outside a full bank, keeps the guild open, and goes in once there is room', async () => {

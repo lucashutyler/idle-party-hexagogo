@@ -11,6 +11,7 @@ export const REPLACE_TEXT_FIELDS = {
   henchmen: ['name', 'description'],
   skills: ['name', 'description'],
   shops: ['name'],
+  sets: ['name', 'breakpoints[].look.name'],
   zones: ['displayName'],
   encounters: ['name'],
   rooms: ['name', 'harvest.name', 'harvest.verb'],
@@ -70,12 +71,12 @@ interface TextSlot {
   write: (text: string) => void;
 }
 
-/** The strings of a field: the field itself, each string of a list as `field[i]`, for `list[].field` that field of each entry as `list[id].field`, or for `part.field` that field of an object. */
+/** The strings of a field: the field itself, each string of a list as `field[i]`, for `list[].field` that field of each entry as `list[id].field` (its place when it has no id), or for `part.field` that field of an object. */
 function textSlots(entry: Record<string, unknown>, field: string): TextSlot[] {
   const [list, inner] = field.split('[].');
   if (inner) {
     const rows = Array.isArray(entry[list]) ? entry[list] as Record<string, unknown>[] : [];
-    return rows.flatMap(row => textSlots(row, inner).map(slot => ({ ...slot, label: `${list}[${String(row.id)}].${slot.label}` })));
+    return rows.flatMap((row, i) => textSlots(row, inner).map(slot => ({ ...slot, label: `${list}[${String(row.id ?? i)}].${slot.label}` })));
   }
   const [part, partField] = field.split('.');
   if (partField) {

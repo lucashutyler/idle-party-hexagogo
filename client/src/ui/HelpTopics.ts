@@ -87,6 +87,14 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'set-looks',
+    title: 'Item set looks',
+    body: [
+      'Where an item set has a look, wearing enough of its pieces puts an effect such as a glow or sparks around your portrait in battle. It makes nobody stronger. Tap a piece to see what its set gives.',
+      'Settings, then Player Options, then Gear effects turns these effects off on your device.',
+    ],
+  },
+  {
     id: 'market',
     title: 'The Market',
     body: [

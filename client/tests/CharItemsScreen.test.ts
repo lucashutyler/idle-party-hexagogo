@@ -258,6 +258,22 @@ describe('CharItemsScreen', () => {
     t.screen.onDeactivate();
   });
 
+  it('shows the look of the worn set on the portrait, and drops it with the piece', () => {
+    const look = { effect: 'frost', color: '#8fd8ff' };
+    const wearing = (equipment: Record<string, string | null>) => ({
+      ...makeState('Knight', {}, equipment),
+      setDefinitions: { rime: { id: 'rime', name: 'Rime', itemIds: ['rusty_sword'], breakpoints: [{ piecesRequired: 1, bonuses: {}, look }] } },
+    } as unknown as ServerStateMessage);
+    const t = setup('Knight', {}, EMPTY);
+    const layer = () => document.querySelector('.hero-portrait > .set-look');
+    expect(layer()).toBeNull();
+    t.push(wearing({ ...EMPTY, mainhand: 'rusty_sword~u1' }));
+    expect(layer()!.getAttribute('data-effect')).toBe('frost');
+    expect(layer()!.children).toHaveLength(0);
+    t.push(wearing(EMPTY));
+    expect(layer()).toBeNull();
+  });
+
   it('tries failed class art again once failures are forgotten', () => {
     const t = setup('Knight', {}, EMPTY, {}, false);
     t.screen.prebuild();

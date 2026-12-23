@@ -2,7 +2,7 @@ import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, GuildMemberEntry, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
 import type { GuildEventAnswer, GuildInfo, GuildRank } from '@idle-party-rpg/shared';
 import { GIFT_EXPIRY_MS, MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser, MENTOR_FIGHT_REACH } from '@idle-party-rpg/shared';
-import { cappedInvites } from '@idle-party-rpg/shared';
+import { activeSetLook, cappedInvites } from '@idle-party-rpg/shared';
 import type { FriendInviteWait, PlayerPlace } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
@@ -15,6 +15,7 @@ import { openGuildManage } from '../ui/GuildManageWindow';
 import { openGuildProgress } from '../ui/GuildProgressWindow';
 import { canCancelGuildEvent, guildEventHtml, openGuildEventForm, unansweredGuildEvents } from '../ui/guildEvents';
 import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, mentorOf, playerBadgesHtml, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
+import { setLookHtml, setLookWordsHtml } from '../ui/setLook';
 import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, rosterLookOf, wornNamesHtml } from '../ui/look';
 import { placeText } from '../ui/playerPlace';
 import { openGuildFinder } from '../ui/GuildFinder';
@@ -3030,13 +3031,14 @@ export class SocialScreen implements Screen {
       glyph: CLASS_GLYPHS[profile.className],
     });
 
+    const setLook = activeSetLook(profile.equipment, profile.setDefinitions ?? {}, profile.className);
     const equipHtml = `
       <div class="profile-equip-panel">
         <div class="profile-equip-col profile-equip-left">${leftSlotsHtml}</div>
-        <div class="profile-equip-figure profile-portrait"${dyeAttrs(profile.look)}>${portraitHtml}${companionHtml(profile.look)}</div>
+        <div class="profile-equip-figure profile-portrait"${dyeAttrs(profile.look)}>${setLookHtml(setLook)}${portraitHtml}${companionHtml(profile.look)}</div>
         <div class="profile-equip-col profile-equip-right">${rightSlotsHtml}</div>
       </div>
-      ${wornNamesHtml(profile.wornNames)}`;
+      ${wornNamesHtml(profile.wornNames)}${setLookWordsHtml(setLook)}`;
 
 
     // Skills section — slots come from the PROFILE player's class schedule;

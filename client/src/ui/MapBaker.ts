@@ -1,6 +1,3 @@
-import {
-  DISTRICTS, POMPERLY_ATLAS, isLegacyCity, isLegacyQuay, isRoof, legacyGroundOf, legacyWaterTint, paintBuilding, paintDistrict, paintLegacyStreet, replacesScene,
-} from './legacyLooks';
 import { crossingRotation, hexArt, landmarkStamp, paintShore, stampFade, stampSize, usualGround } from './mapHexArt';
 import type { HexArt } from './mapHexArt';
 import { paintTown, planTowns } from './mapTown';
@@ -713,58 +710,36 @@ export class MapBaker {
     const layout = this.layouts.get(room)!;
     const field = this.fieldPicture(layout);
     const tint = this.tintOf(room);
-    const isOldCity = this.isOldCity(room);
-    const district = isOldCity ? this.readyTypeArt(DISTRICTS) : null;
-    if (field || layout.landmark || (district && layout.ground && this.looks.isField(layout.ground))) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(this.scale, this.scale);
-      ctx.beginPath();
-      traceHex(ctx, 0, 0, HEX_SIZE + .5);
-      ctx.clip();
-      const rand = seededRandom(hashText(`${room.mapId}:${room.col},${room.row}`));
-      if (field) this.paintTurnedField(ctx, room, field, layout.ground!, rand);
-      else this.fillRoom(ctx, room);
-      if (tint) this.layTint(ctx, tint);
-      this.paintShoreOf(ctx, room, rand);
-      if (isOldCity) paintLegacyStreet(ctx, room, rand);
-      const showLandmark = layout.landmark && !(district && replacesScene(room));
-      if (showLandmark && isOldCity && isRoof(room.type)) {
-        const atlas = this.readyTypeArt(POMPERLY_ATLAS);
-        if (atlas) paintBuilding(ctx, room, atlas, rand);
-        else this.drawLandmark(ctx, room.icon || '🏠');
-      } else if (showLandmark) {
-        this.drawStamp(ctx, room, layout.feature === true, rand);
-      }
-      if (district) paintDistrict(ctx, room, district);
-      ctx.restore();
-      return;
+    const hasGround = !!field || layout.landmark;
+    if (!hasGround) {
+      this.paintSprite(ctx, room, x, y);
+      if (!tint) return;
     }
-    this.paintSprite(ctx, room, x, y);
-    if (!tint) return;
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(this.scale, this.scale);
     ctx.beginPath();
     traceHex(ctx, 0, 0, HEX_SIZE + .5);
     ctx.clip();
-    this.layTint(ctx, tint);
+    const rand = seededRandom(hashText(`${room.mapId}:${room.col},${room.row}`));
+    if (field) this.paintTurnedField(ctx, room, field, layout.ground!, rand);
+    else if (hasGround) this.fillRoom(ctx, room);
+    if (tint) {
+      ctx.fillStyle = tint;
+      ctx.fillRect(-HEX_SIZE, -HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
+    }
+    if (hasGround) this.paintShoreOf(ctx, room, rand);
+    if (layout.landmark) this.drawStamp(ctx, room, layout.feature === true, rand);
     ctx.restore();
   }
 
-  private layTint(ctx: Ctx, tint: string): void {
-    ctx.fillStyle = tint;
-    ctx.fillRect(-HEX_SIZE, -HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
-  }
-
   /** What is laid over a room without a style. */
-  private tintOf(room: BakeRoom): string | null | undefined {
-    const tint = this.mapFacts?.tintOf(room.type);
-    return tint === undefined ? legacyWaterTint(room) : tint;
+  private tintOf(room: BakeRoom): string | undefined {
+    return this.mapFacts?.tintOf(room.type);
   }
 
   private layOut(): void {
-    const usual = this.mapFacts?.usualGround ?? legacyGroundOf(this.rooms[0]?.mapId) ?? usualGround(this.rooms, this.looks);
+    const usual = this.mapFacts?.usualGround ?? usualGround(this.rooms, this.looks);
     this.layouts = new Map(this.rooms.map(room => [room, hexArt(room, this.looks, usual)]));
   }
 
@@ -774,7 +749,7 @@ export class MapBaker {
     const tints = new Map(this.rooms.map(room => [room, this.tintOf(room)]));
     this.mapFacts = layer;
     if (before?.usualGround !== layer?.usualGround) this.layOut();
-    return new Set(this.rooms.filter(room => (tints.get(room) ?? null) !== (this.tintOf(room) ?? null) || layouts.get(room)!.ground !== this.layouts.get(room)!.ground));
+    return new Set(this.rooms.filter(room => tints.get(room) !== this.tintOf(room) || layouts.get(room)!.ground !== this.layouts.get(room)!.ground));
   }
 
   /** Only the picture turns, so that the shore stays on its side. */
@@ -842,17 +817,16 @@ export class MapBaker {
     const { layer, waitsForArt } = this.nextScenery;
     const url = layer?.sheetUrl;
     const sheet = url ? this.art.get(url)?.state : undefined;
-    const isLoading = (type: string) => this.art.get(this.typeArtUrl(type))?.state === 'loading';
+    const isLoading = (type: string) => this.art.get(artworkUrl('tile-type', type))?.state === 'loading';
     if (sheet === 'loading' || (sheet !== 'failed' && waitsForArt && layer && [...layer.art].some(isLoading))) return;
     this.nextScenery = null;
     const before = this.scenery;
     this.scenery = sheet === 'failed' ? null : layer;
     const newBase = this.takeMapFacts(layer);
     if (before?.sheetUrl && before.sheetUrl !== url) this.art.delete(before.sheetUrl);
-    const isNewLook = !before !== !this.scenery && isLegacyCity(this.rooms[0]?.mapId);
-    if (isNewLook || newBase.size > 0) this.loadNeededTypeArt();
+    if (newBase.size > 0) this.loadNeededTypeArt();
     const banksChange = before?.changesBanks || this.scenery?.changesBanks;
-    const changed = this.rooms.filter(room => isNewLook || newBase.has(room) || planChanged(before, this.scenery, room)
+    const changed = this.rooms.filter(room => newBase.has(room) || planChanged(before, this.scenery, room)
       || (banksChange && this.edgesOf(room, before) !== this.edgesOf(room, this.scenery)));
     if (changed.length === 0) return;
     for (const room of changed) this.dirtyRooms.add(room);
@@ -890,7 +864,7 @@ export class MapBaker {
 
   /** Whether this side goes without a bank and foam. */
   private isCoast(room: BakeRoom, nb: BakeRoom, dir: number, scenery = this.scenery): boolean {
-    return (!scenery && isLegacyQuay(room, nb)) || !!scenery?.softens(room, nb)
+    return !!scenery?.softens(room, nb)
       || !!(this.shoreOf(room, scenery) & (1 << dir)) || !!(this.shoreOf(nb, scenery) & (1 << ((dir + 3) % 6)));
   }
 
@@ -930,41 +904,27 @@ export class MapBaker {
     this.heldRoomArt.clear();
   }
 
-  private typeArtUrl(type: string): string {
-    return type === POMPERLY_ATLAS || type === DISTRICTS ? type : artworkUrl('tile-type', type);
-  }
-
   private readyTypeArt(type: string): HTMLImageElement | null {
-    const entry = this.art.get(this.typeArtUrl(type));
+    const entry = this.art.get(artworkUrl('tile-type', type));
     return entry?.state === 'ready' ? entry.img : null;
-  }
-
-  private isOldCity(room: BakeRoom): boolean {
-    return !this.scenery && isLegacyCity(room.mapId);
   }
 
   private fieldPicture({ ground }: HexArt): HTMLImageElement | null {
     return ground && this.looks.isField(ground) ? this.readyTypeArt(this.looks.pictureOf(ground)) : null;
   }
 
-  /** The picture drawn on top of a landmark's ground. */
-  private overlayOf(room: BakeRoom): string {
-    return this.isOldCity(room) && isRoof(room.type) ? POMPERLY_ATLAS : room.type;
-  }
-
   private loadNeededTypeArt(): void {
     const types = new Set<string>(this.scenery?.art);
     for (const room of this.rooms) {
       const { ground, landmark } = this.layouts.get(room)!;
-      if (this.isOldCity(room)) types.add(DISTRICTS);
       if (ground && !this.towns.has(room)) types.add(this.looks.pictureOf(ground));
-      if (landmark) types.add(this.overlayOf(room));
+      if (landmark) types.add(room.type);
     }
     for (const type of types) this.loadTypeArt(type);
   }
 
   private loadTypeArt(type: string): void {
-    const url = this.typeArtUrl(type);
+    const url = artworkUrl('tile-type', type);
     if (this.art.has(url)) return;
     this.loadImage(url, () => {
       this.typeArtDirty = true;
@@ -973,8 +933,7 @@ export class MapBaker {
         if (plan?.art.has(type)) this.dirtyRooms.add(room);
         if (plan?.style?.ground) continue;
         const { ground, landmark } = this.layouts.get(room)!;
-        if ((type === DISTRICTS && this.isOldCity(room))
-          || (ground && this.looks.pictureOf(ground) === type) || (landmark && this.overlayOf(room) === type)) this.dirtyRooms.add(room);
+        if ((ground && this.looks.pictureOf(ground) === type) || (landmark && room.type === type)) this.dirtyRooms.add(room);
       }
       this.artSprites.delete(type);
       this.onArtReady();

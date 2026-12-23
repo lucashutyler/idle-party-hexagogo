@@ -31,6 +31,7 @@ import {
   holdsAnyCopy,
   getZone,
   getSetsWithPieces,
+  activeSetLook,
   createDefaultSkillLoadout,
   findAttackSkill,
   isActionSkill,
@@ -160,6 +161,7 @@ import type {
   ChatChannelType,
   ItemDefinition,
   SetDefinition,
+  SetLook,
   PricedShop,
   ClientSetCosmeticsMessage,
   CosmeticDefinition,
@@ -438,6 +440,11 @@ export class PlayerSession {
   switchMapGrid(arrivalTile: HexTile): void {
     this.unlockSystem.useGrid(this.currentGrid());
     this.forceUnlockTileArea(arrivalTile);
+  }
+
+  /** What the worn sets show on this player's portrait. */
+  getSetLook(): SetLook | null {
+    return this.character && activeSetLook(this.character.equipment, this.content.getAllSets(), this.character.className);
   }
 
   /** Get combat info for the party combat system. Requires character to exist. Without `gridPosition` it is read from the party. */

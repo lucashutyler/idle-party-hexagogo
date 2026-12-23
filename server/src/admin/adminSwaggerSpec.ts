@@ -7,7 +7,7 @@ import {
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
   DEFAULT_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ICON, MAX_BOSS_NAME, MAX_BOSS_REWARDS, MAX_BOSS_REWARD_XP, MAX_BOSS_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
-  COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS,
+  COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS, MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
@@ -493,6 +493,40 @@ const sharedComponents = {
         rewards: { type: 'array', maxItems: MAX_BOSS_REWARDS, items: { type: 'object' }, description: 'Lines of {itemId, chance, minQty?, maxQty?, classRestriction?}, each rolled by itself' },
       },
     },
+    SetDefinition: {
+      type: 'object',
+      required: ['id', 'name', 'itemIds', 'breakpoints'],
+      properties: {
+        id: { type: 'string', example: 'example_winter_set' },
+        name: { type: 'string', example: 'Example Winter Set' },
+        itemIds: { type: 'array', items: { type: 'string' } },
+        classRestriction: { type: 'array', items: { type: 'string' }, description: 'Absent or empty = every class' },
+        breakpoints: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['piecesRequired', 'bonuses'],
+            properties: {
+              piecesRequired: { type: 'integer', minimum: 1 },
+              bonuses: { type: 'object', description: 'Fields and limits come from the MCP tool get_content_schema (type sets)' },
+              look: { $ref: '#/components/schemas/SetLook' },
+            },
+          },
+        },
+      },
+    },
+    SetLook: {
+      type: 'object',
+      description: `An effect behind the wearer's portrait. It changes no fight. ${SET_EFFECTS.map(effect => `${effect}: ${SET_EFFECT_INFO[effect].description}`).join(' ')} Unknown fields are refused.`,
+      additionalProperties: false,
+      required: ['effect', 'color'],
+      properties: {
+        effect: { type: 'string', enum: [...SET_EFFECTS] },
+        color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', example: '#8fd8ff' },
+        color2: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', description: 'A second colour; color when absent' },
+        name: { type: 'string', maxLength: MAX_SET_LOOK_NAME, description: 'What players read in the set\'s tiers; the effect\'s label when absent' },
+      },
+    },
     WorldEventDefinition: {
       type: 'object',
       required: ['id', 'name', 'description', 'schedule', 'modifiers'],
@@ -862,6 +896,7 @@ export const adminSwaggerSpec = {
     { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
     { name: 'Lore', description: 'Lore page CRUD' },
     { name: 'Game rules', description: 'World-wide numbers in one object, one section per feature' },
+    { name: 'Sets', description: 'Item sets, their bonuses and looks' },
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
@@ -959,7 +994,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'Game totals report',
-        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, what became of each item, gold by reason, skills equipped and how players group up. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
+        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, what became of each item, gold by reason and where it all is, what items sell for on the Market, skills equipped and how players group up. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
         parameters: [{ name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } }],
         responses: {
           200: { description: 'The report (OutcomeReport in shared/src/systems/OutcomeTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
@@ -1391,6 +1426,27 @@ export const adminSwaggerSpec = {
           200: { description: 'Saved, returns { gameRules }' },
           400: { description: 'Unknown section or field, or a value out of bounds' },
         },
+      },
+    },
+
+    // ── Sets ──
+    '/api/admin/sets': {
+      get: { tags: ['Sets'], summary: 'List all sets', responses: { 200: { description: 'All set definitions keyed by ID' } } },
+    },
+    '/api/admin/sets/{id}': {
+      put: {
+        tags: ['Sets'],
+        summary: 'Add or update a set',
+        description: 'Replaces the whole set, so a tier sent without its look loses it.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/SetDefinition' } } } },
+        responses: { 200: { description: 'Set saved, returns all sets' }, 400: { description: 'The problems found, such as an item that is already in another set for the same class' } },
+      },
+      delete: {
+        tags: ['Sets'],
+        summary: 'Delete a set',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Set deleted, returns all sets' }, 400: { description: 'Set not found' } },
       },
     },
 

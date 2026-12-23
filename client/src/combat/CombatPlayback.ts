@@ -11,6 +11,7 @@ import type {
   GridShape,
   MonsterLevelSource,
   MonsterTier,
+  SetLook,
   SkillCardType,
   SkillDefinition,
   SkillTrigger,
@@ -56,6 +57,8 @@ export interface UnitStatics {
   levelSource?: MonsterLevelSource;
   /** Monsters only. */
   tier?: MonsterTier;
+  /** Real players only. */
+  setLook?: SetLook;
 }
 
 export interface SkillStatics {
@@ -503,6 +506,7 @@ export class CombatPlayback {
         level: u.level,
         levelSource: u.levelSource,
         tier: u.tier,
+        setLook: u.setLook,
       });
       for (const s of u.skills ?? []) {
         this.skillStaticMap.set(`${key}:${s.id}`, {

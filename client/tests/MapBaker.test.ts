@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TileTypeDefinition, TileTypeLook } from '@idle-party-rpg/shared';
 import { MapBaker } from '../src/ui/MapBaker';
 import type { BakeRoom } from '../src/ui/MapBaker';
+import { lookBookOf } from '../src/ui/tileLooks';
 
 const WHOLE_MAP = { x: 0, y: 0, halfW: 1e6, halfH: 1e6 };
 
@@ -83,98 +85,18 @@ describe('MapBaker', () => {
   });
 
   it('does not flash a directional track while ground art loads', async () => {
+    const own: Record<string, TileTypeLook> = { test_track: { as: 'field', ground: 'test_marsh' }, test_marsh: { as: 'field' } };
+    const looks = lookBookOf(type => (own[type] ? { id: type, look: own[type] } as TileTypeDefinition : undefined));
     const baker = new MapBaker(() => {});
-    baker.setRooms([room(0, { type: 'bl_tile_chalk_track', guid: '' })], new Set(), () => true, true);
+    baker.setRooms([room(0, { type: 'test_track', guid: '' })], new Set(), () => true, true, looks);
     baker.requestArt(WHOLE_MAP);
-    expect(images.some(i => i.src.includes('bl_tile_chalk_track'))).toBe(false);
-    const ground = images.find(i => i.src.includes('bl_tile_moor_grass'))!;
+    expect(images.some(i => i.src.includes('test_track'))).toBe(false);
+    const ground = images.find(i => i.src.includes('test_marsh'))!;
     bake(baker);
     await settle(ground);
     expect(baker.hasPendingArt).toBe(true);
     bake(baker);
     expect(drawCalls.some(c => c.image === ground)).toBe(true);
-  });
-
-  it('loads one local Pomperly sheet and repaints both roof families when it arrives', async () => {
-    const baker = new MapBaker(() => {});
-    const city = ['pm_tile_slate_roof', 'pm_tile_lilac_roof'].map((type, i) =>
-      room(i, { type, mapId: 'pm_pomperly', guid: '' }));
-    baker.setRooms(city, new Set(), () => true, true);
-    baker.requestArt(WHOLE_MAP);
-    const sheets = images.filter(i => i.src.endsWith('pomperly-buildings.webp'));
-    expect(sheets).toHaveLength(1);
-    expect(images.some(i => i.src.includes('_roof'))).toBe(false);
-    bake(baker);
-    await settle(sheets[0]);
-    expect(baker.hasPendingArt).toBe(true);
-    bake(baker);
-    expect(drawCalls.filter(c => c.image === sheets[0])).toHaveLength(2);
-  });
-
-  it('shares the palace across neighboring hexes and replaces the fallback roofs on load', async () => {
-    const baker = new MapBaker(() => {});
-    const rooms = [14, 15].map((col, i) => room(i, {
-      mapId: 'pm_pomperly', type: 'pm_tile_lilac_roof', guid: '',
-      col, row: 9, x: col * 60, y: (9 + i / 2) * 40 * Math.sqrt(3),
-    }));
-    baker.setRooms(rooms, new Set(), () => true, true);
-    baker.requestArt(WHOLE_MAP);
-    const sheets = images.filter(i => i.src.endsWith('pomperly-districts.webp'));
-    expect(sheets).toHaveLength(1);
-    const roofs = images.find(i => i.src.endsWith('pomperly-buildings.webp'))!;
-    await settle(roofs);
-    bake(baker);
-    expect(drawCalls.filter(c => c.image === roofs)).toHaveLength(2);
-    drawCalls = [];
-    await settle(sheets[0]);
-    expect(baker.hasPendingArt).toBe(true);
-    bake(baker);
-    expect(drawCalls.some(c => c.image === roofs)).toBe(false);
-    expect(drawCalls.filter(c => c.image === sheets[0]).length).toBeGreaterThanOrEqual(2);
-  });
-
-  it.each([
-    ['western gables', 10, 12, 0, 5],
-    ['eastern terrace', 15, 12, 2, 6],
-    ['palace chateau', 10, 9, 0, 4],
-    ['harbor market', 9, 19, 0, 7],
-  ] as const)('draws the same %s sprite across both roof hexes', async (_, start, row, u, v) => {
-    const baker = new MapBaker(() => {});
-    const rooms = [start, start + 1].map((col, i) => room(i, {
-      mapId: 'pm_pomperly', type: 'pm_tile_slate_roof', guid: '',
-      col, row, x: col * 60, y: (row + (col & 1) / 2) * 40 * Math.sqrt(3),
-    }));
-    baker.setRooms(rooms, new Set(), () => true, true);
-    baker.requestArt(WHOLE_MAP);
-    const sheet = images.find(i => i.src.endsWith('pomperly-districts.webp'))!;
-    const roofs = images.find(i => i.src.endsWith('pomperly-buildings.webp'))!;
-    await settle(roofs);
-    await settle(sheet);
-    bake(baker);
-    const cell = sheet.naturalWidth / 4;
-    expect(drawCalls.filter(c => c.image === sheet &&
-      c.sourceX === u * cell + 2 && c.sourceY === v * cell + 2)).toHaveLength(2);
-    expect(drawCalls.some(c => c.image === roofs)).toBe(false);
-  });
-
-  it('keeps palace art visible on limestone while the paving texture loads', async () => {
-    const baker = new MapBaker(() => {});
-    baker.setRooms([room(0, {
-      mapId: 'pm_pomperly', type: 'pm_tile_limestone', guid: '',
-      col: 14, row: 9, x: 840, y: 360 * Math.sqrt(3),
-    })], new Set(), () => true, true);
-    baker.requestArt(WHOLE_MAP);
-    const sheet = images.find(i => i.src.endsWith('pomperly-districts.webp'))!;
-    await settle(sheet);
-    bake(baker);
-    expect(drawCalls.some(c => c.image === sheet)).toBe(true);
-  });
-
-  it('skips the district sheet outside Pomperly', () => {
-    const baker = new MapBaker(() => {});
-    baker.setRooms([room(0, { mapId: 'overworld' })], new Set(), () => true, true);
-    baker.requestArt(WHOLE_MAP);
-    expect(images.some(i => i.src.endsWith('pomperly-districts.webp'))).toBe(false);
   });
 
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {

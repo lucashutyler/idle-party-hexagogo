@@ -41,14 +41,14 @@ export function analyticsReportHtml(r: AnalyticsReport, quests: readonly Choice[
         ${card('Level, every character', bars(r.levels, sum(r.levels)))}
       </div>
       <h4>Characters of each class by level</h4>
-      ${table(['Class', ...r.levels.map(band => `#${band.label}`)], r.classLevels.map(row => `<tr><td>${escapeHtml(row.label)}</td>${row.levels.map(band => `<td class="analytics-num">${band.count}</td>`).join('')}</tr>`).join(''))}`)}
+      ${table('Characters of each class by level', ['Class', ...r.levels.map(band => `#${band.label}`)], r.classLevels.map(row => `<tr><td>${escapeHtml(row.label)}</td>${row.levels.map(band => `<td class="analytics-num">${band.count}</td>`).join('')}</tr>`).join(''))}`)}
   `;
 }
 
 function leftHtml(r: AnalyticsReport): string {
   if (r.milestoneBase === 0) return empty('No new players in this range yet.');
   const rows = r.quiet.social.map(row => `<tr><td>${escapeHtml(row.label)}</td><td class="analytics-num">${row.players}</td><td class="analytics-num">${row.players === 0 ? '—' : `${percent(row.left, row.players)} (${row.left})`}</td></tr>`).join('');
-  return `${table(['New players', '#Players', '#Left'], rows)}<p class="analytics-note">A link, not a cause: someone who leaves early had less time to join others.</p>`;
+  return `${table('New players who left', ['New players', '#Players', '#Left'], rows)}<p class="analytics-note">A link, not a cause: someone who leaves early had less time to join others.</p>`;
 }
 
 function funnelHtml(r: AnalyticsReport): string {
@@ -67,7 +67,7 @@ function funnelHtml(r: AnalyticsReport): string {
   return `${summary}
     <div class="analytics-grid">
       ${card('People who got this far', bars(r.funnel, total))}
-      ${table(['Step', '#People', '#Of all', '#Lost since last step', '#Typical time to reach', '#Timed'], rows)}
+      ${table('How far people got', ['Step', '#People', '#Of all', '#Lost since last step', '#Typical time to reach', '#Timed'], rows)}
     </div>
     <p class="analytics-note">Typical time is the median from first being seen. “Timed” is how many people it comes from.</p>`;
 }
@@ -81,7 +81,7 @@ function dailyHtml(days: readonly AnalyticsDay[]): string {
       ${card('Typical visit each day', columns(days, d => d.medianVisitMs ?? 0, formatDuration))}
     </div>
     <details class="analytics-table-toggle"><summary>Show as a table</summary>
-      ${table(['Day', '#Visitors', '#Players', '#New accounts', '#Visits', '#Typical visit'], rows)}
+      ${table('Players day by day', ['Day', '#Visitors', '#Players', '#New accounts', '#Visits', '#Typical visit'], rows)}
     </details>`;
 }
 
@@ -90,14 +90,14 @@ function screensHtml(r: AnalyticsReport): string {
   const rows = r.views.map(v => `<tr><td>${escapeHtml(v.label)}</td><td class="analytics-num">${v.people}</td><td class="analytics-num">${v.opens}</td><td class="analytics-num">${formatDuration(v.medianMs)}</td><td class="analytics-num">${v.exits} (${percent(v.exits, r.totals.visits)})</td></tr>`).join('');
   return `
     <p class="analytics-note">“Visits ended here” is the last thing on screen before someone left.</p>
-    ${table(['Screen or window', '#People', '#Opens', '#Typical time per visit', '#Visits ended here'], rows)}
+    ${table('Screens and windows', ['Screen or window', '#People', '#Opens', '#Typical time per visit', '#Visits ended here'], rows)}
     ${r.unopenedViews.length > 0 ? `<p class="analytics-note">Not opened by anyone: ${escapeHtml(r.unopenedViews.join(', '))}.</p>` : ''}`;
 }
 
 function actionsHtml(r: AnalyticsReport): string {
   if (r.actions.length === 0) return empty('No actions recorded in this range yet.');
   const rows = r.actions.map(a => `<tr><td>${escapeHtml(a.label)}</td><td class="analytics-num">${a.people}</td><td class="analytics-num">${a.count}</td></tr>`).join('');
-  return `<p class="analytics-note">Attempts count, including ones the game refused.</p>${table(['Action', '#People', '#Times'], rows)}`;
+  return `<p class="analytics-note">Attempts count, including ones the game refused.</p>${table('Actions', ['Action', '#People', '#Times'], rows)}`;
 }
 
 function returnsHtml(r: AnalyticsReport): string {
@@ -107,8 +107,8 @@ function returnsHtml(r: AnalyticsReport): string {
   return `
     <p class="analytics-note">Each number is the share who came back on that day or any later one, among players whose day has passed.</p>
     <div class="analytics-grid">
-      ${table(['Came back', '#New players'], overall)}
-      ${cohorts ? table(['First week', '#New players', '#1+ days', '#7+ days', '#30+ days'], cohorts) : ''}
+      ${table('Who came back', ['Came back', '#New players'], overall)}
+      ${cohorts ? table('Who came back, by first week', ['First week', '#New players', '#1+ days', '#7+ days', '#30+ days'], cohorts) : ''}
     </div>`;
 }
 
@@ -134,7 +134,7 @@ function milestonesHtml(r: AnalyticsReport, quests: readonly Choice[]): string {
     ${chosen !== null && chosen !== marked?.id ? `<p class="analytics-note">Friend invites don't follow this choice. ${marked ? `They wait for the quest marked in content, “${escapeHtml(marked.name)}”.` : 'No quest is marked in content, so they wait only until a player has a class.'}</p>` : ''}
     <div class="analytics-grid">
       ${card('Players who did this', bars(r.milestones, r.milestoneBase))}
-      ${table(['What', '#Players', '#Of all', '#Typical time to reach', '#Timed'], rows)}
+      ${table('What players did', ['What', '#Players', '#Of all', '#Typical time to reach', '#Timed'], rows)}
     </div>`;
 }
 
@@ -183,7 +183,7 @@ function splitsHtml(r: AnalyticsReport): string {
   return `
     <h4>Who comes back</h4>
     <p class="analytics-note">These show a link, not a cause: someone who stays longer has more chances to party, join a guild or level up. A handful of players says little.</p>
-    <div class="analytics-grid">${splits.map(split => `<div>${table([escapeHtml(split.label), '#New players', '#1+ days', '#7+ days', '#30+ days'], split.rows.map(row =>
+    <div class="analytics-grid">${splits.map(split => `<div>${table(`Who comes back, by ${split.label}`, [escapeHtml(split.label), '#New players', '#1+ days', '#7+ days', '#30+ days'], split.rows.map(row =>
       `<tr><td>${escapeHtml(row.label)}</td><td class="analytics-num">${row.players}</td>${row.returns.map(rate => `<td class="analytics-num">${rateText(rate)}</td>`).join('')}</tr>`).join(''))}</div>`).join('')}</div>`;
 }
 
@@ -195,6 +195,6 @@ function breaksHtml(r: AnalyticsReport): string {
     <div class="analytics-grid">
       ${card('Days played per week, in this range', bars(daysPerWeek, sum(daysPerWeek)))}
       ${card('How long breaks last, once over', bars(lengths, sum(lengths)))}
-      ${table(['Stayed away', '#Times', '#Came back since'], rows)}
+      ${table('Breaks', ['Stayed away', '#Times', '#Came back since'], rows)}
     </div>`;
 }

@@ -36,7 +36,7 @@ import type {
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
 import { cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems } from '@idle-party-rpg/shared';
-import { bossCountProblem, bossScheduleProblems, runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { bossCountProblem, bossScheduleProblems, setLooksProblems, runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
@@ -316,6 +316,8 @@ export class DraftEditor {
 
   private upsertSetCore(snapshot: ContentSnapshot, raw: SetDefinition): string | null {
     if (!snapshot.sets) snapshot.sets = [];
+    const lookProblems = setLooksProblems(raw);
+    if (lookProblems.length > 0) return lookProblems.join(' ');
     const set = migrateLegacySet(raw);
 
     const setGrantIds: string[] = [];
@@ -1436,7 +1438,7 @@ export class DraftEditor {
       plan.apply();
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
-        ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes)
+        ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes) ?? this.changedSetProblems(snapshot, plan.changes)
         ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
@@ -1469,6 +1471,12 @@ export class DraftEditor {
       if (problems.length > 0) return `Cutscene '${scene.id}' would fail validation: ${problems.join(' ')}`;
     }
     return null;
+  }
+
+  private changedSetProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'sets').map(c => c.id));
+    const problems = (snapshot.sets ?? []).flatMap(set => (changedIds.has(set.id) ? setLooksProblems(set) : []));
+    return problems.length > 0 ? problems.join(' ') : null;
   }
 
   private changedHarvestProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {

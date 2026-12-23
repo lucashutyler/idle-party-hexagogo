@@ -421,7 +421,7 @@ export type {
 
 // Cosmetics
 export {
-  COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,
+  COSMETIC_KINDS, COSMETIC_KIND_INFO, isHexColor, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,
   cosmeticProblems, cosmeticCountProblem, isCosmeticKind, isSoldCosmetic, lookOf, wornNames,
 } from './systems/CosmeticTypes.js';
 export type {
@@ -795,6 +795,10 @@ export type {
   SetBreakpoint,
   SetDefinition,
 } from './systems/SetTypes.js';
+export {
+  MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO, activeSetLook, getSetTierText, isFaintSetLook, isSetLook, setLookAt, setLookName, setLookProblems, setLooksProblems,
+} from './systems/SetLooks.js';
+export type { SetEffect, SetEffectInfo, SetLook } from './systems/SetLooks.js';
 
 // Shop types
 export type {
@@ -1588,8 +1592,12 @@ export {
   OUTCOME_MIN_PLAYERS,
   OUTCOME_MIN_FIGHTS,
   OUTCOME_MIN_CHARACTERS,
+  OUTCOME_MIN_SALES,
   IGNORED_ITEM,
   GOLD_FLOWS,
+  GOLD_PLACES,
+  goldShareTakenOut,
+  goldTakenOut,
   wipeRate,
 } from './systems/OutcomeTypes.js';
 export type {
@@ -1607,10 +1615,13 @@ export type {
   OutcomeDayRow,
   OutcomeReport,
   GoldReason,
+  GoldPlace,
   GoldGain,
   GoldCost,
   OutcomeGoldDay,
   OutcomePurseRow,
+  OutcomeMarketDay,
+  OutcomePriceRow,
   OutcomeSkillRow,
   OutcomeTogetherDay,
   OutcomeGroups,

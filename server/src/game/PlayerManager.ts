@@ -412,6 +412,7 @@ export class PlayerManager {
       store: guildWarStore,
       saveThen: announce => this.unsavedWarDays.push(announce),
       announce: outcomes => this.announceGuildWar(outcomes),
+      bankPaid: (guild, gold) => this.outcomes?.guildEvent(guild.members.map(m => m.username), 'gold_guild_room_banks', gold),
       warnUntended: (guild, rooms, minutes) => this.sayInGuildChat(guild, rooms === 1
         ? `One of your guild rooms has no team. Teams lock in ${minutes} min.`
         : `${rooms} of your guild rooms have no team. Teams lock in ${minutes} min.`),

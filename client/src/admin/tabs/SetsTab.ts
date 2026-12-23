@@ -6,13 +6,19 @@ import {
   ELEMENT_RESIST_LABELS,
   MAX_ELEMENT_RESIST_PERCENT,
   MAX_STATUS_RESIST_PERCENT,
-  getSetBonusText,
+  MAX_SET_LOOK_NAME,
+  SET_EFFECTS,
+  SET_EFFECT_INFO,
+  getSetTierText,
   getSetDisplayName,
   migrateLegacySet,
+  setLookProblems,
 } from '@idle-party-rpg/shared';
-import type { SetDefinition, SetBreakpoint, SetBonuses, SkillDefinition } from '@idle-party-rpg/shared';
+import type { SetDefinition, SetBreakpoint, SetBonuses, SetEffect, SetLook, SkillDefinition } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+import { reducedMotion } from '../../ui/motion';
+import { setLookHtml } from '../../ui/setLook';
 
 export class SetsTab implements Tab {
   /** Working state for the set form's breakpoints — kept across re-renders inside one modal. */
@@ -35,7 +41,7 @@ export class SetsTab implements Tab {
       const bps = s.breakpoints ?? [];
       const summary = bps.length === 0
         ? '(no breakpoints)'
-        : bps.map(bp => `${bp.piecesRequired}pc: ${getSetBonusText(bp.bonuses, content.skills)}`).join(' · ');
+        : bps.map(bp => `${bp.piecesRequired}pc: ${getSetTierText(bp, content.skills)}`).join(' · ');
       const classes = s.classRestriction && s.classRestriction.length > 0
         ? s.classRestriction.join(', ')
         : 'Any';
@@ -104,10 +110,7 @@ export class SetsTab implements Tab {
     const isNew = !rawSet;
     const readOnly = ctx.isReadOnly();
     const s = rawSet ? migrateLegacySet(rawSet) : { id: '', name: '', itemIds: [], breakpoints: [] as SetBreakpoint[] };
-    this.setFormBreakpoints = s.breakpoints.map(bp => ({
-      piecesRequired: bp.piecesRequired,
-      bonuses: { ...bp.bonuses },
-    }));
+    this.setFormBreakpoints = s.breakpoints.map(bp => ({ ...bp, bonuses: { ...bp.bonuses } }));
     this.setFormSkills = Object.values(content.skills ?? {})
       .sort((a, b) => a.className.localeCompare(b.className) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
     const items = Object.values(content.items)
@@ -237,6 +240,7 @@ export class SetsTab implements Tab {
             ${ELEMENT_RESIST_FIELDS.map(field =>
               `<label>${ELEMENT_RESIST_LABELS[field]} %<input type="number" class="sf-bp-element" data-field="${field}" value="${b[field] ?? 0}" min="0" max="${MAX_ELEMENT_RESIST_PERCENT}"></label>`).join('')}
           </div>
+          ${lookFieldsHtml(bp.look)}
           <div class="sf-bp-grants">
             <div class="admin-checklist-toolbar">
               <span class="admin-form-hint">Grants skills at this tier</span>
@@ -249,6 +253,7 @@ export class SetsTab implements Tab {
     }).join('');
 
     container.querySelectorAll<HTMLElement>('.sf-breakpoint-row').forEach(row => {
+      wireLookFields(row);
       const search = row.querySelector<HTMLInputElement>('.sf-bp-skill-search');
       search?.addEventListener('input', () => {
         const q = search.value.trim().toLowerCase();
@@ -302,7 +307,8 @@ export class SetsTab implements Tab {
         if (cb.checked) grantedSkillIds.push(cb.value);
       });
       if (grantedSkillIds.length > 0) bonuses.grantedSkillIds = grantedSkillIds;
-      captured.push({ piecesRequired, bonuses });
+      const look = readLook(row);
+      captured.push({ piecesRequired, bonuses, ...(look && { look }) });
     });
     this.setFormBreakpoints = captured;
   }
@@ -324,10 +330,7 @@ export class SetsTab implements Tab {
     });
 
     this.captureBreakpoints(root);
-    const breakpoints = this.setFormBreakpoints.map(bp => ({
-      piecesRequired: bp.piecesRequired,
-      bonuses: { ...bp.bonuses },
-    }));
+    const breakpoints = this.setFormBreakpoints.map(bp => ({ ...bp, bonuses: { ...bp.bonuses } }));
     if (breakpoints.length === 0) {
       alert('At least one breakpoint is required.');
       return;
@@ -335,6 +338,11 @@ export class SetsTab implements Tab {
     for (const bp of breakpoints) {
       if (bp.piecesRequired < 1 || bp.piecesRequired > Math.max(itemIds.length, 1)) {
         alert(`Breakpoint piece count ${bp.piecesRequired} is out of range (1..${itemIds.length}).`);
+        return;
+      }
+      const lookProblems = bp.look ? setLookProblems(bp.look) : [];
+      if (lookProblems.length > 0) {
+        alert(`Tier @ ${bp.piecesRequired}: ${lookProblems.join(' ')}`);
         return;
       }
     }
@@ -372,4 +380,66 @@ export class SetsTab implements Tab {
       alert(err instanceof Error ? err.message : 'Network error');
     }
   }
+}
+
+function lookFieldsHtml(look: SetLook | undefined): string {
+  const { effect, color = '#ff8a3d', color2, name = '' } = look ?? {};
+  const known = effect !== undefined && effect in SET_EFFECT_INFO;
+  const options = [
+    `<option value=""${effect ? '' : ' selected'}>None</option>`,
+    ...(effect && !known ? [`<option value="${escapeHtml(effect)}" selected>${escapeHtml(effect)} (unknown)</option>`] : []),
+    ...SET_EFFECTS.map(id => `<option value="${id}"${id === effect ? ' selected' : ''}>${SET_EFFECT_INFO[id].label}</option>`),
+  ];
+  return `
+    <div class="sf-bp-look">
+      <div class="admin-form-hint">Look: an effect behind the wearer's portrait. It changes no fight. A tier without one keeps the look of the tier under it.</div>
+      <div class="admin-form-grid">
+        <label>Effect<select class="sf-look-effect">${options.join('')}</select></label>
+        <label data-look>Look name (optional)<input type="text" class="sf-look-name" maxlength="${MAX_SET_LOOK_NAME}" value="${escapeHtml(name)}"></label>
+        <label data-look>Colour<input type="color" class="sf-look-color" value="${escapeHtml(color)}"></label>
+        <label data-look class="admin-checkbox"><input type="checkbox" class="sf-look-two"${color2 ? ' checked' : ''}> Add a second colour</label>
+        <label data-look class="sf-look-second">Second colour<input type="color" class="sf-look-color2" value="${escapeHtml(color2 ?? color)}"></label>
+      </div>
+      <div data-look><span class="set-look-preview"></span><span class="admin-form-hint sf-look-about"></span>
+        <button type="button" class="admin-btn admin-btn-sm admin-btn-secondary sf-look-replay">Play again</button>
+        <span class="admin-form-hint sf-look-still">Shown still, because this device or your Motion setting asks for less motion.</span>
+      </div>
+    </div>`;
+}
+
+function readLook(row: HTMLElement): SetLook | undefined {
+  const field = <T extends HTMLElement = HTMLInputElement>(name: string): T => row.querySelector<T>(`.sf-look-${name}`)!;
+  const effect = field<HTMLSelectElement>('effect').value as SetEffect | '';
+  if (!effect) return undefined;
+  const name = field('name').value.trim();
+  return {
+    effect,
+    color: field('color').value,
+    ...(field('two').checked && { color2: field('color2').value }),
+    ...(name && { name }),
+  };
+}
+
+function wireLookFields(row: HTMLElement): void {
+  const section = row.querySelector<HTMLElement>('.sf-bp-look')!;
+  let shown = '';
+  const refresh = (): void => {
+    const look = readLook(row);
+    section.querySelectorAll<HTMLElement>('[data-look]').forEach(el => { el.style.display = look ? '' : 'none'; });
+    if (!look) return;
+    if (!look.color2) section.querySelector<HTMLElement>('.sf-look-second')!.style.display = 'none';
+    section.querySelector('.sf-look-about')!.textContent = SET_EFFECT_INFO[look.effect]?.description ?? '';
+    const animated = look.effect !== 'outline';
+    section.querySelector<HTMLElement>('.sf-look-replay')!.style.display = animated && !reducedMotion() ? '' : 'none';
+    section.querySelector<HTMLElement>('.sf-look-still')!.style.display = animated && reducedMotion() ? '' : 'none';
+    const html = `${setLookHtml(look, true)}<span class="set-look-preview-face" aria-hidden="true">🛡️</span>`;
+    if (html !== shown) section.querySelector('.set-look-preview')!.innerHTML = shown = html;
+  };
+  section.querySelector('.sf-look-replay')!.addEventListener('click', () => {
+    shown = '';
+    refresh();
+  });
+  section.addEventListener('input', refresh);
+  section.addEventListener('change', refresh);
+  refresh();
 }

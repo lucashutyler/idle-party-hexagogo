@@ -94,7 +94,7 @@ const ANNOUNCED_LOG_TYPES = new Set(['retreat']);
 const BACKGROUND_PLACEHOLDER = { w: 640, h: 360 };
 /** A side this small drops its empty depth tracks and scales its cards up. */
 const ROOMY_SIDE_UNITS = 2;
-/** Past this many cards on the board, per-hit motion plays only on the player's own card. */
+/** Past this many cards on the board, per-hit motion and a set look's moving parts play only on the player's own card. */
 const FULL_FX_MAX_CARDS = 6;
 const GRID_LINES = [0, 1, 2];
 const COLLAPSED = '0';
@@ -879,6 +879,7 @@ export class CombatScreen implements Screen {
         };
       }
       card.setIdentity(identity);
+      if (st) card.setLook(st.setLook, this.playback.battleId, identity.isSelf || this.cards.size <= FULL_FX_MAX_CARDS);
     }
     this.toughFight = tough;
   }

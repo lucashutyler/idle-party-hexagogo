@@ -17,10 +17,10 @@ export function empty(text: string): string {
   return `<div class="admin-page-empty">${text}</div>`;
 }
 
-/** A heading that starts with `#` is a number column. */
-export function table(headings: readonly string[], rowsHtml: string): string {
+/** `label` names it for screen readers. A heading that starts with `#` is a number column. */
+export function table(label: string, headings: readonly string[], rowsHtml: string): string {
   const head = headings.map(h => h.startsWith('#') ? `<th class="analytics-num">${h.slice(1)}</th>` : `<th>${h}</th>`).join('');
-  return `<div class="admin-table-wrap"><table class="admin-table admin-table-compact"><thead><tr>${head}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+  return `<div class="admin-table-wrap" tabindex="0" role="region" aria-label="${escapeHtml(label)}"><table class="admin-table admin-table-compact"><thead><tr>${head}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
 }
 
 interface BarText {
@@ -68,6 +68,30 @@ export function netColumns<T extends { day: string }>(days: readonly T[], valueO
   return `
     <div class="analytics-axis"><span>Most: ${escapeHtml(format(high))}</span><span>Least: ${escapeHtml(format(low))}</span></div>
     <div class="analytics-columns">${marks}<span class="analytics-zero" style="bottom:${share(low)}%"></span></div>
+    <div class="analytics-axis"><span>${days[0].day}</span><span>${days[days.length - 1].day}</span></div>`;
+}
+
+/** A line over the days, broken where there is no value. The scale runs from the lowest value to the highest, not from zero. */
+export function line<T extends { day: string }>(days: readonly T[], valueOf: (day: T) => number | null, format: (value: number) => string, none: string): string {
+  const values = days.map(valueOf);
+  const known = values.filter(value => value !== null);
+  if (known.length === 0) return empty('Nothing recorded yet.');
+  const [low, high] = [Math.min(...known), Math.max(...known)];
+  const heightOf = (value: number): number => (high === low ? 50 : 5 + ((value - low) / (high - low)) * 90);
+  const runs: string[][] = [[]];
+  values.forEach((value, i) => {
+    if (value === null) runs.push([]);
+    else runs[runs.length - 1].push(`${i + 0.5},${100 - heightOf(value)}`);
+  });
+  const paths = runs.filter(run => run.length > 1).map(run => `<polyline points="${run.join(' ')}"/>`).join('');
+  const marks = days.map((day, i) => {
+    const value = values[i];
+    const dot = value === null ? '' : `<span style="bottom:${heightOf(value)}%"></span>`;
+    return `<div class="analytics-column analytics-point" tabindex="0" data-tip="${escapeHtml(`${day.day}: ${value === null ? none : format(value)}`)}">${dot}</div>`;
+  }).join('');
+  return `
+    <div class="analytics-axis"><span>Highest: ${escapeHtml(format(high))}</span><span>Lowest: ${escapeHtml(format(low))}</span></div>
+    <div class="analytics-columns analytics-line"><svg viewBox="0 0 ${days.length} 100" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>${marks}</div>
     <div class="analytics-axis"><span>${days[0].day}</span><span>${days[days.length - 1].day}</span></div>`;
 }
 
