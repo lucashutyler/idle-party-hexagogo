@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CosmeticDefinition, OwnCosmetics, PlayerListEntry, ServerStateMessage } from '@idle-party-rpg/shared';
 import { LookWindow, lookButtonHtml } from '../src/ui/LookWindow';
-import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, ownLook, rosterLookOf } from '../src/ui/look';
+import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, ownLook, rosterLookOf, wornNamesHtml } from '../src/ui/look';
 import { dismissTop } from '../src/ui/ModalStack';
 import { OFFLINE_NOTICE, type GameClient } from '../src/network/GameClient';
 import { unnamedControls } from './accessibleNames';
@@ -43,6 +43,9 @@ describe('LookWindow', () => {
     expect(t.section('dye')!.querySelector('.look-about')!.textContent).toBe('Moss <b> Damp.');
     expect(t.section('dye')!.querySelector('.look-more')!.textContent).toBe('Others are not found yet.');
     expect(t.section('badge')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Badges Not found yet.');
+    expect(t.section('dye')!.querySelector('.look-wearing')!.textContent).toBe('Wearing Moss <b>');
+    expect(t.section('title')!.querySelector('.look-wearing')).toBeNull();
+    expect(['', 'moss', 'sand'].map(id => t.tile('dye', id).querySelector('.look-mark')?.textContent ?? null)).toEqual([null, '✓', '🔒']);
     expect(unnamedControls(document.body)).toEqual([]);
   });
 
@@ -57,6 +60,12 @@ describe('LookWindow', () => {
     expect(t.sendSetCosmetics).toHaveBeenLastCalledWith({ dye: null });
     t.tile('title', 'early').click();
     expect(t.sendSetCosmetics).toHaveBeenCalledTimes(2);
+    expect(t.section('title')!.querySelector('.look-about'), 'the heading names it already').toBeNull();
+  });
+
+  it('names a dye and a companion in words, safely', () => {
+    expect(wornNamesHtml(undefined)).toBe('');
+    expect(wornNamesHtml({ dye: 'Moss <b>', companion: 'Fox' })).toBe('<div class="look-worn">Dye: Moss &lt;b&gt; · Companion: Fox</div>');
   });
 
   it('only describes one the player doesn\'t own', () => {

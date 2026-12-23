@@ -528,6 +528,14 @@ describe('RoomSheet', () => {
     expect(handlers.onUserClick).toHaveBeenCalledWith('alice', player, 3, 4);
   });
 
+  it('shows the title and badge a listed player wears', () => {
+    sheet.show(makeModel({ info: makeInfo({ playersHere: [{ username: 'alice', look: { title: 'the <Early>', badge: { id: 'b', emoji: '🏅', name: 'Founder' } } }, { username: 'bob' }] }) }));
+    const player = q('[data-username="alice"]');
+    expect(player.querySelector('.look-title')!.textContent).toBe('the <Early>');
+    expect(player.querySelector('.look-badge')!.getAttribute('aria-label')).toBe('Founder');
+    expect(q('[data-username="bob"]').querySelector('.look-title, .look-badge')).toBeNull();
+  });
+
   it('dismisses through X and through Back or Escape, and leaves the stack when hidden', () => {
     sheet.show(makeModel());
     q('.room-sheet-close').click();

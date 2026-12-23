@@ -417,10 +417,10 @@ export type {
 // Cosmetics
 export {
   COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,
-  cosmeticProblems, cosmeticCountProblem, isCosmeticKind, isSoldCosmetic, lookOf,
+  cosmeticProblems, cosmeticCountProblem, isCosmeticKind, isSoldCosmetic, lookOf, wornNames,
 } from './systems/CosmeticTypes.js';
 export type {
-  CosmeticKind, CosmeticKindInfo, CosmeticDefinition, PlayerCosmetics, PlayerLook, OwnCosmetics, ClientSetCosmeticsMessage, ClientBuyCosmeticMessage,
+  CosmeticKind, CosmeticKindInfo, CosmeticDefinition, PlayerCosmetics, PlayerLook, WornNames, OwnCosmetics, ClientSetCosmeticsMessage, ClientBuyCosmeticMessage,
 } from './systems/CosmeticTypes.js';
 
 // Cutscenes

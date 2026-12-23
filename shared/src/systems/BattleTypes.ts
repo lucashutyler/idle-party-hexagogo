@@ -39,7 +39,7 @@ import type {
   ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './CutsceneTypes.js';
 import type { ClientRequestLoreMessage, ServerLorePageMessage } from './LoreTypes.js';
-import type { ClientBuyCosmeticMessage, ClientSetCosmeticsMessage, OwnCosmetics, PlayerLook } from './CosmeticTypes.js';
+import type { ClientBuyCosmeticMessage, ClientSetCosmeticsMessage, OwnCosmetics, PlayerLook, WornNames } from './CosmeticTypes.js';
 import type {
   ClientRequestThemeSubmissionsMessage, ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ServerThemeSubmissionsMessage,
 } from './ThemeTypes.js';
@@ -607,6 +607,7 @@ export interface PlayerProfileMessage {
   /** They offer to help new players. */
   mentor?: true;
   look?: PlayerLook;
+  wornNames?: WornNames;
 }
 
 /**

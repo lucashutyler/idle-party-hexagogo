@@ -165,6 +165,7 @@ import type {
   CosmeticDefinition,
   OwnCosmetics,
   PlayerLook,
+  WornNames,
   ShopDefinition,
   SkillLoadout,
   SkillContent,
@@ -1105,6 +1106,10 @@ export class PlayerSession {
   /** What other players see of the cosmetics worn. */
   getLook(): PlayerLook | undefined {
     return this.wardrobe.look(this.cosmeticOf);
+  }
+
+  getWornNames(): WornNames | undefined {
+    return this.wardrobe.names(this.cosmeticOf);
   }
 
   private ownCosmetics(): OwnCosmetics | undefined {

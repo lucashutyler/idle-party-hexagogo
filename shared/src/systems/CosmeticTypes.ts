@@ -31,6 +31,9 @@ export interface PlayerLook {
   badge?: { id: string; emoji: string; name: string };
 }
 
+/** The names of what only shows on the portrait, for a profile. */
+export type WornNames = Partial<Record<'dye' | 'companion', string>>;
+
 /** The player's own cosmetics in `state`. */
 export interface OwnCosmetics {
   owned: CosmeticDefinition[];
@@ -130,14 +133,21 @@ export function isSoldCosmetic(cosmetic: CosmeticDefinition): boolean {
   return isCosmeticKind(cosmetic.kind) && COSMETIC_KIND_INFO[cosmetic.kind].sold;
 }
 
+function wornOf(worn: Partial<Record<CosmeticKind, string>>, kind: CosmeticKind, cosmeticOf: (id: string) => CosmeticDefinition | undefined): CosmeticDefinition | undefined {
+  const id = worn[kind];
+  const cosmetic = id === undefined ? undefined : cosmeticOf(id);
+  return cosmetic?.kind === kind ? cosmetic : undefined;
+}
+
+export function wornNames(worn: Partial<Record<CosmeticKind, string>>, cosmeticOf: (id: string) => CosmeticDefinition | undefined): WornNames | undefined {
+  const dye = wornOf(worn, 'dye', cosmeticOf)?.name;
+  const companion = wornOf(worn, 'companion', cosmeticOf)?.name;
+  return dye || companion ? { ...(dye && { dye }), ...(companion && { companion }) } : undefined;
+}
+
 /** What others see of these cosmetics, or undefined when nothing worn can be shown. */
 export function lookOf(worn: Partial<Record<CosmeticKind, string>>, cosmeticOf: (id: string) => CosmeticDefinition | undefined): PlayerLook | undefined {
-  const wornOf = (kind: CosmeticKind): CosmeticDefinition | undefined => {
-    const id = worn[kind];
-    const cosmetic = id === undefined ? undefined : cosmeticOf(id);
-    return cosmetic?.kind === kind ? cosmetic : undefined;
-  };
-  const [dye, companion, title, badge] = COSMETIC_KINDS.map(wornOf);
+  const [dye, companion, title, badge] = COSMETIC_KINDS.map(kind => wornOf(worn, kind, cosmeticOf));
   const look: PlayerLook = {
     ...(areColors(dye?.colors) && { dye: dye.colors }),
     ...(companion?.emoji && { companion: { id: companion.id, emoji: companion.emoji } }),

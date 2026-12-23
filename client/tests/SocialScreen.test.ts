@@ -958,6 +958,24 @@ describe('SocialScreen guild applications', () => {
     expect(t.send('sendWithdrawGuildApplication')).toHaveBeenCalledWith('g2');
   });
 
+  it('shows and names what the player on a profile wears', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], { guild: null, allPlayers: [{ username: 'bob' }] });
+    const bob = { username: 'bob', level: 1, className: 'Knight', equipment: {}, itemDefinitions: {}, equippedSkills: [], partyMembers: [], guildName: null };
+    t.screen['showPlayerProfile']('bob');
+    t.profile({ ...bob, look: { dye: ['#446633'], companion: { id: 'fox', emoji: '🦊' }, title: 'the Early' }, wornNames: { dye: 'Moss', companion: 'Fox' } });
+    const body = document.querySelector('.player-profile-body')!;
+    expect(body.querySelector('.profile-portrait[data-dye] .look-companion')).not.toBeNull();
+    expect(body.querySelector('.look-title')!.textContent).toBe('the Early');
+    expect(body.querySelector('.look-worn')!.textContent).toBe('Dye: Moss · Companion: Fox');
+    dismissTop();
+    t.screen['showPlayerProfile']('bob');
+    t.profile(bob);
+    expect(document.querySelector('.player-profile-body')!.querySelector('[data-dye], .look-companion, .look-title, .look-worn')).toBeNull();
+    dismissTop();
+  });
+
   it('applies from a profile, and lets the player try again after a refusal', () => {
     const t = setup();
     t.screen.onActivate();

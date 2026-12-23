@@ -1,6 +1,29 @@
 import type { Page } from '@playwright/test';
-import { ADMIN_EMAIL, COSMETICS, LOOKS_SHOP } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { ADMIN_EMAIL, COSMETICS, LOOKS_SHOP, heroName } from '../world';
+import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, splashGone, test } from './fixtures';
+
+const DOT_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const SIDEWAYS = { width: 844, height: 390 };
+
+/** On the phone project, the same thing with the phone on its side. */
+async function checkSideways(page: Page, name: string, look: () => Promise<void>): Promise<void> {
+  if (test.info().project.name !== 'phone') return;
+  const upright = page.viewportSize()!;
+  await page.setViewportSize(SIDEWAYS);
+  await look();
+  await check(page, `${name} sideways`);
+  await page.setViewportSize(upright);
+}
+
+async function openOwnRoom(page: Page) {
+  await openTab(page, 'map');
+  await page.locator('#game-container').focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  const room = page.getByRole('dialog', { name: /Peddler's Bend/ });
+  await expect(room).toBeVisible();
+  return room;
+}
 
 async function check(page: Page, name: string, within: string[] = []): Promise<void> {
   await expectNoAxeProblems(page, name, within);
@@ -11,15 +34,12 @@ async function check(page: Page, name: string, within: string[] = []): Promise<v
 test('a companion is bought once, worn, and seen by others', async ({ page }) => {
   test.setTimeout(120_000);
   await enterGame(page, 'dandy');
-  await openTab(page, 'map');
-  await page.locator('#game-container').focus();
-  await page.keyboard.press('Home');
-  await page.keyboard.press('Enter');
-  await page.getByRole('dialog', { name: /Peddler's Bend/ }).getByRole('button', { name: new RegExp(LOOKS_SHOP) }).click();
+  await (await openOwnRoom(page)).getByRole('button', { name: new RegExp(LOOKS_SHOP) }).click();
   const shop = page.getByRole('dialog', { name: LOOKS_SHOP });
   await shop.getByRole('button', { name: 'Looks', exact: true }).click();
   await expect(shop.getByRole('button', { name: `${COSMETICS.dusk.name}, 9,999g` })).toBeDisabled();
   await check(page, 'shop looks');
+  await checkSideways(page, 'shop looks', () => shop.getByRole('button', { name: `${COSMETICS.hedgehog.name}, 40g` }).scrollIntoViewIfNeeded());
   await shop.getByRole('button', { name: `${COSMETICS.hedgehog.name}, 40g` }).click();
   await page.locator('.confirm-ok').click();
   await expect(shop.locator('.shop-notice')).toContainText(`You bought ${COSMETICS.hedgehog.name} for 40 gold.`);
@@ -49,6 +69,13 @@ test('a companion is bought once, worn, and seen by others', async ({ page }) =>
   expect(room).toBeGreaterThanOrEqual(4 * 56 + 3 * 6);
   await look.locator('.look-preview').scrollIntoViewIfNeeded();
   await check(page, 'look window', ['.look-dialog']);
+  expect(await look.evaluate(el => el.getAnimations({ subtree: true }).length), 'nothing in it moves').toBe(0);
+  await expect(look.locator('[data-kind="dye"] .look-wearing')).toHaveText(`Wearing ${COSMETICS.moss.name}`);
+  await checkSideways(page, 'look window', async () => {
+    await look.locator('.look-kind').last().scrollIntoViewIfNeeded();
+    await expect(look.getByRole('button', { name: COSMETICS.badge.name, exact: true })).toBeInViewport({ ratio: 1 });
+    await look.locator('.look-preview').scrollIntoViewIfNeeded();
+  });
   await look.locator('.look-kind').last().scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('look-window-end.png') });
   await page.keyboard.press('Escape');
@@ -63,12 +90,61 @@ test('a companion is bought once, worn, and seen by others', async ({ page }) =>
   await expect(card.locator('.look-companion')).toHaveAttribute('aria-hidden', 'true');
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('combat-card.png') });
+  expect(await card.locator('.combat-card-companion').evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await checkSideways(page, 'battle', () => expect(card).toBeInViewport());
 
   await openTab(page, 'social');
   const partyRow = page.locator('.social-user-row').filter({ hasText: 'dandy_' }).first();
   await expect(partyRow.locator('.look-title')).toHaveText(COSMETICS.title.name);
   await expect(partyRow.getByRole('img', { name: COSMETICS.badge.name })).toBeVisible();
   await check(page, 'party row with a title');
+});
+
+test('others in the room see a look in words, and staff can look at it and change nothing', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const { project, retry } = test.info();
+  const beau = heroName('beau', project.name, retry);
+  await page.route(url => url.pathname.includes(COSMETICS.hedgehog.id), route => route.fulfill({ contentType: 'image/png', body: Buffer.from(DOT_PNG, 'base64') }));
+  await enterGame(page, 'admirer');
+  const room = await openOwnRoom(page);
+  const member = room.locator(`[data-username="${beau}"]`);
+  await member.scrollIntoViewIfNeeded();
+  await expect(member.locator('.look-title')).toHaveText(COSMETICS.title.name);
+  await expect(member.getByRole('img', { name: COSMETICS.badge.name })).toBeVisible();
+  await check(page, 'room with a look');
+  await member.click();
+  const popup = page.locator('.user-popup-menu').filter({ hasText: beau });
+  await expect(popup.locator('.look-title')).toHaveText(COSMETICS.title.name);
+  await check(page, 'player popup with a look');
+  await popup.getByRole('button', { name: 'View Player' }).click();
+  const profile = page.locator('.player-profile-modal');
+  const worn = profile.locator('.look-worn');
+  await expect(worn).toHaveText(`Dye: ${COSMETICS.dusk.name} · Companion: ${COSMETICS.hedgehog.name}`);
+  await expect(profile.locator('.profile-portrait[data-dye] .look-companion')).toBeVisible();
+  await expect(profile.locator('.look-companion .cosmetic-img')).toHaveCSS('opacity', '1');
+  await expect(profile.locator('.look-companion .cosmetic-emoji'), 'artwork takes the place of the emoji').toBeHidden();
+  await expect(profile.locator('.profile-name .cosmetic-emoji'), 'no artwork, so the emoji stays').toBeVisible();
+  await worn.scrollIntoViewIfNeeded();
+  await check(page, 'profile with a look');
+  await checkSideways(page, 'profile with a look', () => worn.scrollIntoViewIfNeeded());
+
+  const { viewport, hasTouch, isMobile, baseURL } = project.use;
+  const staffContext = await browser.newContext({ baseURL, viewport, hasTouch, isMobile, serviceWorkers: 'block', reducedMotion: 'reduce' });
+  const staff = await staffContext.newPage();
+  await signInByApi(staff, ADMIN_EMAIL);
+  const started = await staff.request.post('/api/admin/views', { data: { username: beau } });
+  const { view } = await started.json() as { view: { id: string } };
+  await staff.goto(`/index.html?view=${view.id}`);
+  await splashGone(staff);
+  await openTab(staff, 'items');
+  await staff.locator('.hero-segments').getByText('Stats', { exact: true }).click();
+  await staff.locator('.hero-look-btn').click();
+  const look = staff.getByRole('dialog', { name: 'Look' });
+  await look.getByRole('button', { name: 'Dye: None' }).click();
+  await expect(look.locator('[role="status"]')).toContainText('only looking');
+  await expect(look.getByRole('button', { name: COSMETICS.dusk.name, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await staff.screenshot({ path: test.info().outputPath('staff-view-look.png') });
+  await staffContext.close();
 });
 
 test('the World Manager makes a dye and a badge in a draft', async ({ page }) => {

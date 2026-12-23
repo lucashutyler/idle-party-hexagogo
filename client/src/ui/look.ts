@@ -1,5 +1,5 @@
 import { COSMETIC_KIND_INFO, lookOf } from '@idle-party-rpg/shared';
-import type { ClientSocialState, CosmeticDefinition, OwnCosmetics, PlayerListEntry, PlayerLook } from '@idle-party-rpg/shared';
+import type { ClientSocialState, CosmeticDefinition, OwnCosmetics, PlayerListEntry, PlayerLook, WornNames } from '@idle-party-rpg/shared';
 import { artworkUrl, renderTrackedImg } from './assets';
 import { escapeHtml } from './ItemIcon';
 
@@ -57,6 +57,12 @@ export function lookBadgeHtml(look: PlayerLook | undefined): string {
   if (!look?.badge) return '';
   const name = escapeHtml(look.badge.name);
   return `<span class="look-badge" role="img" aria-label="${name}" title="${name}">${iconHtml(look.badge)}</span>`;
+}
+
+/** In words, what the portrait only shows as a colour and a picture. */
+export function wornNamesHtml(names: WornNames | undefined): string {
+  const parts = (['dye', 'companion'] as const).flatMap(kind => (names?.[kind] ? [`${COSMETIC_KIND_INFO[kind].label}: ${escapeHtml(names[kind])}`] : []));
+  return parts.length > 0 ? `<div class="look-worn">${parts.join(' · ')}</div>` : '';
 }
 
 export function lookTitleHtml(look: PlayerLook | undefined): string {

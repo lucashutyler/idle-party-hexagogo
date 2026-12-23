@@ -1180,6 +1180,7 @@ wss.on('connection', (ws, req) => {
           goTo: playerManager.goToView(username, msg.username),
           place: playerManager.playerPlace(username, msg.username),
           look: targetSession.getLook(),
+          wornNames: targetSession.getWornNames(),
           ...(targetSession.isMentor() ? { mentor: true } : {}),
         }));
         return;

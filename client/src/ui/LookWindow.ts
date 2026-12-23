@@ -10,6 +10,8 @@ import { deferWhilePressed, setHtml } from './render';
 /** `shop` is set while the player doesn't own it. */
 interface Choice { cosmetic: CosmeticDefinition; shop?: string }
 
+const MARKS = { worn: '✓', locked: '🔒' } as const;
+
 export function lookButtonHtml(cosmetics: OwnCosmetics): string {
   const names = COSMETIC_KINDS.flatMap(kind => cosmetics.owned.find(c => c.id === cosmetics.worn[kind])?.name ?? []);
   const detail = names.length > 0 ? names.join(', ') : 'Dyes, companions, titles and badges';
@@ -108,9 +110,9 @@ export class LookWindow {
     const picked = choices.find(({ cosmetic }) => cosmetic.id === pickedId);
     const none = `<button type="button" class="look-tile look-tile-none" data-cosmetic-kind="${kind}" data-cosmetic-id="" aria-pressed="${wornId === ''}" aria-label="${label}: None">None</button>`;
     return `<section class="look-kind" data-kind="${kind}">
-      <h3>${plural}</h3>
+      <h2>${plural}${worn[kind] ? ` <span class="look-wearing">Wearing ${escapeHtml(owned.find(({ id }) => id === wornId)?.name ?? '')}</span>` : ''}</h2>
       ${choices.length === 0 ? '' : `<div class="look-tiles">${none}${choices.map(choice => tileHtml(choice, wornId, pickedId)).join('')}</div>`}
-      ${picked ? `<p class="look-about">${aboutHtml(picked)}</p>` : ''}
+      ${picked && (pickedId !== wornId || picked.cosmetic.description) ? `<p class="look-about">${aboutHtml(picked)}</p>` : ''}
       ${hasMore ? `<p class="look-more">${choices.length > 0 ? 'Others are not found yet.' : 'Not found yet.'}</p>` : ''}
     </section>`;
   }
@@ -121,7 +123,8 @@ function tileHtml({ cosmetic, shop }: Choice, wornId: string, pickedId: string):
   const swatch = cosmeticSwatchHtml(cosmetic) || escapeHtml(name);
   const state = shop === undefined ? ` aria-pressed="${id === wornId}"` : ' data-locked';
   const label = shop === undefined ? name : `${name}, not yours yet, sold at ${shop}`;
-  return `<button type="button" class="look-tile" data-cosmetic-kind="${kind}" data-cosmetic-id="${escapeHtml(id)}"${state}${id === pickedId ? ' data-picked' : ''} aria-label="${escapeHtml(label)}">${swatch}</button>`;
+  const mark = shop !== undefined ? 'locked' : id === wornId ? 'worn' : null;
+  return `<button type="button" class="look-tile" data-cosmetic-kind="${kind}" data-cosmetic-id="${escapeHtml(id)}"${state}${id === pickedId ? ' data-picked' : ''} aria-label="${escapeHtml(label)}">${swatch}${mark ? `<span class="look-mark" aria-hidden="true">${MARKS[mark]}</span>` : ''}</button>`;
 }
 
 function aboutHtml({ cosmetic, shop }: Choice): string {

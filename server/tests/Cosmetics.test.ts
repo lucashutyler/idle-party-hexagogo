@@ -95,6 +95,15 @@ describe('wearing cosmetics', () => {
     expect(listed().look).toBeUndefined();
   });
 
+  it('names the dye and companion worn, and not one content lost', () => {
+    expect(session.getWornNames()).toBeUndefined();
+    for (const id of ['moss', 'fox', 'early']) session.grantCosmetic(id);
+    session.setCosmetics({ dye: 'moss', companion: 'fox', title: 'early' });
+    expect(session.getWornNames()).toEqual({ dye: 'Moss', companion: 'Fox' });
+    delete cosmetics.moss;
+    expect(session.getWornNames()).toEqual({ companion: 'Fox' });
+  });
+
   it('changes all it was asked to or nothing', () => {
     session.grantCosmetic('moss');
     expect(session.setCosmetics({ dye: 'moss', companion: 'fox' })).not.toBeNull();

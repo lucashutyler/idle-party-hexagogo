@@ -1,5 +1,5 @@
 import type { TileClickInfo } from './ThreeWorldMap';
-import type { ForecastResult, PartyAutoRetreatInfo, AutoRetreatPct } from '@idle-party-rpg/shared';
+import type { ForecastResult, PartyAutoRetreatInfo, AutoRetreatPct, PlayerLook } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
 import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, questPipClass } from './RoomActions';
 import type { RoomAction } from './RoomActions';
@@ -10,6 +10,7 @@ import { renderAssetImg, roomBackdropUrls } from './assets';
 import { watchOverflow } from './scrollHint';
 import { deferWhilePressed, setHtml } from './render';
 import { WANTS_PARTY_TEXT, playerBadgesHtml, taggedNameHtml } from './guildTag';
+import { lookBadgeHtml, lookTitleHtml } from './look';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
@@ -31,7 +32,7 @@ export type RoomForecastState =
 /** Returns what to show for a room's forecast right now (requesting it when needed). */
 export type RoomForecastProvider = (tileId: string) => RoomForecastState;
 
-interface PartyBoxMember { username: string; className?: string; guildTag?: string; wantsParty?: boolean; mentor?: boolean }
+interface PartyBoxMember { username: string; className?: string; guildTag?: string; wantsParty?: boolean; mentor?: boolean; look?: PlayerLook }
 
 /** The full room card: your own room with its actions, or another room's contents behind the sheet's Details. */
 export class RoomView {
@@ -519,7 +520,7 @@ export class RoomView {
     const tiles = members.map(p => `
       <div class="room-party-member" data-username="${this.escapeHtml(p.username)}">
         <span class="room-party-member-icon">${RoomView.classIcon(p.className)}</span>
-        <span class="room-party-member-name">${taggedNameHtml(p.username, p.guildTag)}</span>
+        <span class="room-party-member-name">${taggedNameHtml(p.username, p.guildTag)}${lookBadgeHtml(p.look)}${lookTitleHtml(p.look)}</span>
         ${playerBadgesHtml(p)}
         ${p.wantsParty ? `<span class="wants-party-tag">${WANTS_PARTY_TEXT}</span>` : ''}
       </div>

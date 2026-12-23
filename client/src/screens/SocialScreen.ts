@@ -13,7 +13,7 @@ import { openGuildManage } from '../ui/GuildManageWindow';
 import { openGuildProgress } from '../ui/GuildProgressWindow';
 import { canCancelGuildEvent, guildEventHtml, openGuildEventForm, unansweredGuildEvents } from '../ui/guildEvents';
 import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, mentorOf, playerBadgesHtml, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
-import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, rosterLookOf } from '../ui/look';
+import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, rosterLookOf, wornNamesHtml } from '../ui/look';
 import { placeText } from '../ui/playerPlace';
 import { openGuildFinder } from '../ui/GuildFinder';
 import { openGuildWar } from '../ui/GuildWarWindow';
@@ -3028,7 +3028,8 @@ export class SocialScreen implements Screen {
         <div class="profile-equip-col profile-equip-left">${leftSlotsHtml}</div>
         <div class="profile-equip-figure profile-portrait"${dyeAttrs(profile.look)}>${portraitHtml}${companionHtml(profile.look)}</div>
         <div class="profile-equip-col profile-equip-right">${rightSlotsHtml}</div>
-      </div>`;
+      </div>
+      ${wornNamesHtml(profile.wornNames)}`;
 
 
     // Skills section — slots come from the PROFILE player's class schedule;
@@ -3080,7 +3081,7 @@ export class SocialScreen implements Screen {
         <span class="profile-level">Lv ${profile.level}</span>
         <button type="button" class="social-modal-close profile-close-btn" aria-label="Close">✕</button>
       </div>
-      <div class="player-profile-body">
+      <div class="player-profile-body" tabindex="0" role="group" aria-label="Profile">
         ${lookTitleHtml(profile.look)}
         <div class="profile-class">${this.escapeHtml(profile.className)} ${playerBadgesHtml(profile)}</div>
         <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}${profile.guildLevel === undefined ? '' : ` · Guild level ${profile.guildLevel}`}` : 'No Guild'}</div>

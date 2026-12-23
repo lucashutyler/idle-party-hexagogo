@@ -1,6 +1,6 @@
 import { isJsonObject } from '../JsonFiles.js';
-import { COSMETIC_KINDS, isSoldCosmetic, lookOf } from '@idle-party-rpg/shared';
-import type { ClientSetCosmeticsMessage, CosmeticDefinition, CosmeticKind, OwnCosmetics, PlayerCosmetics, PlayerLook, PricedShopCosmetic } from '@idle-party-rpg/shared';
+import { COSMETIC_KINDS, isSoldCosmetic, lookOf, wornNames } from '@idle-party-rpg/shared';
+import type { ClientSetCosmeticsMessage, CosmeticDefinition, CosmeticKind, OwnCosmetics, PlayerCosmetics, PlayerLook, PricedShopCosmetic, WornNames } from '@idle-party-rpg/shared';
 
 type CosmeticOf = (id: string) => CosmeticDefinition | undefined;
 type Worn = Partial<Record<CosmeticKind, string>>;
@@ -57,6 +57,10 @@ export class Wardrobe {
 
   look(cosmeticOf: CosmeticOf): PlayerLook | undefined {
     return lookOf(this.worn, cosmeticOf);
+  }
+
+  names(cosmeticOf: CosmeticOf): WornNames | undefined {
+    return wornNames(this.worn, cosmeticOf);
   }
 
   /** Dyes and companions go with the gold that bought them. Titles and badges were earned, and stay. */

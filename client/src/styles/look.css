@@ -130,9 +130,16 @@
   flex-direction: column;
   gap: 14px;
 }
-.look-kind h3 {
+.look-kind h2 {
   margin: 0 0 6px;
   font-size: var(--fs-md);
+}
+.look-wearing {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .look-tiles {
   display: flex;
@@ -140,6 +147,7 @@
   gap: 6px;
 }
 button.look-tile {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -177,6 +185,22 @@ button.look-tile[data-locked] {
 .look-tile[data-locked] .cosmetic-swatch {
   opacity: 0.45;
 }
+.look-mark {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--outline);
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+}
 button.look-tile:focus-visible {
   outline: 2px solid var(--text-1);
   outline-offset: 2px;
@@ -186,6 +210,15 @@ button.look-tile:focus-visible {
   font-size: var(--fs-sm);
   line-height: 1.35;
   color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.look-worn {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  text-align: center;
   overflow-wrap: anywhere;
 }
 
