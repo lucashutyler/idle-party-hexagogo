@@ -23,6 +23,7 @@ import {
   isEmptyWorldEdit,
   ANALYTICS_RANGES,
   OUTCOME_MIN_FIGHTS,
+  hasHomes,
 } from '@idle-party-rpg/shared';
 import type {
   CubeCoord,
@@ -1152,7 +1153,7 @@ export class MapTab implements Tab {
       glyph(layer, text, dx, dy);
     };
     spareGlyph('inns', def.inn ? ROOM_ICONS.inn : null);
-    spareGlyph('homes', def.homePlanIds?.length ? ROOM_ICONS.homes : null);
+    spareGlyph('homes', hasHomes(def, content?.tileTypes?.[def.type]) ? ROOM_ICONS.homes : null);
     spareGlyph('harvest', def.harvest === 'none' ? '🚫' : def.harvest && (def.harvest.icon ?? ROOM_ICONS.harvest));
   }
 
@@ -1285,7 +1286,8 @@ export class MapTab implements Tab {
     const isStart = !!startTile && startTile.col === tile.col && startTile.row === tile.row;
     const tileTypeDefs = content ? Object.values(content.tileTypes ?? {}) : [];
     const tileTypeDef = content?.tileTypes?.[tile.type];
-    const homePlans = Object.values(content?.homePlans ?? {}).sort((a, b) => a.name.localeCompare(b.name));
+    const isHall = tileTypeDef?.guildHall === true;
+    const homePlans = Object.values(content?.homePlans ?? {}).filter(plan => (plan.kind === 'guild') === isHall || tile.homePlanIds?.includes(plan.id)).sort((a, b) => a.name.localeCompare(b.name));
     const isTraversable = tileTypeDef ? tileTypeDef.traversable : (TILE_CONFIGS[tile.type as TileType]?.traversable ?? false);
     const readOnly = ctx.isReadOnly();
     const disabled = readOnly ? ' disabled' : '';
@@ -1391,12 +1393,12 @@ export class MapTab implements Tab {
         </label>
         <div class="admin-form-hint">Inns share a notice board for finding a party. Players can also make one their town, where Return to town and town portals lead.</div>
         <fieldset class="admin-form-fieldset" id="sidebar-homes">
-          <legend>Homes</legend>
+          <legend>${isHall ? 'Floors for the guild hall' : 'Homes'}</legend>
           ${homePlans.length > 0 ? homePlans.map(plan => `<label class="admin-form-checkbox">
             <input type="checkbox" value="${escapeHtml(plan.id)}" ${tile.homePlanIds?.includes(plan.id) ? 'checked' : ''}${disabled}>
             ${escapeHtml(plan.name)}
           </label>`).join('') : ''}
-          <div class="admin-form-hint">${homePlans.length > 0 ? `Players can move into these here, and visit each other. At most ${MAX_ROOM_HOME_PLANS}.` : 'Add a home on the Homes tab first.'}</div>
+          <div class="admin-form-hint">${homePlans.length > 0 ? `${isHall ? 'Guilds can lay these here, with gold from their bank.' : 'Players can move into these here, and visit each other.'} At most ${MAX_ROOM_HOME_PLANS}.` : isHall ? 'Add a floor for guild halls on the Homes tab first.' : 'Add a home on the Homes tab first.'}</div>
         </fieldset>
         <label>Fight effects
           <select id="sidebar-effects-mode"${disabled}>

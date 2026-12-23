@@ -1,11 +1,12 @@
-import { DEFAULT_HOME_VISITORS, MAX_HOME_PIECES, countPieces, fitsInHome } from '@idle-party-rpg/shared';
+import { DEFAULT_HOME_VISITORS, MAX_HOME_PIECES, countPieces } from '@idle-party-rpg/shared';
 import type {
   HomeEdit, HomeHereRow, HomePlanDefinition, HomeState, HomeVisitors, ItemDefinition, OwnHome, PlayerProfileMessage, ServerHomeInvitedMessage, ServerHomeViewMessage,
   ServerHomesMessage, ServerStateMessage, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../ContentStore.js';
-import { homeRooms, isFurniture } from '../HomeContent.js';
-import { settleHome, sized, unstore } from '../HomeKeeping.js';
+import { homeRooms, planOfKind } from '../HomeContent.js';
+import { editFloor, settleHome } from '../HomeKeeping.js';
+import type { PieceSource } from '../HomeKeeping.js';
 import type { PlayerSession } from '../PlayerSession.js';
 import { renameInSet, renameMapKey, renamed } from '../UsernameKeyed.js';
 import type { UsernameKeyed } from '../UsernameKeyed.js';
@@ -21,8 +22,6 @@ export const TOO_MANY_HOME_EDITS = "You've changed your home a lot. Wait a minut
 export const TOO_MANY_HOME_VISITS = "You've visited a lot of homes. Wait a minute.";
 export const TOO_MANY_HOME_INVITES = "You've sent a lot of invites. Try again in a few minutes.";
 const NO_HOME = "You don't have a home yet.";
-const NOTHING_THERE = 'Nothing stands there any more.';
-const NO_ROOM_THERE = "It doesn't fit there.";
 const STORED_TOO_FULL = `Your home already stores more than ${MAX_HOME_PIECES} pieces. Place some or put them in your bags first.`;
 
 function tryTake(limits: RequestLimiter, username: string): boolean {
@@ -78,7 +77,7 @@ export class Homes implements UsernameKeyed {
   ownHome(username: string): ServerStateMessage['home'] {
     const home = this.homeOf(username);
     if (!home) return undefined;
-    const name = this.world.content.getHomePlan(home.planId)?.name;
+    const name = this.planOf(home)?.name;
     return name === undefined ? {} : { name };
   }
 
@@ -125,7 +124,7 @@ export class Homes implements UsernameKeyed {
     const home = this.homeOf(username);
     if (!session || !home) return NO_HOME;
     if (!tryTake(this.editLimits, username)) return TOO_MANY_HOME_EDITS;
-    const refusal = this.apply(session, home, edit);
+    const refusal = editFloor(home, this.planOf(home), edit, id => this.world.content.getItem(id), this.bagsOf(session));
     if (refusal === null) this.changed(username);
     return refusal;
   }
@@ -188,49 +187,22 @@ export class Homes implements UsernameKeyed {
     for (const owner of new Set([...this.visits.values(), ...this.watching])) this.repaint(owner);
   }
 
-  private apply(session: HomeSession, home: HomeState, edit: HomeEdit): string | null {
-    const { content } = this.world;
-    const itemOf = (id: string) => content.getItem(id);
-    const plan = content.getHomePlan(home.planId);
-    if (edit.op === 'unstore') {
-      const stack = home.stored.find(({ itemId }) => itemId === edit.itemId);
-      const item = content.getItem(edit.itemId);
-      if (!stack || !item) return "That isn't stored any more.";
-      let taken = 0;
-      while (taken < stack.quantity && session.takeFromBank(edit.itemId, 1)) taken++;
-      if (taken === 0) return `Your bags have no room for another ${item.name}.`;
-      unstore(home.stored, edit.itemId, taken);
-      return null;
-    }
-    if (!plan) return "This home isn't there any more.";
-    if (edit.op === 'place') {
-      const item = content.getItem(edit.itemId);
-      if (!item || !isFurniture(item)) return "That isn't furniture.";
-      if (home.placed.length >= MAX_HOME_PIECES) return `A home holds at most ${MAX_HOME_PIECES} pieces.`;
-      if (!fitsInHome(plan, sized(home.placed, itemOf), { col: edit.col, row: edit.row, ...item.furnishing! })) return NO_ROOM_THERE;
-      if (home.stored.some(({ itemId }) => itemId === edit.itemId)) {
-        unstore(home.stored, edit.itemId, 1);
-      } else {
-        if (countPieces(home.stored) > MAX_HOME_PIECES) return STORED_TOO_FULL;
-        const refusal = session.giveToHome(edit.itemId);
-        if (refusal) return refusal;
-      }
-      home.placed.push({ itemId: edit.itemId, col: edit.col, row: edit.row });
-      return null;
-    }
-    const index = home.placed.findIndex(({ col, row }) => col === edit.col && row === edit.row);
-    const piece = home.placed[index];
-    const item = piece && content.getItem(piece.itemId);
-    if (!item) return NOTHING_THERE;
-    const others = home.placed.filter(other => other !== piece);
-    if (edit.op === 'move') {
-      if (!fitsInHome(plan, sized(others, itemOf), { col: edit.toCol, row: edit.toRow, ...item.furnishing! })) return NO_ROOM_THERE;
-      home.placed[index] = { ...piece, col: edit.toCol, row: edit.toRow };
-      return null;
-    }
-    if (!session.takeFromBank(piece.itemId, 1)) return `Your bags have no room for another ${item.name}.`;
-    home.placed = others;
-    return null;
+  private bagsOf(session: HomeSession): PieceSource {
+    const itemOf = (id: string) => this.world.content.getItem(id);
+    return {
+      place: 'home',
+      takeOne: itemId => session.giveToHome(itemId),
+      putBack: (itemId, most) => {
+        let taken = 0;
+        while (itemOf(itemId) && taken < most && session.takeFromBank(itemId, 1)) taken++;
+        return taken;
+      },
+      noRoomFor: itemId => {
+        const item = itemOf(itemId);
+        return item ? `Your bags have no room for another ${item.name}.` : "That isn't in the game right now.";
+      },
+      storedTooFull: STORED_TOO_FULL,
+    };
   }
 
   private homeOf(username: string): HomeState | undefined {
@@ -241,8 +213,12 @@ export class Homes implements UsernameKeyed {
 
   private settle(home: HomeState): void {
     const { content } = this.world;
-    settleHome(home, content.getHomePlan(home.planId), id => content.getItem(id));
+    settleHome(home, this.planOf(home), id => content.getItem(id));
     this.settled.set(home, content.contentEpoch);
+  }
+
+  private planOf({ planId }: HomeState): HomePlanDefinition | undefined {
+    return planOfKind(this.world.content, planId, 'player');
   }
 
   private plansAt(username: string): readonly HomePlanDefinition[] {
@@ -301,7 +277,7 @@ export class Homes implements UsernameKeyed {
 
   private repaintVisitors(owner: string): void {
     const home = this.homeOf(owner);
-    const plan = home && this.world.content.getHomePlan(home.planId);
+    const plan = home && this.planOf(home);
     if (!home || !plan) return;
     const { id, name, cols, rows, blocked } = plan;
     for (const [visitor, visited] of this.visits) {
@@ -326,7 +302,7 @@ export class Homes implements UsernameKeyed {
   }
 
   private ownView(username: string, home: HomeState): OwnHome {
-    const plan = this.world.content.getHomePlan(home.planId);
+    const plan = this.planOf(home);
     const room = this.addressFor(username, home);
     return {
       ...(plan ? { plan } : {}),
@@ -343,7 +319,7 @@ export class Homes implements UsernameKeyed {
     return [...new Set(this.world.friendsAndGuildmates(username))].filter(owner => this.canVisit(username, owner)).sort((a, b) => a.localeCompare(b)).map(owner => {
       const session = this.world.session(owner)!;
       const className = session.getClassName();
-      return { username: owner, ...(className ? { className } : {}), level: session.getLevel(), planName: this.world.content.getHomePlan(session.getHome()!.planId)!.name };
+      return { username: owner, ...(className ? { className } : {}), level: session.getLevel(), planName: this.planOf(session.getHome()!)!.name };
     });
   }
 

@@ -170,7 +170,7 @@ const TILE_INPUT_SHAPE = {
   }).optional()
     .describe('Makes the room an inn, such as {open: true, name: "The Lantern"}. Players there read and post on the notice board for finding a party, which all inns share. They can also make it their town, where Return to town and town portals lead. Needs a walkable room.'),
   homePlanIds: z.array(z.string().min(1)).min(1).max(MAX_ROOM_HOME_PLANS).optional()
-    .describe('Ids of the homePlans entries players can move into here, such as ["example_attic"]. The room is the address: players live and visit there, and one plan can be in several rooms. Needs a walkable room that is no guild hall.'),
+    .describe('Ids of homePlans entries this room has, such as ["example_attic"]. Needs a walkable room. Plans of kind \'player\' are homes, not allowed in a guild hall: the room is the address, where players live and visit, and one plan can be in several rooms. In a guild hall only plans of kind \'guild\', the floors guilds can lay there.'),
   effects: z.union([z.literal('none'), z.array(ROOM_EFFECT_SCHEMA).max(MAX_ROOM_EFFECTS)]).optional()
     .describe('Small changes to fights in this room, in place of its tile type\'s effects; \'none\' only takes those away. See the tileTypes schema for the caps.'),
   harvest: z.union([z.literal('none'), HARVEST_SCHEMA]).optional()

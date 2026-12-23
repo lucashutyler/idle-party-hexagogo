@@ -210,6 +210,13 @@ describe('waypoints', () => {
   });
 });
 
+it('offers a look around instead of homes in a guild hall, once there is something to see', () => {
+  const inHall = { ...lookups, getTileTypeDef: () => ({ guildHall: true }) };
+  expect(getRoomActions({ type: 'hall', homePlanIds: ['oak'] }, inHall)).toEqual([]);
+  const [look] = getRoomActions({ type: 'hall', homePlanIds: ['oak'] }, { ...inHall, hasHallFloor: () => true });
+  expect([look.kind, actionLabel(look), actionShortLabel(look)]).toEqual(['hall', 'Look around', 'Look']);
+});
+
 it('offers homes only in a room that has some', () => {
   expect(getRoomActions({ homePlanIds: ['loft'] }, lookups)).toMatchObject([{ kind: 'homes', icon: '🏠', name: 'Homes' }]);
   expect(getRoomActions({ homePlanIds: [] }, lookups)).toEqual([]);

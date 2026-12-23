@@ -85,7 +85,8 @@ describe('the homes window', () => {
 
   it('places furniture from the bags by a tap on a square', () => {
     const w = open(stateWith({ table: 2, gem: 1 }));
-    w.answer(page({ mine: own() }));
+    w.answer(page({ mine: own(), plans: [PLAN, HUT] }));
+    expect(document.querySelectorAll('[data-square="1,2"]')).toHaveLength(1);
     expect(text()).toContain('2 in your bags');
     expect(text()).not.toContain('Gem');
     press('pick');

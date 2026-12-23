@@ -1,4 +1,4 @@
-import { DEFAULT_MAP_ID, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, buildRouteIndex, emotesFor, getSlotSchedule, innOf, isTileTraversable } from '@idle-party-rpg/shared';
+import { DEFAULT_MAP_ID, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, buildRouteIndex, emotesFor, getSlotSchedule, hasHomes, innOf, isTileTraversable } from '@idle-party-rpg/shared';
 import type { WorldTileDefinition, WorldMapMeta, TileTypeDefinition, NpcDefinition, DungeonDefinition, ShopSummary, SkillDefinition, SkillSlot, SkillContent, ClassName, TileType, RouteIndex, EmoteDefinition, EmoteUse, FactionDefinition } from '@idle-party-rpg/shared';
 import type { LevelBand } from '../ui/roomLevels';
 
@@ -357,7 +357,10 @@ export class WorldCache {
 
   /** Whether the player has found a room with homes, on any map. */
   hasFoundHomes(): boolean {
-    return [...this.foundRoomIds].some(id => this.tilesByGuid.get(id)?.homePlanIds?.length);
+    return [...this.foundRoomIds].some((id) => {
+      const room = this.tilesByGuid.get(id);
+      return room !== undefined && hasHomes(room, this.tileTypeDefs.get(room.type));
+    });
   }
 
   hasGuildHall(): boolean {

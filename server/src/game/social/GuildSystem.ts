@@ -11,7 +11,7 @@ import type {
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm, hasBlockedTermInText } from '../../auth/nameFilter.js';
 import { looksLikeStaffTag } from '../../auth/reservedUsernames.js';
 import { renameFields } from '../UsernameKeyed.js';
-import { bankHoldsAnything } from './GuildStore.js';
+import { bankHoldsAnything, hallHoldsAnything } from './GuildStore.js';
 import type { GuildStore, GuildData, GuildInvite, RemovedGuildMessage } from './GuildStore.js';
 
 /** Written with the guild's own name as the actor, which a player may share. */
@@ -41,6 +41,7 @@ export const GUILD_NOT_TAKING_APPLICATIONS = 'That guild isn\'t taking applicati
 /** Also the answer when a block hides the application from the member, or the applicant is gone. */
 export const GUILD_APPLICATION_NOT_FOUND = 'That application is no longer open.';
 export const GUILD_BANK_NOT_EMPTY = 'You\'re the last member, so the guild closes when you leave. Take everything out of the guild bank first.';
+export const GUILD_HALL_NOT_EMPTY = 'You\'re the last member, so the guild closes when you leave. Put the guild hall\'s furniture in the guild bank first.';
 export const GUILD_MESSAGE_NOT_FOUND = 'That message can\'t be removed.';
 
 /** How long the text of a removed message is kept for reports. */
@@ -56,6 +57,7 @@ export const RANK_REFUSALS: Readonly<Record<GuildPermission, string>> = {
   moderate_chat: 'Your guild rank can\'t moderate guild chat.',
   events: 'Your guild rank can\'t plan events.',
   war: 'Your guild rank can\'t pick teams for guild rooms.',
+  hall: 'Your guild rank can\'t furnish the guild hall.',
 };
 
 /**
@@ -443,6 +445,7 @@ export class GuildSystem {
 
     guild.info = { ...guild.info, permissions: parsed, joinRank };
     guild.knowsWarPermission = true;
+    guild.knowsHallPermission = true;
     this.record(guild, { kind: 'permissions', actor: leader });
     return guild;
   }
@@ -452,6 +455,7 @@ export class GuildSystem {
     const guild = this.store.findByMember(username);
     if (!guild) return NOT_IN_A_GUILD;
 
+    if (guild.members.length === 1 && hallHoldsAnything(guild)) return GUILD_HALL_NOT_EMPTY;
     if (guild.members.length === 1 && bankHoldsAnything(guild)) return GUILD_BANK_NOT_EMPTY;
 
     this.dropMember(guild, username);

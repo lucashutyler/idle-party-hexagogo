@@ -14,7 +14,7 @@ import {
   MAX_ARENA_TOURNAMENTS, MAX_TOURNAMENT_ROUND_MINUTES, MIN_ARENA_ROUND_MINUTES, MIN_ARENA_TEAM, MIN_TOURNAMENT_ROUND_MINUTES,
   MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS, MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MAX_SEASON_DAYS, MIN_SEASON_DAYS, SEASON_BOARD_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
-  HOME_COLS, HOME_ROWS, MAX_FURNISHING_SIZE, MAX_HOME_PLAN_DESCRIPTION, MAX_HOME_PLAN_NAME, MAX_HOME_PRICE, MAX_ROOM_HOME_PLANS,
+  HOME_COLS, HOME_PLAN_KINDS, HOME_ROWS, MAX_FURNISHING_SIZE, MAX_HOME_PLAN_DESCRIPTION, MAX_HOME_PLAN_NAME, MAX_HOME_PRICE, MAX_ROOM_HOME_PLANS,
   MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_EFFECT_KINDS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
@@ -702,18 +702,18 @@ const sharedComponents = {
     },
     HomePlanDefinition: {
       type: 'object',
-      description: 'A floor a player can have as their home. Rooms name it in homePlanIds. Unknown fields are refused.',
+      description: 'A floor furniture stands on: a home for a player, or the floor of a guild hall. Rooms name it in homePlanIds. Unknown fields are refused.',
       additionalProperties: false,
       required: ['id', 'name', 'description', 'kind', 'cols', 'rows', 'price'],
       properties: {
         id: { type: 'string', maxLength: 60, example: 'example_attic', description: 'Keep it once live: saves hold it' },
         name: { type: 'string', maxLength: MAX_HOME_PLAN_NAME },
         description: { type: 'string', maxLength: MAX_HOME_PLAN_DESCRIPTION },
-        kind: { type: 'string', enum: ['player'] },
+        kind: { type: 'string', enum: [...HOME_PLAN_KINDS], description: "'player' = a home; 'guild' = a floor for guild halls" },
         cols: { type: 'integer', minimum: HOME_COLS.min, maximum: HOME_COLS.max },
         rows: { type: 'integer', minimum: HOME_ROWS.min, maximum: HOME_ROWS.max },
-        price: { type: 'integer', minimum: 0, maximum: MAX_HOME_PRICE, description: 'Gold, paid each time a player moves in. 0 = free' },
-        requiredLevel: { type: 'integer', minimum: 1 },
+        price: { type: 'integer', minimum: 0, maximum: MAX_HOME_PRICE, description: 'Gold, paid each time a player moves in, or from the guild bank each time a guild lays it. 0 = free' },
+        requiredLevel: { type: 'integer', minimum: 1, description: "The player's level, or the guild's for kind 'guild'" },
         blocked: {
           type: 'array', description: 'Squares nothing fits on. At least one square stays free',
           items: { type: 'object', additionalProperties: false, required: ['col', 'row'], properties: { col: { type: 'integer', minimum: 0 }, row: { type: 'integer', minimum: 0 } } },
@@ -876,7 +876,7 @@ const sharedComponents = {
         },
         homePlanIds: {
           type: 'array', minItems: 1, maxItems: MAX_ROOM_HOME_PLANS, items: { type: 'string' },
-          description: 'Homes players can move into here. Needs a walkable room that is no guild hall. Absent = none.',
+          description: "Homes players can move into here, or in a guild hall (plans of kind 'guild' only) the floors guilds can lay. Needs a walkable room. Absent = none.",
         },
         transitions: {
           type: 'array',

@@ -170,6 +170,55 @@ describe('checks', () => {
   });
 });
 
+describe('floors for guild halls', () => {
+  const HALL_TYPE = { id: 'probe_hall', name: 'Probe Hall', icon: 'H', color: '#556688', traversable: true, guildHall: true };
+  const floor = (changes: Json = {}) => plan({ id: 'probe_floor', name: 'Probe Floor', kind: 'guild', ...changes });
+  const problems = async () => (await inDraft('validate_draft')).problems.join('\n');
+
+  it('go through the MCP server, and only into guild halls', async () => {
+    const { HALL_PLAN_EXAMPLE } = await import('../src/mcp/homePlanExample.js');
+    const sheet = await use('get_content_schema', { type: 'homePlans' });
+    expect(sheet.guildExample).toEqual(HALL_PLAN_EXAMPLE);
+    expect(await upsert('homePlans', HALL_PLAN_EXAMPLE as never)).toMatchObject({ success: true });
+    expect((await upsert('homePlans', floor({ kind: 'town' }))).error).toContain("'player' or 'guild'");
+    await upsert('homePlans', floor());
+    await upsert('homePlans', plan());
+    expect(await inDraft('get_content', { type: 'homePlans', id: 'probe_floor' })).toMatchObject(floor());
+    await upsertRoom({ homePlanIds: ['probe_floor'] });
+    expect(await problems()).toContain("is no guild hall, so it can't have home plan 'probe_floor'");
+    expect(await upsert('tileTypes', HALL_TYPE)).toMatchObject({ success: true });
+    await upsertRoom({ type: 'probe_hall', homePlanIds: ['probe_floor'] });
+    expect(await problems()).toBe('');
+    await upsertRoom({ type: 'probe_hall', homePlanIds: ['probe_floor', 'probe_loft'] });
+    expect(await problems()).toContain("is a guild hall, so it can't have home plan 'probe_loft'");
+  });
+
+  it('get advice when no guild can reach the level', async () => {
+    await upsert('homePlans', floor({ requiredLevel: 2 }));
+    await upsert('homePlans', plan({ requiredLevel: 2 }));
+    expect((await findContentAdvice(await snapshot())).find(({ rule }) => rule === 'hall-plan-too-high')?.ids).toEqual(['probe_floor']);
+  });
+
+  it('are refused in the live game where they would be out of place', async () => {
+    const { contentStore } = server.loop;
+    const before = contentStore.toSnapshot() as ContentSnapshot;
+    const live = async (path: string, body: Json) => {
+      const res = await server.request('PUT', `/api/admin/${path}`, body);
+      return res.status === 200 ? 'ok' : String((await res.json() as Json).error);
+    };
+    expect(await live('home-plans/probe_floor', floor())).toBe('ok');
+    expect(await live('home-plans/probe_loft', plan())).toBe('ok');
+    expect(await live('world/tile', { ...room, homePlanIds: ['probe_floor'] })).toContain('is no guild hall');
+    expect(await live('world/tile', { ...room, homePlanIds: ['probe_loft'] })).toBe('ok');
+    expect(await live('home-plans/probe_loft', plan({ kind: 'guild' }))).toContain("Room 'Mill Lane' is no guild hall");
+    expect(await live('tile-types/probe_hall', HALL_TYPE)).toBe('ok');
+    expect(await live('world/tile', { ...room, type: 'probe_hall', homePlanIds: ['probe_loft'] })).toContain('is a guild hall');
+    expect(await live('world/tile', { ...room, type: 'probe_hall', homePlanIds: ['probe_floor'] })).toBe('ok');
+    expect(await live('tile-types/probe_hall', { ...HALL_TYPE, guildHall: undefined })).toContain('is no guild hall');
+    await contentStore.replaceAll(before);
+  });
+});
+
 describe('over REST', () => {
   const put = (homePlanIds: unknown, draft = true) => server.request('PUT', `/api/admin/world/tile${draft ? `?versionId=${versionId}` : ''}`, { ...room, homePlanIds });
 

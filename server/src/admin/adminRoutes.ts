@@ -14,7 +14,7 @@ import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, furnishingProblems, homePlanCountProblem, homePlanProblems, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
-  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, guildHallRoomProblems, guildHallTypeProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
+  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, guildHallRoomProblems, guildHallTypeProblems, homePlanKindProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
@@ -29,6 +29,7 @@ import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRol
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
 import { hallTypeRoomProblems, isGuildHall } from '../game/GuildHalls.js';
+import { changedHomePlanKindProblems } from '../game/HomeContent.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
 import { arenaProblemsIn } from '../game/ArenaContent.js';
@@ -655,6 +656,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       if (hall.length > 0) { res.status(400).json({ error: `${name} ${hall.join(' ')}` }); return; }
       const noPlan = roomHomes.homePlanIds?.find(id => !content.getHomePlan(id));
       if (noPlan) { res.status(400).json({ error: `There is no home plan '${noPlan}'.` }); return; }
+      const wrongKind = homePlanKindProblems(tileInput, isGuildHall(content, tileInput), id => content.getHomePlan(id));
+      if (wrongKind.length > 0) { res.status(400).json({ error: `${name} ${wrongKind.join(' ')}` }); return; }
       const result = await content.addOrUpdateTile({ id: '', ...tileInput });
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       const relocated = rebuildGrid();
@@ -1809,6 +1812,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const plans = content.getAllHomePlans();
     const tooMany = content.getHomePlan(plan.id) ? null : homePlanCountProblem(Object.keys(plans).length + 1);
     const problems = [...homePlanProblems(plan), ...(tooMany ? [tooMany] : [])];
+    if (problems.length === 0) problems.push(...changedHomePlanKindProblems(content, plan));
     if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
     await content.addOrUpdateHomePlan(plan);
     res.json({ success: true, homePlans: content.getAllHomePlans() });
@@ -2164,7 +2168,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const content = getContentStore();
       const locked = lockedByStandingProblem({ tileTypes: [def] }, Object.values(content.getAllQuests()));
       if (locked) { res.status(400).json({ error: locked }); return; }
-      const roomProblems = def.guildHall ? hallTypeRoomProblems(content, tileTypeId) : [];
+      const roomProblems = hallTypeRoomProblems(content, tileTypeId, def.guildHall === true);
       if (roomProblems.length > 0) { res.status(400).json({ error: roomProblems.join(' ') }); return; }
       const wasHall = isGuildHall(content, { type: tileTypeId });
       await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);

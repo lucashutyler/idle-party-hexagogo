@@ -496,6 +496,7 @@ describe('guild files', () => {
   const OLD = {
     info: { id: 'g_old', name: 'Old Hall', leaderUsername: 'Ada', createdAt: 1, permissions: { officer: ['invite'], member: [], recruit: [] } },
     knowsWarPermission: true,
+    knowsHallPermission: true,
     members: [{ username: 'Ada', joinedAt: 1, role: 'leader' }, { username: 'Bo', joinedAt: 2, role: 'member' }],
     log: [{ at: 5, kind: 'joined', actor: 'Bo' }],
   };

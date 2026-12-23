@@ -1,5 +1,5 @@
-import { HOME_COLS, HOME_ROWS, MAX_HOME_PLAN_DESCRIPTION, MAX_HOME_PLAN_NAME, MAX_HOME_PRICE, homePlanProblems, spotKey } from '@idle-party-rpg/shared';
-import type { HomePlanDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import { HOME_COLS, HOME_PLAN_KINDS, HOME_ROWS, MAX_HOME_PLAN_DESCRIPTION, MAX_HOME_PLAN_NAME, MAX_HOME_PRICE, homePlanProblems, spotKey } from '@idle-party-rpg/shared';
+import type { HomePlanDefinition, HomePlanKind, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../AdminContext';
 import type { Tab } from './Tab';
 import { deleteAdmin, escapeHtml, escapeValue, putAdmin } from '../api';
@@ -8,13 +8,16 @@ import { openModal } from '../components/Modal';
 
 type HomePlansReply = { homePlans: Record<string, HomePlanDefinition> };
 
+const KIND_LABELS: Readonly<Record<HomePlanKind, string>> = { player: 'Home for a player', guild: 'Floor for guild halls' };
+
 const NEW_PLAN: Omit<HomePlanDefinition, 'id'> = { name: '', description: '', kind: 'player', cols: 6, rows: 4, price: 500 };
 
 function rowHtml(plan: HomePlanDefinition, rooms: readonly WorldTileDefinition[], readOnly: boolean): string {
   const problems = homePlanProblems(plan);
   const id = escapeHtml(String(plan.id));
   const places = rooms.filter(({ homePlanIds }) => homePlanIds?.includes(plan.id)).map(({ name }) => name);
-  const cells = problems.length > 0 ? `<td colspan="4">${escapeHtml(problems.join(' '))}</td>` : `
+  const cells = problems.length > 0 ? `<td colspan="5">${escapeHtml(problems.join(' '))}</td>` : `
+        <td>${KIND_LABELS[plan.kind]}</td>
         <td>${plan.cols} × ${plan.rows}</td>
         <td>${plan.price.toLocaleString()}</td>
         <td>${plan.requiredLevel ?? ''}</td>
@@ -45,10 +48,10 @@ export class HomePlansTab implements Tab {
           <h2>Homes <span class="admin-count-badge">${plans.length}</span></h2>
           ${readOnly ? '' : '<button type="button" class="admin-btn" id="hp-add">+ Add Home</button>'}
         </div>
-        <p class="admin-form-hint">A floor players can move onto and furnish. Offer it in a room on the Map Editor: that room is its address. Furniture is any item with the use Furniture, on the Items tab. Homes give players no bonus.</p>
+        <p class="admin-form-hint">A floor players can move onto and furnish. Offer it in a room on the Map Editor: that room is its address. A floor for guild halls goes in a guild hall room, and guilds lay it with gold from their bank. Furniture is any item with the use Furniture, on the Items tab. Homes give players no bonus.</p>
         <div class="admin-table-wrap">
           <table class="admin-table">
-            <thead><tr><th>Name</th><th>Size</th><th>Gold</th><th>Level</th><th>Rooms</th>${readOnly ? '' : '<th>Actions</th>'}</tr></thead>
+            <thead><tr><th>Name</th><th>For</th><th>Size</th><th>Gold</th><th>Level</th><th>Rooms</th>${readOnly ? '' : '<th>Actions</th>'}</tr></thead>
             <tbody>${plans.map(plan => rowHtml(plan, content.world.tiles, readOnly)).join('')}</tbody>
           </table>
         </div>
@@ -72,11 +75,12 @@ export class HomePlansTab implements Tab {
       bodyHtml: `
         <label>Name<input type="text" id="hpf-name" maxlength="${MAX_HOME_PLAN_NAME}" value="${escapeHtml(String(shown.name))}"></label>
         <label>What players read<textarea id="hpf-description" rows="2" maxlength="${MAX_HOME_PLAN_DESCRIPTION}">${escapeHtml(String(shown.description))}</textarea></label>
+        <label>For<select id="hpf-kind">${HOME_PLAN_KINDS.map(kind => `<option value="${kind}"${kind === shown.kind ? ' selected' : ''}>${KIND_LABELS[kind]}</option>`).join('')}</select></label>
         <div class="admin-form-grid">
           <label>Columns<input type="number" id="hpf-cols" min="${HOME_COLS.min}" max="${HOME_COLS.max}" step="1" value="${escapeValue(shown.cols)}"></label>
           <label>Rows<input type="number" id="hpf-rows" min="${HOME_ROWS.min}" max="${HOME_ROWS.max}" step="1" value="${escapeValue(shown.rows)}"></label>
-          <label>Gold to move in<input type="number" id="hpf-price" min="0" max="${MAX_HOME_PRICE}" step="1" value="${escapeValue(shown.price)}"></label>
-          <label>Needs level (empty: none)<input type="number" id="hpf-level" min="1" step="1" value="${escapeValue(shown.requiredLevel ?? '')}"></label>
+          <label>Gold (a player's, or the guild bank's)<input type="number" id="hpf-price" min="0" max="${MAX_HOME_PRICE}" step="1" value="${escapeValue(shown.price)}"></label>
+          <label>Needs level, the player's or the guild's (empty: none)<input type="number" id="hpf-level" min="1" step="1" value="${escapeValue(shown.requiredLevel ?? '')}"></label>
         </div>
         <fieldset class="admin-form-fieldset">
           <legend>Blocked squares</legend>
@@ -123,7 +127,7 @@ export class HomePlansTab implements Tab {
 
   private async deletePlan(id: string, ctx: AdminContext): Promise<void> {
     const plan = ctx.getDisplayContent()?.homePlans?.[id];
-    if (!plan || !confirm(`Delete home "${plan.name}"? Players who live in one keep their furniture and can move elsewhere.`)) return;
+    if (!plan || !confirm(`Delete home "${plan.name}"? Players who live in one, and guilds that laid it, keep their furniture.`)) return;
     try {
       const data = await deleteAdmin<HomePlansReply>(`/api/admin/home-plans/${encodeURIComponent(id)}${ctx.versionQueryParam()}`);
       ctx.patchVersionContent({ homePlans: data.homePlans });
@@ -140,18 +144,18 @@ function floorHtml(cols: number, rows: number, blocked: ReadonlySet<string>): st
     const key = spotKey({ col, row });
     return `<input type="checkbox" value="${key}" aria-label="Column ${col + 1}, row ${row + 1}"${blocked.has(key) ? ' checked' : ''}>`;
   });
-  return `<div style="display:grid;grid-template-columns:repeat(${cols},28px);gap:4px">${cells.join('')}</div>`;
+  return `<div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,28px));gap:4px">${cells.join('')}</div>`;
 }
 
 export function readHomePlanForm(root: ParentNode, id: string): HomePlanDefinition {
-  const text = (selector: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!.value.trim();
+  const text = (selector: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(selector)!.value.trim();
   const number = (selector: string) => (text(selector) === '' ? NaN : Number(text(selector)));
   const blocked = [...root.querySelectorAll<HTMLInputElement>('#hpf-floor input:checked')].map(({ value }) => {
     const [col, row] = value.split(',').map(Number);
     return { col, row };
   });
   return {
-    id, name: text('#hpf-name'), description: text('#hpf-description'), kind: 'player',
+    id, name: text('#hpf-name'), description: text('#hpf-description'), kind: text('#hpf-kind') as HomePlanKind,
     cols: number('#hpf-cols'), rows: number('#hpf-rows'), price: number('#hpf-price'),
     ...(text('#hpf-level') ? { requiredLevel: number('#hpf-level') } : {}),
     ...(blocked.length > 0 ? { blocked } : {}),

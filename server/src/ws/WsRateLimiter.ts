@@ -41,6 +41,7 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_guild_war_history: SNAPSHOT_REQUEST,
   request_inn_board: SNAPSHOT_REQUEST,
   request_homes: SNAPSHOT_REQUEST,
+  request_guild_hall_floor: SNAPSHOT_REQUEST,
 
   play_dice: { burst: 10, perSecond: 1 },
 

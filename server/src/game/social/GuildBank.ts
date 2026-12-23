@@ -56,20 +56,26 @@ export class GuildBanks {
   }
 
   /** Call only once `depositRefusal` has passed. */
-  deposit(guild: GuildData, username: string, move: GuildBankMove): void {
+  deposit(guild: GuildData, username: string, move: GuildBankMove, kind: 'deposit' | 'from_hall' = 'deposit'): void {
     this.change(guild, move, move.amount);
-    this.record(guild, 'deposit', username, move);
+    this.record(guild, kind, username, move);
   }
 
   /** Call only once `withdrawRefusal` has passed. */
-  withdraw(guild: GuildData, username: string, move: GuildBankMove): void {
+  withdraw(guild: GuildData, username: string, move: GuildBankMove, kind: 'withdraw' | 'to_hall' = 'withdraw'): void {
     this.change(guild, move, -move.amount);
     const day = guildBankDay(this.now());
     const taken = this.takenToday(guild, username);
     const next = { username, ...taken, [move.itemId === null ? 'gold' : 'items']: taken[move.itemId === null ? 'gold' : 'items'] + move.amount };
     const others = guild.bank?.taken?.day === day ? guild.bank.taken.members.filter(m => m.username !== username) : [];
     this.bankOf(guild).taken = { day, members: [...others, next] };
-    this.record(guild, 'withdraw', username, move);
+    this.record(guild, kind, username, move);
+  }
+
+  /** Furniture for the guild's own hall, which counts towards nobody's daily limit. The bank must hold it. */
+  furnish(guild: GuildData, username: string, move: GuildBankMove): void {
+    this.change(guild, move, -move.amount);
+    this.record(guild, 'to_hall', username, move);
   }
 
   /** Puts in what fits, in `actor`'s name, and keeps the rest for `takeInHeld`. */
@@ -97,7 +103,8 @@ export class GuildBanks {
     else delete guild.warRewards;
   }
 
-  private roomFor(guild: GuildData, itemId: string | null): number {
+  /** How much more of an item, or of gold when `itemId` is null, fits. */
+  roomFor(guild: GuildData, itemId: string | null): number {
     const held = this.held(guild, itemId);
     if (itemId === null) return Math.max(0, MAX_GOLD - held);
     if (held === 0 && (guild.bank?.items.length ?? 0) >= this.guilds.limitsOf(guild).bankSlots) return 0;
@@ -122,9 +129,11 @@ export class GuildBanks {
     return this.recent(guild.bank?.log ?? []).reverse();
   }
 
-  /** Every bank stays, with nothing in it. */
+  /** Every bank stays, with nothing in it. The guild halls lose their floors and furniture. */
   emptyAll(): void {
-    for (const { bank } of this.guilds.getAll()) {
+    for (const guild of this.guilds.getAll()) {
+      delete guild.hall;
+      const { bank } = guild;
       if (!bank) continue;
       bank.gold = 0;
       bank.items = [];

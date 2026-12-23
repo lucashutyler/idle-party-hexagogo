@@ -1,3 +1,4 @@
+import { hasHomes, homePlanKindProblems } from '../src/hex/GuildHall';
 import { describe, expect, it } from 'vitest';
 import {
   MAX_HOME_PLANS, firstFreeSpot, fitsInHome, furnishingProblems, homePlanCountProblem, homePlanProblems, roomHomePlansProblems, squaresOf,
@@ -12,7 +13,7 @@ describe('homePlanProblems', () => {
   });
 
   it.each([
-    [{ kind: 'guild' }, 'kind'], [{ cols: 9 }, 'cols'], [{ cols: 2 }, 'cols'], [{ rows: 7 }, 'rows'], [{ price: -1 }, 'price'], [{ price: 1.5 }, 'price'],
+    [{ kind: 'town' }, 'kind'], [{ cols: 9 }, 'cols'], [{ cols: 2 }, 'cols'], [{ rows: 7 }, 'rows'], [{ price: -1 }, 'price'], [{ price: 1.5 }, 'price'],
     [{ name: '' }, 'name'], [{ requiredLevel: 0 }, 'requiredLevel'], [{ blocked: [{ col: 5, row: 0 }] }, 'blocked'], [{ blocked: [{ col: 0, row: 0 }, { col: 0, row: 0 }] }, 'more than once'],
     [{ blocked: 'x' }, 'blocked'], [{ bonus: 1 }, 'bonus'],
   ])('refuses %j', (changes, word) => {
@@ -67,4 +68,13 @@ describe('fitting furniture', () => {
     expect(firstFreeSpot(floor, others, table)).toEqual({ col: 0, row: 1 });
     expect(firstFreeSpot(floor, others, { width: 4, height: 3 })).toBeUndefined();
   });
+});
+
+it('keeps homes out of guild halls and their floors out of other rooms', () => {
+  const planOf = (id: string) => ({ loft: { kind: 'player' as const }, boards: { kind: 'guild' as const } })[id];
+  const room = { homePlanIds: ['loft', 'boards', 'gone'] };
+  expect(homePlanProblems(plan({ kind: 'guild' }) as never)).toEqual([]);
+  expect(homePlanKindProblems(room, true, planOf)).toEqual([expect.stringContaining("'loft'")]);
+  expect(homePlanKindProblems(room, false, planOf)).toEqual([expect.stringContaining("'boards'")]);
+  expect([hasHomes(room, undefined), hasHomes(room, { guildHall: true }), hasHomes({}, undefined)]).toEqual([true, false, false]);
 });

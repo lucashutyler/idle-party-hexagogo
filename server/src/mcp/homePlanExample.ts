@@ -13,6 +13,18 @@ export const HOME_PLAN_EXAMPLE: HomePlanDefinition = {
   blocked: [{ col: 0, row: 0 }, { col: 5, row: 0 }],
 };
 
+/** The same for a guild hall. */
+export const HALL_PLAN_EXAMPLE: HomePlanDefinition = {
+  id: 'example_long_hall',
+  name: 'Example Long Hall',
+  description: 'Swept boards, and room for one very long table.',
+  kind: 'guild',
+  cols: 8,
+  rows: 6,
+  price: 25_000,
+  requiredLevel: 3,
+};
+
 export const FURNISHING_EXAMPLE: ItemDefinition = {
   id: 'example_oak_table',
   name: 'Oak Table',

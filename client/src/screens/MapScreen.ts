@@ -53,6 +53,7 @@ import { openDungeonFinder } from '../ui/DungeonFinderWindow';
 import type { MapList } from '../ui/MapList';
 import type { MapSearch } from '../ui/MapSearch';
 import type { WorldView } from '../ui/WorldView';
+import { closeHallFloor, openHallFloor } from '../ui/openHallFloor';
 import { closeHomes, openHomes } from '../ui/openHomes';
 import type { InnWindow } from '../ui/InnWindow';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
@@ -511,6 +512,7 @@ export class MapScreen implements Screen {
     this.waypointList?.close();
     this.innWindow?.close();
     closeHomes();
+    closeHallFloor();
     if (this.viewBanner) release(this.viewBanner);
     this.unsubscribeState?.();
     this.unsubscribeState = undefined;
@@ -1228,6 +1230,8 @@ export class MapScreen implements Screen {
       getRoomLevels: def => this.worldCache.getRoomLevels(def),
       isLevelDanger: band => isLevelDanger(band, best),
       getHarvest: () => state.harvest,
+      getTileTypeDef: id => this.worldCache.getTileTypeDef(id),
+      hasHallFloor: () => !!state.guildHall?.floor,
     };
     const room = state.dungeon ? { npcId: tile.npcId, shopId: shop?.id } : { ...tile, shopId: shop?.id };
     return this.withTravelLocks(getRoomActions(room, lookups, questMarks(state)), room, state);
@@ -1252,6 +1256,11 @@ export class MapScreen implements Screen {
       case 'bind': this.bindHere(action.targetId); break;
       case 'inn': void this.openInn(); break;
       case 'homes': void openHomes(this.gameClient, { showRoom: roomId => this.openRoom(roomId) }); break;
+      case 'hall': {
+        const guildId = this.gameClient.lastState?.guildHall?.guildId;
+        if (guildId) void openHallFloor(this.gameClient, guildId);
+        break;
+      }
       case 'waypoint': void this.openWaypoints(); break;
       case 'harvest': this.harvest(action); break;
     }

@@ -195,6 +195,8 @@ async function busyWorld(): Promise<World> {
   w.session('Bo').setChatFocus({ channelType: 'dm', channelId: OLD });
   pm.homes['visits'].set('Bo', OLD).set(OLD, 'Gil');
   pm.homes['watching'].add(OLD);
+  pm.hallFloors['viewers'].set(OLD, { guildId: 'g', sent: '' });
+  pm.hallFloors['editLimits'].take(OLD);
   for (const limits of ['editLimits', 'visitLimits', 'inviteLimits'] as const) pm.homes[limits].take(OLD);
   w.session(OLD).postInnNotice(['level']);
   w.session('Bo').setPartyAutoAccept({ invites: { users: [OLD] }, requests: { users: [OLD] } });

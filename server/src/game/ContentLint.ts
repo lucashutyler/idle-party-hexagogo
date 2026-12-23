@@ -209,7 +209,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const cutOff = roomsCutOff(snapshot);
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', cutOff);
   add('inn-cut-off', 'rooms', 'Inns no path or door leads to, so nobody can find them', cutOff.filter(room => room.inn));
-  add('home-cut-off', 'rooms', 'Rooms with homes no path or door leads to, so nobody can move in', cutOff.filter(room => room.homePlanIds));
+  add('home-cut-off', 'rooms', 'Rooms with homes no path or door leads to, so nobody can move in', cutOff.filter(room => room.homePlanIds && !halls.includes(room)));
   add('hall-cut-off', 'rooms', 'Guild halls no path or door leads to, so no guild can get in', cutOff.filter(room => halls.includes(room)));
   const passiveIds = new Set(monsters.filter(m => m.passive).map(m => m.id));
   const isAllPassive = (e: (typeof encounters)[number]) => {
@@ -221,6 +221,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   add('hall-monster-pays', 'monsters', 'Monsters in a guild hall with XP, gold or drops, which nobody gets there', monsters.filter(m => hallMonsters.has(m.id) && (m.xp > 0 || m.goldMax > 0 || (m.drops?.length ?? 0) > 0)));
   const topGuildLevel = 1 + (activeGuildLevels(snapshot.gameRules)?.levels.length ?? 0);
   const needsMore = (reqs: { minGuildLevel?: number } | undefined) => (reqs?.minGuildLevel ?? 1) > topGuildLevel;
+  add('hall-plan-too-high', 'homePlans', `Floors for guild halls that need a guild level above ${topGuildLevel}, the highest a guild can reach in this world, so nobody can lay them`,
+    (snapshot.homePlans ?? []).filter(plan => plan.kind === 'guild' && (plan.requiredLevel ?? 1) > topGuildLevel));
   add('guild-gate-too-high', 'rooms', `Rooms and doors that need a guild level above ${topGuildLevel}, the highest a guild can reach in this world, so nobody gets in`,
     world.tiles.filter(room => needsMore(resolveTileRequirements(room, typeOf.get(room.type))) || room.transitions?.some(link => needsMore(link.entryRequirements))));
 

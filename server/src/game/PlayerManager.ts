@@ -111,6 +111,8 @@ import { DungeonFinder } from './social/DungeonFinder.js';
 import { isGuildHall } from './GuildHalls.js';
 import { innRoomIds } from './Inns.js';
 import { innBoard } from './social/InnBoard.js';
+import { homeRooms } from './HomeContent.js';
+import { GuildHallFloors } from './social/GuildHallFloors.js';
 import { Homes } from './social/Homes.js';
 import type { InnWorld } from './social/InnBoard.js';
 import type { FinderGathering, FinderWorld } from './social/DungeonFinder.js';
@@ -118,7 +120,7 @@ import { GUILD_ALLIANCE_LIMIT, GUILD_ALLIANCE_LIMIT_REFUSAL } from './social/Cha
 import { GUILD_ALLIANCE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
 import { GuildAlliances } from './social/GuildAlliances.js';
 import type { AllianceChange } from './social/GuildAlliances.js';
-import type { ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage, ClientGuildAllianceMessage } from '@idle-party-rpg/shared';
+import type { ServerGuildHallFloorMessage, ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage, ClientGuildAllianceMessage } from '@idle-party-rpg/shared';
 import { DUNGEON_FINDER_LIMIT, DUNGEON_FINDER_LIMIT_REFUSAL, DUNGEON_GROUP_LIMIT, DUNGEON_GROUP_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
@@ -402,6 +404,7 @@ export class PlayerManager {
   readonly arenas: Arenas;
   readonly market: Market;
   readonly homes: Homes;
+  readonly hallFloors: GuildHallFloors;
   readonly notifications: NotificationSystem;
   readonly notify: NotificationService;
   readonly outbox: NotificationOutbox;
@@ -590,10 +593,22 @@ export class PlayerManager {
       push: (username, message) => this.pushToPlayer(username, message),
       refresh: username => this.sendStateToPlayer(username),
     });
+    this.hallFloors = new GuildHallFloors({
+      content,
+      guilds: this.guilds,
+      banks: this.guildBanks,
+      levelOf: guild => this.guildLevels.levelOf(guild) ?? 1,
+      styleOf: guild => this.guildLevels.hallStyleOf(guild)?.id,
+      hallOf: username => this.roomInstanceOf(username),
+      roomOf: username => this.overworldRoomOf(username),
+      spent: (guild, gold) => this.outcomes?.guildEvent(guild.members.map(m => m.username), 'gold_guild_halls', gold),
+      push: (username, message) => this.pushToPlayer(username, message),
+      refresh: guild => this.sendStateToHall(guild),
+    });
     this.dungeonFinder = new DungeonFinder(this.finderWorld());
     this.usernameKeyed = [
       this.dungeonFinder, this.dungeonFinderLimits, this.dungeonGroupLimits,
-      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.market, this.homes, this.dungeonRecords, this.cosmeticGrants, this.seasons, this.arenas,
+      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.market, this.homes, this.hallFloors, this.dungeonRecords, this.cosmeticGrants, this.seasons, this.arenas,
       this.notifications, this.notify, this.outbox, this.chatLimits, this.chatSpam,
       this.guildInviteLimits, this.guildApplyLimits, this.guildAllianceLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
       this.guildMemberRankLimits, this.guildBankLimits, this.guildEventLimits, this.guildEventAnswerLimits, this.guildWarReadyLimits, this.guildWarTeamLimits,
@@ -711,6 +726,7 @@ export class PlayerManager {
         this.rosters.invalidate();
         this.accountStore.updateLastActive(username).catch(() => {});
         this.homes.gone(username);
+        this.hallFloors.leave(username);
         // Trades are async — they persist across disconnect. Nothing to cancel here.
       }
     }
@@ -1147,7 +1163,7 @@ export class PlayerManager {
     return readers.filter(u => !this.isChatBlocked(u, username, channelType));
   }
 
-  private pushToPlayer(username: string, message: ServerMessageRequestsMessage | ServerChatReactionMessage | ServerCutsceneWatchedMessage | ServerHomesMessage | ServerHomeViewMessage | ServerHomeInvitedMessage): void {
+  private pushToPlayer(username: string, message: ServerMessageRequestsMessage | ServerChatReactionMessage | ServerCutsceneWatchedMessage | ServerHomesMessage | ServerHomeViewMessage | ServerHomeInvitedMessage | ServerGuildHallFloorMessage): void {
     const payload = JSON.stringify(message);
     for (const ws of this.playerConnections.get(username) ?? []) {
       if (ws.readyState === WebSocket.OPEN) ws.send(payload);
@@ -2311,6 +2327,12 @@ export class PlayerManager {
     for (const member of guild.members) this.sendStateToPlayer(member.username);
   }
 
+  /** Members, and whoever stands in the guild's hall. */
+  private sendStateToHall(guild: GuildData): void {
+    const visitors = [...this.playerConnections.keys()].filter(username => this.roomInstanceOf(username) === guild.info.id);
+    for (const username of new Set([...guild.members.map(m => m.username), ...visitors])) this.sendStateToPlayer(username);
+  }
+
   notifyTrade(username: string, kind: 'proposed' | 'countered' | 'completed' | 'cancelled', partner: string, tradeId: string): void {
     if (this.isTradeBlocked(username, partner)) return;
     const [title, body] = TRADE_NOTICE[kind];
@@ -2481,6 +2503,7 @@ export class PlayerManager {
     return {
       guildId: id, name, ...(tag ? { tag } : {}), level: this.guildLevels.levelOf(guild), ...(style ? { style } : {}),
       achievements: (guild.achievements ?? []).slice(-GUILD_HALL_ACHIEVEMENTS).reverse().map(earned => earned.id),
+      ...(this.hallFloors.hasFloorFor(username, guild) ? { floor: true } : {}),
     };
   }
 
@@ -2873,6 +2896,8 @@ export class PlayerManager {
       guildWarRev: this.guildWar.enabled ? this.guildWar.revFor(guildData) : undefined,
       guildLevel: guildData ? this.guildLevels.levelOf(guildData) : undefined,
       guildHallStyles: guildData ? this.guildLevels.hallStylesOf(guildData) : undefined,
+      guildHallFloors: guildData && homeRooms(this.content).hallPlansIn.size > 0 ? true : undefined,
+      guildHallFurnish: guildData && this.hallFloors.canFurnishFromAfar(username, guildData) ? true : undefined,
       guildEvents: guildData ? this.guildEvents.view(guildData) : [],
       party: partyData && {
         ...partyData,
@@ -4195,6 +4220,7 @@ export class PlayerManager {
   /** Movement hook: runs after the battle loop's own step has finished, since a join can tear down the mover's entry. */
   private onPartyMoved(members: ReadonlySet<string>): void {
     this.homes.checkVisits();
+    this.hallFloors.repaint();
     if (this.trips.size === 0 && this.headings.size === 0) return;
     const moved = [...members];
     queueMicrotask(() => {
@@ -4522,6 +4548,7 @@ export class PlayerManager {
     this.returnExpiredGifts(now);
     this.market.tick(now);
     this.homes.tick();
+    this.hallFloors.repaint();
     for (const [username, session] of this.sessions) {
       if (session.processCraftCompletions(now)) {
         if (this.playerConnections.has(username)) {

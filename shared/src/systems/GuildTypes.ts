@@ -3,7 +3,7 @@ import type { ClientGuildAllianceMessage } from './GuildAllianceTypes.js';
 import type { ClientGuildBankMessage, GuildBankLimits } from './GuildBankTypes.js';
 import type { ClientGuildEventMessage } from './GuildEventTypes.js';
 import type { ClientRequestGuildListMessage, ClientSetGuildListingMessage, GuildFocus } from './GuildFinderTypes.js';
-import type { ClientSetGuildHallStyleMessage } from './GuildHallTypes.js';
+import type { ClientGuildHallFloorMessage, ClientSetGuildHallStyleMessage } from './GuildHallTypes.js';
 import type { ClientGuildLevelMessage } from './GuildLevels.js';
 import type { ClientRequestGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import type { ClientGuildWarMessage } from './GuildWarTypes.js';
@@ -16,7 +16,7 @@ export type GuildRank = typeof GUILD_RANKS[number];
 export type AssignableGuildRank = Exclude<GuildRank, 'leader'>;
 /** Ranks a new member can start at. */
 export type GuildJoinRank = 'member' | 'recruit';
-export type GuildPermission = 'invite' | 'kick' | 'promote' | 'edit_info' | 'applications' | 'moderate_chat' | 'events' | 'war';
+export type GuildPermission = 'invite' | 'kick' | 'promote' | 'edit_info' | 'applications' | 'moderate_chat' | 'events' | 'war' | 'hall';
 export type GuildPermissions = Record<AssignableGuildRank, GuildPermission[]>;
 
 export const GUILD_RANK_LABELS: Readonly<Record<GuildRank, string>> = {
@@ -35,19 +35,20 @@ export const GUILD_PERMISSION_LABELS: Readonly<Record<GuildPermission, string>> 
   moderate_chat: 'Mute lower ranks and remove their messages',
   events: 'Plan events',
   war: 'Pick teams for guild rooms',
+  hall: 'Furnish the guild hall from the bank',
 };
 
 export const ASSIGNABLE_GUILD_RANKS: readonly AssignableGuildRank[] = ['officer', 'member', 'recruit'];
 
 /** What each rank can be allowed to do: a permission that could never reach anyone below the rank is left out. */
 export const GRANTABLE_GUILD_PERMISSIONS: Readonly<Record<AssignableGuildRank, readonly GuildPermission[]>> = {
-  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'],
-  member: ['invite', 'kick', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'],
-  recruit: ['invite', 'edit_info', 'applications', 'events', 'war'],
+  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war', 'hall'],
+  member: ['invite', 'kick', 'edit_info', 'applications', 'moderate_chat', 'events', 'war', 'hall'],
+  recruit: ['invite', 'edit_info', 'applications', 'events', 'war', 'hall'],
 };
 
 export const DEFAULT_GUILD_PERMISSIONS: Readonly<Record<AssignableGuildRank, readonly GuildPermission[]>> = {
-  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'],
+  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war', 'hall'],
   member: ['invite'],
   recruit: [],
 };
@@ -167,7 +168,7 @@ export const GUILD_LOG_KINDS = [
   'accepted', 'declined', 'muted', 'unmuted', 'message_removed', 'cleared',
   'bank_limits', 'event_planned', 'event_cancelled', 'achievement',
   'war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed',
-  'level', 'perk', 'hall_style',
+  'level', 'perk', 'hall_style', 'hall',
   'ally_joined', 'ally_ended',
 ] as const;
 export type GuildLogKind = typeof GUILD_LOG_KINDS[number];
@@ -186,8 +187,10 @@ export interface GuildLogEntry {
   field?: 'motd' | 'description' | 'tag' | 'finder' | 'event';
   /** With `muted`: how long for; null is until someone lifts it. */
   minutes?: GuildMuteMinutes;
-  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. With `level`: the level reached. With `perk`: the perk's name. With `hall_style`: the look's name, absent when it went back to the usual one. With the `ally_` kinds: the other guild's name. With the `war_` kinds: the room's name, absent when the reader hasn't found it. */
+  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. With `level`: the level reached. With `perk`: the perk's name. With `hall_style`: the look's name, absent when it went back to the usual one. With `hall`: the name of the floor laid. With the `ally_` kinds: the other guild's name. With the `war_` kinds: the room's name, absent when the reader hasn't found it. */
   detail?: string;
+  /** With `hall`: what the guild bank paid. Absent when it was free. */
+  gold?: number;
   /** With the `war_` kinds, in the saved log only. */
   roomId?: string;
 }
@@ -367,6 +370,7 @@ export type ClientGuildMessage =
   | ClientGuildWarMessage
   | ClientGuildLevelMessage
   | ClientSetGuildHallStyleMessage
+  | ClientGuildHallFloorMessage
   | ClientRequestGuildAchievementsMessage
   | ClientApplyGuildMessage
   | ClientWithdrawGuildApplicationMessage

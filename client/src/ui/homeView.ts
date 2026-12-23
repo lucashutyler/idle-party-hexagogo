@@ -1,10 +1,21 @@
 import { HOME_VISITORS, HOME_VISITOR_LABELS, fitsInHome } from '@idle-party-rpg/shared';
-import type { HomeHereRow, HomePlanDefinition, HomeSpot, ItemDefinition, OwnHome, PlacedPiece, SizedPiece } from '@idle-party-rpg/shared';
+import type { FloorPlan, FurnishedFloor, HomeHereRow, HomePlanDefinition, HomeSpot, ItemDefinition, OwnHome, PlacedPiece, SizedPiece } from '@idle-party-rpg/shared';
 import { artworkUrl, placeholderUrl, renderTrackedImg } from './assets';
 import { escapeHtml } from './ItemIcon';
 
 export type ItemDefs = Readonly<Record<string, ItemDefinition>>;
-export type Floor = Pick<HomePlanDefinition, 'id' | 'name' | 'cols' | 'rows' | 'blocked'>;
+
+/** Where furniture that isn't on the floor is. */
+export interface FurnitureSource {
+  /** "in {name}" */
+  name: string;
+  /** On the button that puts a piece back. */
+  putBack: string;
+  /** It also takes a piece the game doesn't have right now. */
+  takesUnknown?: true;
+}
+export const YOUR_BAGS: FurnitureSource = { name: 'your bags', putBack: 'To bags' };
+export const GUILD_BANK_SOURCE: FurnitureSource = { name: 'the guild bank', putBack: 'To bank', takesUnknown: true };
 
 /** A piece picked up: a new one, or one that stands at `from`. `at` is where it would go. */
 export interface Held {
@@ -23,12 +34,12 @@ export function sizedPieces(placed: readonly PlacedPiece[], defs: ItemDefs, with
   return placed.filter(piece => !isAt(piece, without)).map(({ itemId, col, row }) => ({ col, row, ...sizeOf(itemId, defs) }));
 }
 
-export function fitsHeld(floor: Floor, placed: readonly PlacedPiece[], held: Held, defs: ItemDefs): boolean {
+export function fitsHeld(floor: FloorPlan, placed: readonly PlacedPiece[], held: Held, defs: ItemDefs): boolean {
   return fitsInHome(floor, sizedPieces(placed, defs, held.from), { ...held.at, ...sizeOf(held.itemId, defs) });
 }
 
 /** Keeps the whole piece on the floor. */
-export function clampSpot(floor: Floor, itemId: string, { col, row }: HomeSpot, defs: ItemDefs): HomeSpot {
+export function clampSpot(floor: FloorPlan, itemId: string, { col, row }: HomeSpot, defs: ItemDefs): HomeSpot {
   const { width, height } = sizeOf(itemId, defs);
   return { col: Math.max(0, Math.min(floor.cols - width, col)), row: Math.max(0, Math.min(floor.rows - height, row)) };
 }
@@ -48,12 +59,12 @@ function areaStyle({ col, row, width, height }: SizedPiece): string {
 }
 
 /** The floor from above. With `held` undefined and `canEdit` false it is only a picture: the text list says what is there. */
-export function floorHtml(floor: Floor, placed: readonly PlacedPiece[], defs: ItemDefs, canEdit: boolean, held?: Held): string {
+export function floorHtml(floor: FloorPlan, placed: readonly PlacedPiece[], defs: ItemDefs, canEdit: boolean, { held, styleId }: { held?: Held; styleId?: string } = {}): string {
   const { cols, rows, blocked = [] } = floor;
   const squares = Array.from({ length: cols * rows }, (_, i) => {
     const [col, row] = [i % cols, Math.floor(i / cols)];
     const isBlocked = blocked.some(spot => isAt(spot, { col, row }));
-    return `<span class="home-square${isBlocked ? ' blocked' : ''}" data-square="${col},${row}" style="grid-area:${row + 1}/${col + 1}"></span>`;
+    return `<span class="home-square${isBlocked ? ' blocked' : ''}"${canEdit ? ` data-square="${col},${row}"` : ''} style="grid-area:${row + 1}/${col + 1}"></span>`;
   }).join('');
   const pieces = placed.map(piece => {
     const area = areaStyle({ ...piece, ...sizeOf(piece.itemId, defs) });
@@ -64,8 +75,10 @@ export function floorHtml(floor: Floor, placed: readonly PlacedPiece[], defs: It
   }).join('');
   const ghost = held ? `<span class="home-ghost${fitsHeld(floor, placed, held, defs) ? '' : ' bad'}" ${areaStyle({ ...held.at, ...sizeOf(held.itemId, defs) })}>${artHtml(held.itemId, defs)}</span>` : '';
   const label = canEdit ? ` role="group" aria-label="${escapeHtml(`${floor.name}, ${cols} by ${rows}`)}"` : ' aria-hidden="true"';
-  return `<div class="home-floor" style="--home-cols:${cols};--home-rows:${rows}"${label}>
-      ${renderTrackedImg(artworkUrl('home-bg', floor.id), { className: 'home-floor-img' })}${squares}${pieces}${ghost}
+  const own = artworkUrl('home-bg', floor.id);
+  const art = styleId === undefined ? renderTrackedImg(own, { className: 'home-floor-img' }) : renderTrackedImg(artworkUrl('guild-hall', styleId), { className: 'home-floor-img', fallback: own });
+  return `<div class="home-floor${styleId === undefined ? '' : ' styled'}" style="--home-cols:${cols};--home-rows:${rows}"${label}>
+      ${art}${squares}${pieces}${ghost}
     </div>`;
 }
 
@@ -78,29 +91,31 @@ export function piecesText(placed: readonly PlacedPiece[], defs: ItemDefs): stri
 
 export interface PieceRow {
   itemId: string;
-  bags: number;
+  /** How many are in the bags, or the guild bank. */
+  loose: number;
   stored: number;
 }
 
-/** What could be put on the floor: stored pieces and furniture in the bags. */
-export function piecesToPlace(home: OwnHome, inventory: Readonly<Record<string, number>>, defs: ItemDefs): PieceRow[] {
-  const rows = new Map<string, PieceRow>(home.stored.map(({ itemId, quantity }) => [itemId, { itemId, bags: 0, stored: quantity }]));
-  for (const [itemId, count] of Object.entries(inventory)) {
+/** What could be put on the floor: stored pieces, and furniture in the bags or the guild bank. */
+export function piecesToPlace({ stored }: Pick<FurnishedFloor, 'stored'>, loose: Readonly<Record<string, number>>, defs: ItemDefs): PieceRow[] {
+  const rows = new Map<string, PieceRow>(stored.map(({ itemId, quantity }) => [itemId, { itemId, loose: 0, stored: quantity }]));
+  for (const [itemId, count] of Object.entries(loose)) {
     if (!defs[itemId]?.furnishing || count < 1) continue;
-    rows.set(itemId, { itemId, stored: rows.get(itemId)?.stored ?? 0, bags: count });
+    rows.set(itemId, { itemId, stored: rows.get(itemId)?.stored ?? 0, loose: count });
   }
   return [...rows.values()].sort((a, b) => (defs[a.itemId]?.name ?? '').localeCompare(defs[b.itemId]?.name ?? ''));
 }
 
-export function pieceRowHtml({ itemId, bags, stored }: PieceRow, defs: ItemDefs, canPlace: boolean, isHeld: boolean): string {
+export function pieceRowHtml({ itemId, loose, stored }: PieceRow, defs: ItemDefs, canPlace: boolean, isHeld: boolean, source: FurnitureSource): string {
   const def = defs[itemId];
-  const where = [...(stored > 0 ? [`${stored} stored here`] : []), ...(bags > 0 ? [`${bags} in your bags`] : [])].join(', ');
-  if (!def) return `<li class="home-row"><span class="home-row-text">Something that isn't in the game right now<small>${where}</small></span></li>`;
-  const name = escapeHtml(def.name);
+  const where = [...(stored > 0 ? [`${stored} stored here`] : []), ...(loose > 0 ? [`${loose} in ${source.name}`] : [])].join(', ');
+  const name = def ? escapeHtml(def.name) : 'Something that isn\'t in the game right now';
+  const unstore = stored > 0 && (def || source.takesUnknown)
+    ? `<button type="button" class="social-action-btn" data-home="unstore" data-item="${escapeHtml(itemId)}" aria-label="Put ${name} in ${source.name}">${source.putBack}</button>` : '';
+  if (!def) return `<li class="home-row"><span class="home-row-text">${name}<small>${where}</small></span>${unstore && `<span class="home-row-actions">${unstore}</span>`}</li>`;
   const { width, height } = sizeOf(itemId, defs);
   const place = canPlace && def.furnishing
     ? `<button type="button" class="social-action-btn" data-home="pick" data-item="${escapeHtml(itemId)}" aria-pressed="${isHeld}" aria-label="Place ${name}">Place</button>` : '';
-  const unstore = stored > 0 ? `<button type="button" class="social-action-btn" data-home="unstore" data-item="${escapeHtml(itemId)}" aria-label="Put ${name} in your bags">To bags</button>` : '';
   return `<li class="home-row">
       <span class="home-row-art" aria-hidden="true">${artHtml(itemId, defs)}</span>
       <span class="home-row-text">${name}<small>${def.furnishing ? `${width} by ${height}, ` : ''}${where}</small></span>
@@ -108,7 +123,7 @@ export function pieceRowHtml({ itemId, bags, stored }: PieceRow, defs: ItemDefs,
     </li>`;
 }
 
-export function heldToolsHtml(floor: Floor, placed: readonly PlacedPiece[], held: Held, defs: ItemDefs): string {
+export function heldToolsHtml(floor: FloorPlan, placed: readonly PlacedPiece[], held: Held, defs: ItemDefs, source: FurnitureSource): string {
   const fits = fitsHeld(floor, placed, held, defs);
   const arrow = (way: string, icon: string) => `<button type="button" class="social-action-btn home-arrow" data-home="nudge" data-way="${way}" aria-label="One square ${way}">${icon}</button>`;
   return `<div class="home-tools" role="group" aria-label="${escapeHtml(defs[held.itemId]?.name ?? 'Furniture')}">
@@ -116,7 +131,7 @@ export function heldToolsHtml(floor: Floor, placed: readonly PlacedPiece[], held
       <div class="home-arrows">${arrow('left', '←')}${arrow('up', '↑')}${arrow('down', '↓')}${arrow('right', '→')}</div>
       <div class="home-tool-row">
         <button type="button" class="social-action-btn add-friend" data-home="put" aria-disabled="${!fits}">Put it here</button>
-        ${held.from ? '<button type="button" class="social-action-btn" data-home="take">To bags</button>' : ''}
+        ${held.from ? `<button type="button" class="social-action-btn" data-home="take">${source.putBack}</button>` : ''}
         <button type="button" class="social-action-btn" data-home="cancel">Cancel</button>
       </div>
     </div>`;
@@ -140,14 +155,14 @@ export function claimProblem(plan: HomePlanDefinition, level: number, gold: numb
   return gold < plan.price ? `You need ${(plan.price - gold).toLocaleString()} more gold` : null;
 }
 
-export function planHtml(plan: HomePlanDefinition, level: number, gold: number): string {
-  const problem = claimProblem(plan, level, gold);
+/** `problem` keeps the button from working. `action` is what it does: "Move in". */
+export function planHtml(plan: HomePlanDefinition, problem: string | null, action: string): string {
   const free = plan.cols * plan.rows - (plan.blocked?.length ?? 0);
   return `<li class="home-plan">
       <span class="home-plan-name">${escapeHtml(plan.name)}</span>
       ${floorHtml(plan, [], {}, false)}
       <span class="home-plan-text">${escapeHtml(plan.description)}</span>
       <small>${plan.cols} by ${plan.rows}, ${free} squares free${problem ? `. ${escapeHtml(problem)}.` : ''}</small>
-      <button type="button" class="social-action-btn add-friend" data-home="claim" data-plan="${escapeHtml(plan.id)}" aria-disabled="${problem !== null}">${plan.price > 0 ? `Move in for ${plan.price.toLocaleString()} gold` : 'Move in for free'}</button>
+      <button type="button" class="social-action-btn add-friend" data-home="claim" data-plan="${escapeHtml(plan.id)}" aria-disabled="${problem !== null}">${action} for ${plan.price > 0 ? `${plan.price.toLocaleString()} gold` : 'free'}</button>
     </li>`;
 }

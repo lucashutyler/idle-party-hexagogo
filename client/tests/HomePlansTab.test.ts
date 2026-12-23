@@ -57,6 +57,15 @@ describe('HomePlansTab', () => {
     expect(put).toHaveBeenCalledWith('/api/admin/home-plans/loft?versionId=v1', { ...rest, name: 'Attic', cols: 3 });
   });
 
+  it('makes a home into a floor for guild halls', async () => {
+    page();
+    expect(document.querySelector('tbody')!.textContent).toContain('Home for a player');
+    one('.hp-edit').click();
+    set('#hpf-kind', 'guild');
+    one('#hpf-save').click();
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith('/api/admin/home-plans/loft?versionId=v1', { ...LOFT, kind: 'guild' }));
+  });
+
   it('refuses a home without a name before sending it', () => {
     page();
     one('#hp-add').click();

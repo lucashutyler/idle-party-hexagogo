@@ -14,16 +14,21 @@ export interface Furnishing {
   height: number;
 }
 
-/** A floor a player can have as their home. See docs/architecture/social.md → Homes. */
+export const HOME_PLAN_KINDS = ['player', 'guild'] as const;
+/** `player`: a home. `guild`: a floor for the guild hall. */
+export type HomePlanKind = typeof HOME_PLAN_KINDS[number];
+
+/** A floor furniture stands on. See docs/architecture/social.md → Homes. */
 export interface HomePlanDefinition {
   id: string;
   name: string;
   description: string;
-  kind: 'player';
+  kind: HomePlanKind;
   cols: number;
   rows: number;
-  /** Gold, paid each time a player moves in. */
+  /** Gold, paid each time a player moves in, or from the guild bank each time a guild lays the floor. */
   price: number;
+  /** The player's level, or the guild's. */
   requiredLevel?: number;
   /** Squares nothing fits on: a wall, a hearth. */
   blocked?: HomeSpot[];
@@ -44,11 +49,14 @@ export const HOME_VISITOR_LABELS: Readonly<Record<HomeVisitors, string>> = {
   everyone: 'Everyone',
 };
 
-export interface HomeState {
+export interface FurnishedFloor {
   planId: string;
   placed: PlacedPiece[];
   /** Pieces that lost their place when the floor or the furniture changed. */
   stored: ItemStack[];
+}
+
+export interface HomeState extends FurnishedFloor {
   visitors: HomeVisitors;
 }
 
@@ -88,7 +96,7 @@ export function homePlanProblems(raw: unknown): string[] {
     ...idProblems(raw.id),
     ...textProblems(raw.name, 'name', MAX_HOME_PLAN_NAME),
     ...textProblems(raw.description, 'description', MAX_HOME_PLAN_DESCRIPTION),
-    ...(raw.kind === 'player' ? [] : ["kind must be 'player'."]),
+    ...((HOME_PLAN_KINDS as readonly unknown[]).includes(raw.kind) ? [] : ["kind must be 'player' or 'guild'."]),
     ...(hasSize ? blockedProblems(raw.blocked, cols, rows) : [`cols must be a whole number from ${HOME_COLS.min} to ${HOME_COLS.max}, and rows one from ${HOME_ROWS.min} to ${HOME_ROWS.max}.`]),
     ...(isWhole(raw.price, 0, MAX_HOME_PRICE) ? [] : [`price must be a whole number of gold from 0 to ${MAX_HOME_PRICE}.`]),
     ...(raw.requiredLevel === undefined || isWhole(raw.requiredLevel, 1, 1000) ? [] : ['requiredLevel must be a whole number of 1 or more, or left out.']),
@@ -168,14 +176,17 @@ export interface HomeHereRow {
   planName: string;
 }
 
+export type FloorPlan = Pick<HomePlanDefinition, 'id' | 'name' | 'cols' | 'rows' | 'blocked'>;
+
 export interface HomeView {
   owner: string;
-  plan: Pick<HomePlanDefinition, 'id' | 'name' | 'cols' | 'rows' | 'blocked'>;
+  plan: FloorPlan;
   placed: PlacedPiece[];
   /** Who else is looking around. */
   inside: string[];
 }
 
+/** For a guild hall, the guild bank stands in for the bags. */
 export type HomeEdit =
   /** From `stored` first, else from the bags. */
   | { op: 'place'; itemId: string; col: number; row: number }

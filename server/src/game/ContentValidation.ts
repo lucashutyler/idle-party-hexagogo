@@ -10,6 +10,7 @@ import {
   worldEventProblems,
   furnishingProblems,
   guildHallRoomProblems,
+  homePlanKindProblems,
   guildHallTypeProblems,
   isGuildHallType,
   themeCountProblem,
@@ -461,7 +462,8 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     });
   }
 
-  const homePlanIds = new Set((snapshot.homePlans ?? []).map(plan => plan?.id));
+  const homePlanOf = new Map((snapshot.homePlans ?? []).map(plan => [plan?.id, plan]));
+  const homePlanIds = new Set(homePlanOf.keys());
   // --- Tiles: encounter table, zone/type/shop/npc/dungeon, entry gates, mapId ---
   for (const tile of snapshot.world.tiles) {
     problems.about('rooms', tile.id);
@@ -510,7 +512,8 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (tile.homePlanIds !== undefined) {
       problems.push(...roomHomePlansProblems(tile.homePlanIds).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));
       for (const id of unknownHomePlans(tile, homePlanIds)) problems.brokenLink(`Room '${tile.name}' (${tile.id}) references unknown home plan '${id}'.`);
-      if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) problems.push(`Room '${tile.name}' (${tile.id}) has homes but can't be walked into.`);
+      if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) problems.push(`Room '${tile.name}' (${tile.id}) has home plans but can't be walked into.`);
+      problems.push(...homePlanKindProblems(tile, isGuildHallType(tileTypes.get(tile.type)), id => homePlanOf.get(id)).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));
     }
     if (tile.defendable) checkDefendable(tile, tile.defendable);
     if (isGuildHallType(tileTypes.get(tile.type))) {

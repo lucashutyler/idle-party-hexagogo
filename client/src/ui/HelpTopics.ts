@@ -163,8 +163,8 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     title: 'Guild halls',
     body: [
       'Some worlds have a guild hall: one place on the map where every guild has a room of its own. Which hall your party enters depends on the guild of the party\'s owner, and an allied guild can visit. Fights in there are training and pay nothing, so don\'t leave your party in it.',
-      'Guild hall in the Guild panel shows the way once you have found one.',
-      'Where a perk gives the hall a new look, the leader picks it under Manage guild.',
+      'Guild hall in the Guild panel shows the way once you have found one. Where a perk gives the hall a new look, the leader picks it under Manage guild.',
+      'Some halls can have a floor with furniture on it. Members whose rank allows it lay the floor there with gold from the guild bank, and place furniture that is in the bank. Everyone in the hall can choose Look around.',
     ],
   },
   {

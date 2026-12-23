@@ -74,7 +74,10 @@
 .home-square.blocked {
   background: rgb(0 0 0 / 55%);
 }
-.home-floor.has-art .home-square.blocked {
+.home-floor.styled .home-floor-img {
+  object-fit: cover;
+}
+.home-floor.has-art:not(.styled) .home-square.blocked {
   background: none;
 }
 .home-piece,

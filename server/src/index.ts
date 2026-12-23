@@ -73,7 +73,8 @@ import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js
 import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
-import type { ClientDungeonFinderMessage, ClientHomeMessage } from '@idle-party-rpg/shared';
+import type { ClientDungeonFinderMessage, ClientGuildHallFloorMessage, ClientHomeMessage } from '@idle-party-rpg/shared';
+import type { GuildHallFloors } from './game/social/GuildHallFloors.js';
 import type { Homes } from './game/social/Homes.js';
 import type { PlayerManager } from './game/PlayerManager.js';
 import type { ClassName, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
@@ -137,6 +138,14 @@ function handleHomeMessage(homes: Homes, username: string, msg: Exclude<ClientHo
     case 'set_home_visitors': return homes.setVisitors(username, msg.visitors);
     case 'visit_home': return homes.visit(username, msg.owner);
     case 'invite_to_home': return homes.invite(username, msg.username);
+  }
+}
+
+function handleHallFloorMessage(floors: GuildHallFloors, username: string, msg: Exclude<ClientGuildHallFloorMessage, { type: 'leave_guild_hall_floor' }>): string | null {
+  switch (msg.type) {
+    case 'request_guild_hall_floor': return floors.open(username, msg.guildId);
+    case 'lay_guild_hall_floor': return floors.lay(username, msg.guildId, msg.planId, msg.seenPrice);
+    case 'edit_guild_hall': return floors.edit(username, msg.guildId, msg);
   }
 }
 
@@ -1985,6 +1994,17 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify(partyRefusal(error)));
           playerManager.sendStateToPlayer(username);
         }
+        return;
+      }
+
+      if (msg.type === 'leave_guild_hall_floor') {
+        playerManager.hallFloors.leave(username);
+        return;
+      }
+
+      if (msg.type === 'request_guild_hall_floor' || msg.type === 'lay_guild_hall_floor' || msg.type === 'edit_guild_hall') {
+        const error = handleHallFloorMessage(playerManager.hallFloors, username, msg);
+        if (error) ws.send(JSON.stringify({ type: 'error', message: error, code: 'hall_refused' } satisfies ServerErrorMessage));
         return;
       }
 
