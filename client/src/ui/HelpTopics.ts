@@ -78,6 +78,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'market',
+    title: 'The Market',
+    body: [
+      'Hero, then Gear, then Market: buy items from other players and sell your own, from any room. You name the price, and buyers don\'t see who is selling.',
+      'What you list leaves your bags. When it sells you get the gold, less the Market\'s fee, even while you are away. Before you list something, the window shows what you will get.',
+      'What doesn\'t sell in time comes back to you, and so does anything you take down. If it doesn\'t fit in your bags, it waits in your mailbox.',
+    ],
+  },
+  {
     id: 'party',
     title: 'Parties',
     body: [

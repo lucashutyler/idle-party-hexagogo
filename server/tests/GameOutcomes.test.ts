@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KILL_BEAT_MS, OUTCOME_ALL, RUN_AVAILABLE_MS, combatRealStepMs } from '@idle-party-rpg/shared';
+import { KILL_BEAT_MS, OUTCOME_ALL, RUN_AVAILABLE_MS, combatRealStepMs, runeKey } from '@idle-party-rpg/shared';
 import type { DungeonDefinition, ItemDefinition, MonsterDefinition, OutcomeReport, QuestDefinition } from '@idle-party-rpg/shared';
 import type { AccountStore } from '../src/auth/AccountStore.js';
 import { createOutcomeSources } from '../src/analytics/analyticsSources.js';
@@ -67,6 +67,20 @@ afterEach(async () => {
 });
 
 describe('GameOutcomeRecorder', () => {
+  it('adds up Market lots and sales by full item key, without staff or a rune\'s room', async () => {
+    const outcomes = await recorder();
+    outcomes.marketListing('ann', 'helm~u2', 'listed', 3);
+    outcomes.marketListing('ann', 'helm~u2', 'unsold', 1);
+    outcomes.marketSale('bob', 'ann', 'helm~u2', 2, 500);
+    outcomes.marketSale('staff_sam', 'ann', 'helm~u2', 2, 500);
+    outcomes.marketSale('bob', 'staff_sam', 'helm~u2', 2, 500);
+    outcomes.marketListing('staff_sam', 'helm', 'listed', 3);
+    outcomes.marketSale('bob', 'ann', runeKey('rune', 'far-room')!, 1, 9);
+    await outcomes.stop();
+    const tables = await new JsonOutcomeStore(dir).loadDay(dayKey(NOW));
+    expect(Object.fromEntries(tables!.market)).toEqual({ 'helm~u2': { listed: 3, unsold: 1, sales: 1, units: 2, gold: 500 }, rune: { sales: 1, units: 1, gold: 9 } });
+  });
+
   it('gives XP per hour of fighting by class, level and party', async () => {
     const outcomes = await recorder();
     for (const name of TROOP) {
@@ -261,6 +275,8 @@ function listen(): Heard {
     rewardXp: (username, className, source, xp) => { heard.calls.push(`${source} xp ${username} ${className} ${xp}`); },
     item: (_username, itemId, outcome, count = 1) => { heard.calls.push(`${outcome} ${itemId} ${count}`); },
     skill: (username, skillId, change) => { heard.calls.push(`${change} ${skillId} ${username}`); },
+    marketSale: () => {},
+    marketListing: () => {},
     event: (usernames, event, count = 1) => { heard.calls.push(`${event} ${[...usernames].join('+')} ${count}`); },
   };
   return heard;

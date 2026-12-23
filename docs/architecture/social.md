@@ -414,7 +414,7 @@ Players can send gifts to anyone (no same-room requirement) via the user popup "
 
 On accept, the gift goes to the recipient's inventory and purse (refused, whole, if either would overflow); on deny, it is sent back to the original sender's mailbox marked as `returned: true`. A returned gift can only be taken or thrown away, and throwing it away needs `deny_gift` with `discard: true`, which the client sends after a confirm.
 
-**Expiry.** A player's gift carries `expiresAt`, `GIFT_EXPIRY_MS` (30 days) after it was sent. `returnExpiredGifts` looks once a minute and sends what ran out back, once: a returned gift never expires, nor do gifts from staff, from commissions and from guild rooms. A gift saved before gifts expired gets the whole time from the first check. When the sender's account is gone the gift stays with the recipient. A gift sent back leaves one mailbox and enters the other in the same write; its old id is kept aside (`MailboxSystem.sentBackIds`) until a file without it is written, so the save pass doesn't put it back.
+**Expiry.** A player's gift carries `expiresAt`, `GIFT_EXPIRY_MS` (30 days) after it was sent. `returnExpiredGifts` looks once a minute and sends what ran out back, once: a returned gift never expires, nor do gifts from staff, from commissions, from the Market and from guild rooms. A gift saved before gifts expired gets the whole time from the first check. When the sender's account is gone the gift stays with the recipient. A gift sent back leaves one mailbox and enters the other in the same write; its old id is kept aside (`MailboxSystem.sentBackIds`) until a file without it is written, so the save pass doesn't put it back.
 
 Mailboxes are kept in `MailboxSystem` at runtime, saved to `MailboxStore`, and exposed via `ClientSocialState.mailbox`. They don't depend on the recipient having a session, so a gift to someone offline or who has never connected is safe.
 
@@ -465,6 +465,36 @@ When the job ends, `PlayerSession.onCommissionEnded` hands its outputs to `Playe
 Open commissions live in `CommissionSystem`, saved to `data/commissions.json` by `JsonCommissionStore` in every save pass, together with the players through the save journal. At startup `reconcileCommissions` returns any accepted commission whose job didn't survive in the crafter's save. `ClientSocialState.commissions` and `commissionCrafters` feed Craft › Commissions.
 
 **Suspensions.** Suspending a crafter first cancels the jobs they took on, so each owner gets the item, materials and tip back at once. While a player's last save is being taken they can't ask for or answer work, and anything returned to them goes to their mailbox. A save from before this can still hold a job whose commission was returned; the next start takes such jobs out of suspended players' saves, and `login` drops any left when the player comes back.
+
+## Market
+
+Players sell items to each other for gold, from anywhere, connected or not. A lot has one price for all of it: no bids and no deposit. Changing a price means taking the lot down and listing it again. `Market` (`server/src/game/social/Market.ts`, `PlayerManager.market`) has the rules; `MarketSystem` holds the lots and the sales log; the shared types and price rules are in `MarketTypes.ts`.
+
+**Numbers.** `marketRulesOf(activeEconomy(rules))` is the only place that reads them: a 5% fee, 48 hours and 20 lots per player unless the `economy` game rules say otherwise (`content.md` → Game rules). A lot keeps the fee and the end time it was listed with. A closed Market (`marketMaxListings` 0) lists and sells nothing, while taking down and running out go on.
+
+**Every action is one synchronous step, checks first**, so two buyers can't both get a lot and no save sees half of a sale. All of them mark the players involved with `saveTogether`, also when a player has no session.
+
+- **List** (`market_list { itemId, quantity, price, feePercent?, hours? }`): the item leaves the bags. `feePercent` and `hours` are what the player was shown: when the fee is higher or the time shorter by now, nothing is listed, and the form shows the new numbers. Refused for an item an unfinished quest needs, for more than 99, and for less than the items sell for at full value (`marketLowestPrice`), so nobody is tricked into less than a shop would pay.
+- **Buy** (`market_buy { listingId, price }`): `price` is what the player was shown, and anything else is refused, as is a lot past its time, a player's own, one whose item is gone from the game, too little gold, and bags without room for the whole lot. The seller gets the price less the fee, rounded down, into the purse as far as it fits and the rest by mail.
+- **Take down** (`market_cancel { listingId }`) and **running out** (looked for once a minute, first after a start once the sessions are back) put the items in the bags, or in the mailbox when they don't fit.
+
+Each answers `market_result { action, ok, message?, listingId? }`. Market mail is from "Market", a name nobody can register, with `market: 'sold' | 'unsold'` and `returned: true`: it never expires and can only be taken.
+
+**Browsing.** `request_market { view, query? }` is answered with `market_page`: 20 lots a page, the total, the items shown, the rules, and the query as understood, so a late answer to an older question can be told apart. `now` is the server's clock, which the window counts time left from. A search also finds a rune by its room's name, but only a room that player has found, so searching gives no name away. `MarketSystem` keeps the lots in each order asked for and works out the filters once per item, so a request over 20,000 lots takes a few milliseconds and never sorts. The page never says who sells a lot, only which are the player's own (`mine`). Nothing is pushed when lots change, and nothing about the Market is in the state. An own lot whose item is gone from the game has no item definition, and is still the player's to take down. A rune's destination comes with its item definition as anywhere else, so the client names a room only when the player has found it. A staff member viewing a player's game can browse but not act.
+
+**News.** `market_sold` waits a minute (`SALES_NOTICE_WAIT_MS`) and tells of every sale in it at once; `market_unsold` tells of what ran out. The journal line is written at once. News still waiting is told at a shutdown and lost in a crash; the sale isn't.
+
+**Suspensions.** `banPlayer` takes all of a player's lots down before their last save. The sweep takes down any that a crash left behind. Gold and items for a seller without a session go to their mailbox.
+
+**The window** (`client/src/ui/MarketWindow.ts`, words in `marketText.ts`) opens from the Market button beside Inventory on Hero, from "Sell on Market" in an item's popup, and on My listings from a Market notification. Players read "lots".
+- **Browse**: search, kind, rarity, order and "I can wear", which scroll with the lots so that a phone on its side still shows some. A row opens the item's popup; its price asks before buying, and says what is in the way (gold, room in the bags) or that the class can't wear it.
+- **Sell**: the bags as the guild bank lists them, without what a quest needs. `MarketSellForm.ts` asks for an amount and a price for all of it, and shows the lowest price each for that exact item, what the seller gets and the lowest price allowed. The price starts empty.
+- **My listings**: what each lot brings after its own fee, and Take down.
+- There is no polling: the window asks again when a tab opens, the question changes or an action was answered. Only the newest question's answer is shown. A purchase or take-down without an answer for 8 seconds says to look in the bags first, and a late answer is still told. When the control with keyboard focus goes away, the list takes the focus.
+
+**Staff** see all of it with names under World Manager › Market (`Market.staffView`), and can give a lot back (`takeDownByStaff`), which tells the seller that the game staff did it.
+
+**Sales log.** `MarketSale` entries with both names, for staff only, are kept 30 days and at most 5,000 of them. A master reset empties the lots and the log.
 
 ## Social badges
 

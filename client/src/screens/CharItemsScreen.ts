@@ -49,6 +49,7 @@ import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
 import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
 import { ItemDrag } from '../ui/ItemDrag';
 import { itemWarning } from '../ui/bulkSale';
+import { openMarket } from '../ui/MarketWindow';
 import { canSalvage, salvageConfirm, salvageLimit } from '../ui/salvage';
 import { doorHiresText } from '../ui/travelWarnings';
 import { ELEMENT_RESIST_TOOLTIPS } from '../ui/damageTypes';
@@ -336,7 +337,10 @@ export class CharItemsScreen implements Screen {
           <div class="hero-inventory">
             <div class="hero-consumables"></div>
             <div class="items-search-sort">
-              <div class="items-section-label">Inventory <span class="items-section-count"></span></div>
+              <div class="hero-inv-head">
+                <div class="items-section-label">Inventory <span class="items-section-count"></span></div>
+                <button type="button" class="social-action-btn hero-market-btn">Market</button>
+              </div>
               <input type="text" class="items-search-input" placeholder="Search..." aria-label="Search items" enterkeyhint="search" />
               <select class="items-sort-select" aria-label="Sort items">
                 <option value="type">Type</option>
@@ -393,6 +397,7 @@ export class CharItemsScreen implements Screen {
     });
     this.renderSegmentBar();
     wireRoleButtons(this.contentEl);
+    this.container.querySelector('.hero-market-btn')!.addEventListener('click', () => openMarket(this.gameClient, this.worldCache));
     for (const btn of this.container.querySelectorAll('.hero-loadouts-btn')) {
       btn.addEventListener('click', () => this.loadoutsModal.open());
     }
@@ -1379,6 +1384,7 @@ export class CharItemsScreen implements Screen {
       const willOverflow = !!itemId && held + quantity > MAX_STACK;
       const note = entry.commission
         ? '<span class="mailbox-note">(back from a commission)</span>'
+        : entry.market ? `<span class="mailbox-note">(${entry.market === 'sold' ? 'for something you sold' : 'didn\'t sell'})</span>`
         : entry.returned ? '<span class="mailbox-note">(returned)</span>' : '';
       const purseFull = this.purseTooFull(entry);
       const overflow = willOverflow
@@ -1403,7 +1409,7 @@ export class CharItemsScreen implements Screen {
         </div>
         <div class="mailbox-actions">
           <button class="social-action-btn add-friend" data-mb-action="accept" data-entry-id="${escapeHtml(entry.id)}"${willOverflow || purseFull ? ' disabled' : ''}>Accept</button>
-          ${entry.commission ? '' : refuse}
+          ${entry.commission || entry.market ? '' : refuse}
         </div>
         ${message ? `<div class="mailbox-message">${escapeHtml(message)}</div>` : ''}
       </div>`;
@@ -1580,6 +1586,7 @@ export class CharItemsScreen implements Screen {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
         actionsHtml += `<button class="popup-action-sell" data-item="${escapeHtml(itemId)}">${this.sellLabel(def)}</button>`;
+        if (count > 0) actionsHtml += '<button class="popup-action-market">Sell on Market</button>';
         if (count > 0 && canSalvage(def, this.itemDefs)) actionsHtml += '<button class="popup-action-salvage">Salvage</button>';
         actionsHtml += `<button class="popup-action-destroy danger" data-item="${escapeHtml(itemId)}" data-max="${count}">Destroy</button>`;
       }
@@ -1648,6 +1655,11 @@ export class CharItemsScreen implements Screen {
     this.modalOverlay.querySelector('.popup-action-salvage')?.addEventListener('click', () => this.startSalvage(itemId, def));
 
     this.modalOverlay.querySelector('.popup-action-sell')?.addEventListener('click', () => this.startSell(itemId, def, backToItem));
+
+    this.modalOverlay.querySelector('.popup-action-market')?.addEventListener('click', () => {
+      this.hideModal();
+      openMarket(this.gameClient, this.worldCache, { sellItemId: itemId });
+    });
 
     const destroyBtn = this.modalOverlay.querySelector('.popup-action-destroy') as HTMLElement | null;
     if (destroyBtn) {

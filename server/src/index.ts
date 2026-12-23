@@ -1065,6 +1065,27 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_market') {
+        const reply = playerManager.market.page(username, msg.view === 'mine' ? 'mine' : 'browse', msg.query);
+        if (reply) ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'market_list' && typeof msg.itemId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.list(username, msg.itemId, msg.quantity, msg.price, msg)));
+        return;
+      }
+
+      if (msg.type === 'market_buy' && typeof msg.listingId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.buy(username, msg.listingId, msg.price)));
+        return;
+      }
+
+      if (msg.type === 'market_cancel' && typeof msg.listingId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.cancel(username, msg.listingId)));
+        return;
+      }
+
       if (msg.type === 'craft_cancel' && typeof msg.index === 'number') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) {

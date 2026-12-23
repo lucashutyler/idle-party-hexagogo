@@ -52,6 +52,7 @@ import { forgetMissingAssets } from './ui/assets';
 import { dismissModals } from './ui/ModalStack';
 import { showMapToast } from './ui/MapToast';
 import { createItemNamer } from './ui/runes';
+import { openMarket } from './ui/MarketWindow';
 import { refreshTheme } from './ui/theme';
 import { createCodexOpener, installCodexDelegate } from './ui/codexLinks';
 import type { CodexModal } from './ui/codex/CodexModal';
@@ -633,6 +634,10 @@ export class App {
           break;
         case 'crafting':
           navigate('craft', 'commissions');
+          break;
+        case 'market':
+          navigate('items', 'gear');
+          openMarket(this.gameClient, this.worldCache, { tab: 'mine' });
           break;
         case 'none':
           break;

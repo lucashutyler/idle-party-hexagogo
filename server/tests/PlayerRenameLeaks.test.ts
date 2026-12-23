@@ -161,6 +161,9 @@ async function busyWorld(): Promise<World> {
   refusal(pm.proposeTrade(OLD, 'Bo', [{ itemId: 'gem', quantity: 1 }], 5));
   refusal(pm.sendGift(OLD, 'Bo', 'gem', 1, 5));
   refusal(pm.sendGift('Bo', OLD, null, 0, 5));
+  expect(pm.market.list(OLD, 'gem', 1, 500)).toMatchObject({ ok: true });
+  const { listingId } = pm.market.list(OLD, 'gem', 1, 500);
+  expect(pm.market.buy('Bo', listingId!, 500)).toMatchObject({ ok: true });
   const job = { recipeId: 'r', choice: {}, escrow: [], tipGold: 1, createdAt: Date.now() };
   pm.commissions.add({ ...job, owner: OLD, crafter: 'Bo' });
   pm.commissions.add({ ...job, owner: 'Bo', crafter: OLD });
