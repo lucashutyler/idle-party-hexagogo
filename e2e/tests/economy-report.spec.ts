@@ -2,7 +2,7 @@ import { ADMIN_EMAIL } from '../world';
 import type { OutcomePriceRow, OutcomeReport } from '../../shared/src/systems/OutcomeTypes';
 import { expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, signInByApi, test } from './fixtures';
 
-/** A world this young has no history, so days and prices are put into the server's own report. The gold other tests move is left out. */
+/** A world this young has no history, so days and prices are put into the server's own report. Gold that other tests earned is taken out. */
 function withHistory(report: OutcomeReport): OutcomeReport {
   const days = report.gold.daily.map(({ day }) => day);
   const vest = (i: number): number | null => (i % 7 === 3 ? null : 400 + i * 12 + (i % 3) * 40);
