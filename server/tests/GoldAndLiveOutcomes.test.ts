@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GOLD_FLOWS, MAX_GOLD, OUTCOME_ALL, OUTCOME_MIN_CHARACTERS } from '@idle-party-rpg/shared';
+import { GOLD_FLOWS, MAX_GOLD, goldTakenOut, OUTCOME_ALL, OUTCOME_MIN_CHARACTERS } from '@idle-party-rpg/shared';
 import type { GoldReason, HexTile, ItemDefinition, QuestDefinition, RecipeDefinition, ShopDefinition, SkillDefinition } from '@idle-party-rpg/shared';
 import type { AccountStore } from '../src/auth/AccountStore.js';
 import { createOutcomeSources } from '../src/analytics/analyticsSources.js';
@@ -134,6 +134,7 @@ async function recorder(over: Partial<OutcomeSources> = {}, now = () => NOW): Pr
     isLeftOut: name => name.startsWith('staff'),
     labels: () => ({ zone: () => undefined, encounter: () => undefined, dungeon: () => undefined, room: () => undefined, item: () => undefined }),
     holdings: () => new Map(),
+    goldHeld: () => ({ purses: 0, banks: 0, mail: 0, trades: 0, tips: 0 }),
     live: () => live,
     online: () => online,
     ...over,
@@ -167,6 +168,41 @@ describe('gold in the report', () => {
     expect(purses.map(p => [p.band, p.players])).toEqual([[OUTCOME_ALL, 6], ['2-4', 5], ['5-9', 1]]);
     expect(purses[1]).toMatchObject({ total: 100, topShare: 0.9, percentiles: { p10: 1, p25: 2, median: 3, p75: 4, p90: 90 } });
     expect(purses[2]).toMatchObject({ total: 5, topShare: null, percentiles: null });
+  });
+});
+
+describe('all the gold there is', () => {
+  it('finds it wherever it is, and stays the same while it only changes hands', async () => {
+    const { pm, ann, kit } = await town();
+    const accounts = { findByUsername: () => ({}) } as unknown as AccountStore;
+    const held = (isLeftOut = (_name: string) => false) => createOutcomeSources(accounts, () => pm, () => ({}) as ContentStore).goldHeld(isLeftOut);
+    const all = (): number => Object.values(held()).reduce((sum, gold) => sum + gold, 0);
+    ann.grantGold(1000, 'gold_gifts');
+    kit.grantGold(100, 'gold_gifts');
+    expect(pm.requestCommission('ann', 'kit', 'drill', { targetKey: 'vest' }, 25, 0)).toBeNull();
+    expect(pm.sendGift('ann', 'kit', null, 0, 40)).toBeNull();
+    expect(pm.proposeTrade('ann', 'kit', [], 60)).toBeNull();
+    expect(held()).toEqual({ purses: 975, banks: 0, mail: 40, trades: 60, tips: 25 });
+    expect(all()).toBe(1100);
+    expect(held(name => name === 'ann')).toEqual({ purses: 100, banks: 0, mail: 40, trades: 0, tips: 0 });
+  });
+
+  it('counts a guild bank, and gold that waits outside a full one, unless the whole guild is left out', () => {
+    const guild = (members: string[], gold: number, waiting?: number) => ({
+      members: members.map(username => ({ username })), bank: { gold }, ...(waiting ? { warRewards: [{ itemId: 'gem', amount: 9 }, { itemId: null, amount: waiting }] } : {}),
+    });
+    const pm = {
+      getAllSessions: () => [], mailboxes: { getAllUsernames: () => [] }, trades: { getAllTrades: () => [] }, commissions: { all: () => [] },
+      guilds: { getAll: () => [guild(['ann', 'staff_sam'], 500, 70), guild(['staff_sam'], 9000), { members: [{ username: 'bob' }] }] },
+    } as unknown as PlayerManager;
+    const sources = createOutcomeSources({} as AccountStore, () => pm, () => ({}) as ContentStore);
+    expect(sources.goldHeld(name => name.startsWith('staff')).banks).toBe(570);
+  });
+
+  it('gives the share costs take back out', () => {
+    expect(goldTakenOut({ made: 200, spent: 150, refunded: 30 })).toBe(0.6);
+    expect(goldTakenOut({ made: 200, spent: 10, refunded: 30 })).toBe(0);
+    expect(goldTakenOut({ made: 0, spent: 10, refunded: 0 })).toBeNull();
   });
 });
 

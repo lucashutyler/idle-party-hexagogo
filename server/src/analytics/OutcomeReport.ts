@@ -1,8 +1,8 @@
 import {
-  ALL_CLASS_NAMES, CLASS_DEFINITIONS, FIGHT_RESULTS, GAME_EVENTS, IGNORED_ITEM, ITEM_OUTCOMES, OUTCOME_ALL, OUTCOME_MIN_FIGHTS, OUTCOME_MIN_PLAYERS, PARTY_KINDS,
+  ALL_CLASS_NAMES, CLASS_DEFINITIONS, FIGHT_RESULTS, GAME_EVENTS, IGNORED_ITEM, ITEM_OUTCOMES, OUTCOME_ALL, OUTCOME_MIN_FIGHTS, OUTCOME_MIN_PLAYERS, OUTCOME_MIN_SALES, PARTY_KINDS, describeVariant, itemSellValue,
 } from '@idle-party-rpg/shared';
 import type {
-  AnalyticsRange, FightResult, GameEvent, ItemDefinition, ItemOutcome, OutcomeFightRow, OutcomeItemRow, OutcomePartyRow, OutcomeReport, OutcomeXpCell, OutcomeXpSample, PartyKind,
+  AnalyticsRange, FightResult, GameEvent, GoldPlace, ItemDefinition, ItemOutcome, OutcomeFightRow, OutcomeItemRow, OutcomeMarketDay, OutcomePartyRow, OutcomePriceRow, OutcomeReport, OutcomeXpCell, OutcomeXpSample, PartyKind,
 } from '@idle-party-rpg/shared';
 import { LEVEL_BAND_LABELS } from './levelBands.js';
 import { goldDays, groupReport, purseRows, skillRows } from './LiveReport.js';
@@ -38,6 +38,7 @@ export interface OutcomeReportInput {
   previousDays: number;
   labels: OutcomeLabels;
   holdings: ReadonlyMap<string, { held: number; worn: number }>;
+  goldHeld: Record<GoldPlace, number>;
   live: LiveGame;
 }
 
@@ -77,7 +78,8 @@ export function buildOutcomeReport(input: OutcomeReportInput): OutcomeReport {
     rooms: fightRows(current.rooms, label(labels.room)),
     parties: partyRows(current.parties),
     items: itemRows(current.items, input),
-    gold: { daily: goldDays(days), purses: purseRows(input.live.characters) },
+    gold: { daily: goldDays(days), purses: purseRows(input.live.characters), held: input.goldHeld },
+    market: { daily: marketDays(days), items: priceRows(input) },
     skills: skillRows(input.live, current),
     groups: groupReport(input.live, days),
   };
@@ -162,6 +164,44 @@ function xpCells(days: readonly OutcomeDay[], current: OutcomeTables, previous: 
     }
   }
   return cells;
+}
+
+function marketDays(days: readonly OutcomeDay[]): OutcomeMarketDay[] {
+  return days.map(({ day, tables }) => {
+    const total = (field: string): number => [...tables?.market.values() ?? []].reduce((sum, cell) => sum + (cell[field] ?? 0), 0);
+    return { day, sales: total('sales'), gold: total('gold'), fees: tables?.totals.get('gold_market_fees')?.n ?? 0 };
+  });
+}
+
+/** Best sellers by gold first. */
+function priceRows({ days, current, previous, labels }: OutcomeReportInput): OutcomePriceRow[] {
+  return [...current.market].map(([id, cell]): OutcomePriceRow => {
+    const def = labels.item(id);
+    const { listed = 0, unsold = 0, sales = 0, units = 0, gold = 0 } = cell;
+    const average = id === OVERFLOW_KEY ? null : typicalPrice(cell);
+    return {
+      id, listed, unsold, sales, units, gold, average,
+      label: id === OVERFLOW_KEY ? OVERFLOW_LABEL : def ? copyLabel(def, labels) : `${id} (removed)`,
+      rarity: def?.rarity ?? null,
+      previousAverage: id === OVERFLOW_KEY ? null : typicalPrice(previous.market.get(id)),
+      value: def ? itemSellValue(def) : null,
+      daily: average === null ? [] : days.map(({ tables }) => priceEach(tables?.market.get(id))),
+    };
+  }).sort((a, b) => b.gold - a.gold || b.listed - a.listed || a.label.localeCompare(b.label));
+}
+
+/** The name already says +1 to +3, but not what is in the sockets or which enchant it has. */
+function copyLabel(def: ItemDefinition, labels: OutcomeLabels): string {
+  const inserts = def.variant ? describeVariant({ ...def, variant: { ...def.variant, upgrade: 0 } }, id => labels.item(id)) : [];
+  return inserts.length > 0 ? `${def.name} (${inserts.join('; ')})` : def.name;
+}
+
+function typicalPrice(cell: OutcomeCell = {}): number | null {
+  return (cell.sales ?? 0) < OUTCOME_MIN_SALES ? null : priceEach(cell);
+}
+
+function priceEach({ units = 0, gold = 0 }: OutcomeCell = {}): number | null {
+  return units > 0 ? Math.round((gold / units) * 100) / 100 : null;
 }
 
 function itemRows(table: OutcomeTable, input: OutcomeReportInput): OutcomeItemRow[] {

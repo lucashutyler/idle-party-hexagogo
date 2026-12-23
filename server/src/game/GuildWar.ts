@@ -53,6 +53,8 @@ export interface GuildWarDeps {
   /** A day has been settled in memory. `announce` may only run once that is safely on disk. */
   saveThen: (announce: () => void) => void;
   announce: (outcomes: readonly WarGuildOutcome[]) => void;
+  /** Gold a room paid to a guild's bank. */
+  bankPaid?: (guild: GuildData, gold: number) => void;
   /** The guild holds rooms with no team, and teams lock in `minutes`. */
   warnUntended: (guild: GuildData, rooms: number, minutes: number) => void;
   /** Teams have just locked. */
@@ -566,6 +568,7 @@ export class GuildWar {
     }
     const moves = goods.map(({ itemId, amount }): GuildBankMove => ({ itemId, amount, ...(itemId === null ? {} : { itemName: this.deps.content.getItem(itemId)!.name }) }));
     this.deps.banks.receive(guild, GUILD_WAR_SENDER, moves);
+    if (gold > 0) this.deps.bankPaid?.(guild, gold);
   }
 
   /** What doesn't divide evenly goes to different fighters from day to day. */

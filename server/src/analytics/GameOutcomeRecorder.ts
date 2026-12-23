@@ -1,5 +1,5 @@
 import { OUTCOME_ALL, baseItemId, parseItemKey } from '@idle-party-rpg/shared';
-import type { AnalyticsRange, GameEvent, ItemOutcome, OutcomeReport, PartyKind } from '@idle-party-rpg/shared';
+import type { AnalyticsRange, GameEvent, GoldPlace, ItemOutcome, OutcomeReport, PartyKind } from '@idle-party-rpg/shared';
 import type { FightOutcome, GameOutcomeSink, OutcomeFighter } from '../game/GameOutcomes.js';
 import { renameInSet, renameMapKey } from '../game/UsernameKeyed.js';
 import { DAY_MS, dayKey, dayNumber } from './days.js';
@@ -23,6 +23,8 @@ export interface OutcomeSources {
   labels(): OutcomeLabels;
   /** Copies in bags and worn, by base item id, among players who aren't left out. */
   holdings(isLeftOut: (username: string) => boolean): Map<string, { held: number; worn: number }>;
+  /** All the gold there is now, however long its owner has been away. */
+  goldHeld(isLeftOut: (username: string) => boolean): Record<GoldPlace, number>;
   /** Characters whose player is here now or was at or after `since`, and their parties. */
   live(isLeftOut: (username: string) => boolean, since: number): LiveGame;
   /** Everyone connected, with how many players are in their party. */
@@ -179,6 +181,12 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     });
   }
 
+  guildEvent(members: readonly string[], event: GameEvent, count = 1): void {
+    this.record(tables => {
+      if (!members.every(username => this.isLeftOut(username))) add(tables.totals, event, 'n', count);
+    });
+  }
+
   async report(rangeDays: AnalyticsRange): Promise<OutcomeReport> {
     const today = dayNumber(this.now());
     const firstDay = today - rangeDays + 1;
@@ -203,6 +211,7 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
       rangeDays, days, current, previous, recordedDays, previousDays,
       labels: this.sources.labels(),
       holdings: this.sources.holdings(username => this.isLeftOut(username)),
+      goldHeld: this.sources.goldHeld(username => this.isLeftOut(username)),
       live: this.sources.live(username => this.isLeftOut(username), firstDay * DAY_MS),
     });
   }

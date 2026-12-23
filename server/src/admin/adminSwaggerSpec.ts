@@ -938,7 +938,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'Game totals report',
-        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, what became of each item, gold by reason, skills equipped and how players group up. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
+        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, what became of each item, gold by reason and where it all is, what items sell for on the Market, skills equipped and how players group up. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
         parameters: [{ name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } }],
         responses: {
           200: { description: 'The report (OutcomeReport in shared/src/systems/OutcomeTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
