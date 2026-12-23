@@ -13,12 +13,14 @@ export interface MarketContent {
   getItem(itemId: string): ItemDefinition | undefined;
 }
 
-interface IndexedListing {
-  listing: MarketListing;
+interface ItemFacts {
   def: ItemDefinition;
   name: string;
   kind: MarketKind;
 }
+
+/** Facts of items no longer for sale that may pile up before they are all worked out again. */
+const SPARE_FACTS = 1_000;
 
 const ORDER: Record<MarketSort, (a: MarketListing, b: MarketListing) => number> = {
   price: (a, b) => a.price / a.quantity - b.price / b.quantity || a.listedAt - b.listedAt,
@@ -31,7 +33,9 @@ export class MarketSystem {
   private listings = new Map<string, MarketListing>();
   private sales: MarketSale[] = [];
   private changeCount = 0;
-  private index?: { changes: number; epoch: number; entries: IndexedListing[] };
+  /** Every lot in each order asked for so far, kept up to date so that no search has to sort. */
+  private sorted: Partial<Record<MarketSort, MarketListing[]>> = {};
+  private facts = { epoch: NaN, byItem: new Map<string, ItemFacts | null>() };
 
   /** Goes up with every change, so a save can tell whether there is anything new. */
   get changes(): number {
@@ -41,7 +45,7 @@ export class MarketSystem {
   restore({ listings, sales }: SavedMarket): void {
     this.listings = new Map(listings.map(listing => [listing.id, listing]));
     this.sales = [...sales];
-    this.index = undefined;
+    this.sorted = {};
   }
 
   /** Shares its entries, which are never edited in place. */
@@ -52,6 +56,7 @@ export class MarketSystem {
   add(fields: Omit<MarketListing, 'id'>): MarketListing {
     const listing: MarketListing = { id: `mkt_${randomUUID()}`, ...fields };
     this.listings.set(listing.id, listing);
+    for (const [sort, lots] of this.sortedLots()) lots.splice(placeFor(listing, lots, ORDER[sort]), 0, listing);
     this.changeCount++;
     return listing;
   }
@@ -65,6 +70,7 @@ export class MarketSystem {
     const listing = this.listings.get(id);
     if (!listing) return undefined;
     this.listings.delete(id);
+    for (const [, lots] of this.sortedLots()) lots.splice(lots.indexOf(listing), 1);
     this.changeCount++;
     return listing;
   }
@@ -97,6 +103,7 @@ export class MarketSystem {
 
   clear(): void {
     this.listings.clear();
+    this.sorted = {};
     this.sales = [];
     this.changeCount++;
   }
@@ -104,34 +111,69 @@ export class MarketSystem {
   rename(oldUsername: string, newUsername: string): void {
     const now = (name: string): string => renamed(name, oldUsername, newUsername);
     this.listings = new Map([...this.listings].map(([id, listing]) => [id, { ...listing, seller: now(listing.seller) }]));
+    this.sorted = {};
     this.sales = this.sales.map(sale => ({ ...sale, seller: now(sale.seller), buyer: now(sale.buyer) }));
     this.changeCount++;
   }
 
-  /** One page of the lots still for sale that fit. One whose item is gone from the game is left out. */
-  search(query: MarketQuery, content: MarketContent, className: string | null, now: number): { listings: MarketListing[]; total: number } {
+  /**
+   * One page of the lots still for sale that fit. One whose item is gone from the game is left out.
+   * `roomName` is what the player reads after a rune's name, if they may.
+   */
+  search(query: MarketQuery, content: MarketContent, className: string | null, now: number, roomName: (def: ItemDefinition) => string | undefined = () => undefined): { listings: MarketListing[]; total: number } {
     const text = query.text.toLowerCase();
-    const found = this.indexed(content).filter(({ listing, def, name, kind }) =>
-      listing.expiresAt > now
-      && (query.itemId === undefined || listing.itemId === query.itemId)
-      && (query.kind === 'any' || kind === query.kind)
-      && (query.rarity === 'any' || def.rarity === query.rarity)
-      && (!query.usable || (def.equipSlot !== undefined && className !== null && canClassEquipItem(def, className)))
-      && name.includes(text));
+    const fits = (itemId: string): boolean => {
+      const item = this.factsOf(itemId, content);
+      if (!item) return false;
+      const { def, name, kind } = item;
+      return (query.itemId === undefined || itemId === query.itemId)
+        && (query.kind === 'any' || kind === query.kind)
+        && (query.rarity === 'any' || def.rarity === query.rarity)
+        && (!query.usable || (def.equipSlot !== undefined && className !== null && canClassEquipItem(def, className)))
+        && (name.includes(text) || nameWithRoom(name, roomName(def)).includes(text));
+    };
+    const checked = new Map<string, boolean>();
+    const found = this.inOrder(query.sort).filter(({ itemId, expiresAt }) => {
+      if (expiresAt <= now) return false;
+      let isFit = checked.get(itemId);
+      if (isFit === undefined) checked.set(itemId, isFit = fits(itemId));
+      return isFit;
+    });
     const start = query.page * MARKET_PAGE_SIZE;
-    const listings = found.map(({ listing }) => listing).sort(ORDER[query.sort]).slice(start, start + MARKET_PAGE_SIZE);
-    return { listings, total: found.length };
+    return { listings: found.slice(start, start + MARKET_PAGE_SIZE), total: found.length };
   }
 
-  private indexed(content: MarketContent): IndexedListing[] {
-    if (this.index?.changes === this.changeCount && this.index.epoch === content.contentEpoch) return this.index.entries;
-    const defs = new Map<string, ItemDefinition | undefined>();
-    const entries = this.all().flatMap((listing): IndexedListing[] => {
-      if (!defs.has(listing.itemId)) defs.set(listing.itemId, content.getItem(listing.itemId));
-      const def = defs.get(listing.itemId);
-      return def ? [{ listing, def, name: def.name.toLowerCase(), kind: marketKindOf(def) }] : [];
-    });
-    this.index = { changes: this.changeCount, epoch: content.contentEpoch, entries };
-    return entries;
+  private sortedLots(): [MarketSort, MarketListing[]][] {
+    return Object.entries(this.sorted) as [MarketSort, MarketListing[]][];
   }
+
+  private inOrder(sort: MarketSort): readonly MarketListing[] {
+    return this.sorted[sort] ??= this.all().sort(ORDER[sort]);
+  }
+
+  private factsOf(itemId: string, content: MarketContent): ItemFacts | null {
+    if (this.facts.epoch !== content.contentEpoch || this.facts.byItem.size > this.listings.size + SPARE_FACTS) this.facts = { epoch: content.contentEpoch, byItem: new Map() };
+    const known = this.facts.byItem.get(itemId);
+    if (known !== undefined) return known;
+    const def = content.getItem(itemId);
+    const facts = def ? { def, name: def.name.toLowerCase(), kind: marketKindOf(def) } : null;
+    this.facts.byItem.set(itemId, facts);
+    return facts;
+  }
+}
+
+function nameWithRoom(name: string, room: string | undefined): string {
+  return room === undefined ? name : `${name}: ${room.toLowerCase()}`;
+}
+
+/** After every lot it ties with, as a fresh sort would put it. */
+function placeFor(listing: MarketListing, lots: readonly MarketListing[], order: (a: MarketListing, b: MarketListing) => number): number {
+  let low = 0;
+  let high = lots.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (order(lots[middle], listing) <= 0) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }

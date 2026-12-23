@@ -24,7 +24,7 @@ function wholeNumber(input: HTMLInputElement): number {
 
 /** Asks for an amount and a price and lists it. `onListed` gets what to tell the player. */
 export function openMarketSellForm(gameClient: GameClient, { itemId, def, max, warning, rules }: MarketSale, onListed: (doneText: string) => void): void {
-  const { feePercent, hours } = rules;
+  let { feePercent, hours } = rules;
   const title = `Sell ${def.name}`;
   const overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
@@ -79,7 +79,9 @@ export function openMarketSellForm(gameClient: GameClient, { itemId, def, max, w
 
   const lowestQuery = { ...DEFAULT_MARKET_QUERY, itemId };
   const unsubscribes = [
-    gameClient.onMarketPage(({ view, query, listings }) => {
+    gameClient.onMarketPage(({ view, query, listings, rules: inForce }) => {
+      ({ feePercent, hours } = inForce);
+      showPayout();
       if (view !== 'browse' || query.itemId !== itemId) return;
       const cheapest = listings.find(listing => !listing.mine) ?? listings[0];
       part('.market-sell-lowest').textContent = cheapest
@@ -88,7 +90,10 @@ export function openMarketSellForm(gameClient: GameClient, { itemId, def, max, w
     }),
     gameClient.onMarketResult(({ action, ok, message }) => {
       if (action !== 'list' || !timer) return;
-      if (!ok) return fail(message ?? 'That didn\'t work.');
+      if (!ok) {
+        gameClient.sendRequestMarket('browse', lowestQuery);
+        return fail(message ?? 'That didn\'t work.');
+      }
       close();
       onListed([doneText, message].filter(Boolean).join(' '));
     }),
@@ -121,9 +126,9 @@ export function openMarketSellForm(gameClient: GameClient, { itemId, def, max, w
     if (quantity < 1 || quantity > max) return fail(`Type an amount from 1 to ${max}.`);
     const problem = marketPriceProblem(def, quantity, price);
     if (problem) return fail(problem);
-    if (!gameClient.sendMarketList(itemId, quantity, price)) return fail(OFFLINE_NOTICE);
+    if (!gameClient.sendMarketList(itemId, quantity, price, { feePercent, hours })) return fail(OFFLINE_NOTICE);
     fail('');
-    doneText = `${quantity > 1 ? `${quantity} ${def.name}` : def.name} ${quantity > 1 ? 'are' : 'is'} on the Market for ${price.toLocaleString('en-US')} gold.`;
+    doneText = `${def.name}${quantity > 1 ? ` x${quantity}` : ''} is on the Market for ${price.toLocaleString('en-US')} gold.`;
     part<HTMLButtonElement>('.confirm-ok').disabled = true;
     timer = setTimeout(() => fail('The Market didn\'t answer. Look under My listings before you try again.'), ANSWER_TIMEOUT_MS);
   });

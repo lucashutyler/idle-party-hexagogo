@@ -57,7 +57,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetPotionBelt(0, 'potion'), c => c.sendSetPotionBelt(1, null), c => c.sendDrinkElixir('elixir'), c => c.sendCraftCancel(0),
   c => c.sendAcceptQuest('q'), c => c.sendTurnInQuest('q'), c => c.sendAbandonQuest('q'), c => c.sendQuestScreenOpened('codex'),
   c => c.sendRequestLore('harbor_1'), c => c.sendRequestCutscene('intro'), c => c.ackCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.leaveCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.sendNpcTalked('mira'), c => c.sendSetCutsceneAutoplay(false),
-  c => c.sendRequestMarket('mine'), c => c.sendRequestMarket('browse', { ...DEFAULT_MARKET_QUERY, text: 'vest', itemId: 'vest~u1' }), c => c.sendMarketList('herb', 99, 120), c => c.sendMarketBuy('mkt_1', 120), c => c.sendMarketCancel('mkt_1'),
+  c => c.sendRequestMarket('mine'), c => c.sendRequestMarket('browse', { ...DEFAULT_MARKET_QUERY, text: 'vest', itemId: 'vest~u1' }), c => c.sendMarketList('herb', 99, 120, { feePercent: 5, hours: 48 }), c => c.sendMarketBuy('mkt_1', 120), c => c.sendMarketCancel('mkt_1'),
   c => c.sendViewPlayer(LONG_NAME),
   c => c.sendReactChat('m1', '❤️', true), c => c.sendAnswerMessageRequest(LONG_NAME, false), c => c.requestPlayerLocations(),
   c => c.sendSetPrivacy({ directMessages: 'known', friendRequests: 'nobody', shareLocation: false }),

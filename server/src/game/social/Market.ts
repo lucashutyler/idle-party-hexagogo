@@ -1,5 +1,5 @@
 import { MARKET_STAFF_ROWS, MAX_STACK, activeEconomy, itemSellValue, marketFee, marketPriceProblem, marketRulesOf, parseMarketQuery } from '@idle-party-rpg/shared';
-import type { ClientMarketListing, ItemDefinition, MarketAction, MarketListing, MarketRules, MarketSale, MarketStaffSort, MarketStaffView, MarketView, ServerMarketPageMessage, ServerMarketResultMessage } from '@idle-party-rpg/shared';
+import type { ClientMarketListMessage, ClientMarketListing, ItemDefinition, MarketAction, MarketListing, MarketRules, MarketSale, MarketStaffSort, MarketStaffView, MarketView, ServerMarketPageMessage, ServerMarketResultMessage } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../ContentStore.js';
 import type { GameOutcomeSink } from '../GameOutcomes.js';
 import { addItemWithParts } from '../ItemDefinitions.js';
@@ -14,11 +14,12 @@ const SWEEP_MS = 60_000;
 
 const MARKET_CLOSED = 'The Market is closed right now.';
 const LISTING_GONE = 'That was just sold or taken down.';
+const TERMS_CHANGED = 'The Market\'s fee or time has changed since you looked. Nothing was listed.';
 const NO_SESSION = 'You can\'t use the Market right now.';
 
 /** What the Market needs of the game around it. */
 export interface MarketWorld {
-  content: Pick<ContentStore, 'contentEpoch' | 'getItem' | 'getGameRules'>;
+  content: Pick<ContentStore, 'contentEpoch' | 'getItem' | 'getTileById' | 'getGameRules'>;
   /** Undefined for a player who is out of the game, or on their way out. */
   session(username: string): PlayerSession | undefined;
   isSuspended(username: string): boolean;
@@ -58,12 +59,14 @@ export class Market {
     return marketRulesOf(activeEconomy(this.world.content.getGameRules()));
   }
 
-  list(username: string, itemId: string, quantity: number, price: number, now = Date.now()): ServerMarketResultMessage {
+  /** `seen` is what the player was shown. */
+  list(username: string, itemId: string, quantity: number, price: number, seen: Pick<ClientMarketListMessage, 'feePercent' | 'hours'> = {}, now = Date.now()): ServerMarketResultMessage {
     const refuse = refusalOf('list');
     const session = this.world.session(username);
     if (!session) return refuse(NO_SESSION);
     const { open, feePercent, hours, maxListings } = this.rules;
     if (!open) return refuse(MARKET_CLOSED);
+    if (feePercent > (seen.feePercent ?? feePercent) || hours < (seen.hours ?? hours)) return refuse(TERMS_CHANGED);
     if (this.system.listedBy(username).length >= maxListings) return refuse(`You can have ${maxListings} lots on the Market at once.`);
     const kept = session.bankDepositRefusal(itemId, quantity);
     if (kept) return refuse(typeof kept === 'string' ? kept : kept.message);
@@ -193,7 +196,7 @@ export class Market {
     const { content } = this.world;
     const query = parseMarketQuery(asked);
     const own = view === 'mine' ? this.system.listedBy(username) : null;
-    const { listings, total } = own ? { listings: own, total: own.length } : this.system.search(query, content, session.getClassName(), now);
+    const { listings, total } = own ? { listings: own, total: own.length } : this.system.search(query, content, session.getClassName(), now, def => this.foundRoomName(session, def));
     const itemDefinitions: Record<string, ItemDefinition> = {};
     for (const { itemId } of listings) addItemWithParts(itemDefinitions, itemId, id => content.getItem(id));
     return { type: 'market_page', view, query, listings: listings.map(listing => clientListing(listing, username)), total, itemDefinitions, rules: this.rules, now };
@@ -208,6 +211,13 @@ export class Market {
   rename(oldUsername: string, newUsername: string): void {
     this.system.rename(oldUsername, newUsername);
     renameMapKey(this.untold, oldUsername, newUsername);
+  }
+
+  /** The room a rune leads to, only once the player has found it: a search must not give away a name they can't read. */
+  private foundRoomName(session: PlayerSession, { variant }: ItemDefinition): string | undefined {
+    const roomId = variant?.destinationTileId;
+    const room = roomId && session.isTileIdUnlocked(roomId) ? this.world.content.getTileById(roomId) : undefined;
+    return room && (room.name || 'Unnamed Room');
   }
 
   private expire(seller: string, listings: readonly MarketListing[]): void {

@@ -1070,7 +1070,7 @@ wss.on('connection', (ws, req) => {
       }
 
       if (msg.type === 'market_list' && typeof msg.itemId === 'string') {
-        ws.send(JSON.stringify(playerManager.market.list(username, msg.itemId, msg.quantity, msg.price)));
+        ws.send(JSON.stringify(playerManager.market.list(username, msg.itemId, msg.quantity, msg.price, msg)));
         return;
       }
 

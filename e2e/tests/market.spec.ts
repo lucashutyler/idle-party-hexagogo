@@ -99,6 +99,8 @@ test('one player sells on the Market, another buys, and staff can see it', async
   const runeLot = row(buyer, `${rune}g`);
   await expect(runeLot).toContainText("Teleport Rune: a room you haven't found");
   await expect(market(buyer)).not.toContainText('Overgrown');
+  await find(buyer, 'overgrown');
+  await expect(market(buyer)).toContainText('Nothing for sale matches that.');
   await find(buyer, 'leather vest');
   await market(buyer).getByLabel('Kind of item').selectOption('armor');
   await market(buyer).getByRole('button', { name: 'I can wear' }).click();
@@ -131,11 +133,15 @@ test('one player sells on the Market, another buys, and staff can see it', async
   await expect(buyer.locator(`.items-inv-grid .item-square[data-item="${MARKET_VEST}"]`)).toBeVisible();
 
   await market(page).getByRole('tab', { name: 'Browse' }).click();
+  await find(page, 'Teleport Rune: Overgrown Trail');
+  await expect(row(page, `${rune}g`)).toBeVisible();
   await market(page).getByRole('tab', { name: 'My listings' }).click();
   await expect(row(page, 'Leather Vest')).toHaveCount(0);
-  await row(page, 'Teleport Rune').getByRole('button', { name: /^Take down/ }).click();
+  await row(page, 'Teleport Rune').getByRole('button', { name: /^Take down/ }).focus();
+  await page.keyboard.press('Enter');
   await expect(said(page)).toContainText('You took Teleport Rune: Overgrown Trail down.');
   await expect(row(page, 'Teleport Rune')).toHaveCount(0);
+  await expect(market(page).locator('.market-results')).toBeFocused();
 
   const { viewport, hasTouch, isMobile, baseURL } = test.info().project.use;
   const staffContext = await browser.newContext({ baseURL, viewport, hasTouch, isMobile, serviceWorkers: 'block', reducedMotion: 'reduce' });

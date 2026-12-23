@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import type WebSocket from 'ws';
-import { HexGrid, HexTile, offsetToCube } from '@idle-party-rpg/shared';
-import type { EconomyRules, ItemDefinition, ServerMarketResultMessage } from '@idle-party-rpg/shared';
+import { HexGrid, HexTile, offsetToCube, resolveItemVariant } from '@idle-party-rpg/shared';
+import type { EconomyRules, ItemDefinition, ServerMarketResultMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { AccountStore } from '../src/auth/AccountStore.js';
 import { PlayerManager } from '../src/game/PlayerManager.js';
 import { replaySaveJournal } from '../src/game/SaveJournal.js';
@@ -34,6 +34,7 @@ export class MarketWorld {
     wand: item('wand', 'Ash Wand', { equipSlot: 'mainhand', classRestriction: ['Mage'], value: 0 }),
     seal: item('seal', 'Quest Seal'),
   };
+  readonly rooms: Record<string, WorldTileDefinition> = {};
   economy: EconomyRules | null = null;
   readonly suspended = new Set<string>();
   accountNames = [...NAMES];
@@ -41,7 +42,11 @@ export class MarketWorld {
   readonly content = Object.assign(itemRulesContent({
     items: this.items,
     quests: { q: { id: 'q', name: 'Q', description: '', scope: 'solo', objectives: [{ kind: 'collect', itemId: 'seal', count: 1 }], rewards: [], once: true } as never },
-  }), { getGameRules: () => ({ economy: this.economy }) });
+  }), {
+    getGameRules: () => ({ economy: this.economy }),
+    getItem: (key: string) => resolveItemVariant(key, id => this.items[id]),
+    getTileById: (id: string) => this.rooms[id],
+  });
 
   get market() { return this.pm.market; }
   session(name: string) { return this.pm.getSessionByUsername(name)!; }

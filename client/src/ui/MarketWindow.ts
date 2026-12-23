@@ -20,6 +20,8 @@ import { deferWhilePressed, setHtml } from './render';
 const SEARCH_WAIT_MS = 300;
 const ANSWER_TIMEOUT_MS = 8000;
 const NO_ANSWER = 'The Market didn\'t answer. Try again in a moment.';
+const NO_WORD_BUY = 'The Market didn\'t answer. Look in your bags before you try again.';
+const NO_WORD_TAKE_DOWN = 'The Market didn\'t answer. Look at your lots, bags and mailbox before you try again.';
 const GONE_NAME = 'Item that is gone';
 
 export type MarketTab = 'browse' | 'sell' | 'mine';
@@ -85,8 +87,10 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
   let asked: { view: MarketView; key: string } | null = null;
   let problem = '';
   let notice = '';
-  /** What the player just asked for, until the answer. `doneText` is said once it worked. */
-  let acting: { doneText: string } | null = null;
+  /** What the player just asked for, until the answer. */
+  let acting: { listingId: string } | null = null;
+  /** What to say once it worked, by lot. One stays here past the wait, since a slow answer still counts. */
+  const unanswered = new Map<string, string>();
   let clockOffset = 0;
   let pageTimer: ReturnType<typeof setTimeout> | undefined;
   let actTimer: ReturnType<typeof setTimeout> | undefined;
@@ -106,7 +110,7 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
       <div class="market-message market-problem" role="alert"></div>
       <div class="market-body">
         <div class="market-controls">${controlsHtml(query)}</div>
-        <div class="market-results"></div>
+        <div class="market-results" role="group" aria-label="Lots and items" tabindex="-1"></div>
       </div>
     </div>`;
   const part = <T extends HTMLElement = HTMLElement>(selector: string): T => overlay.querySelector<T>(selector)!;
@@ -136,9 +140,9 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
       <div class="market-note">${total === 1 ? '1 lot' : `${total.toLocaleString('en-US')} lots`} for sale. You buy a whole lot at once.</div>
       <ul class="market-list">${listings.map(listing => listingRowHtml(listing, itemDefinitions[listing.itemId], 'browse', { now: now(), busy: !!acting })).join('')}</ul>
       ${pageCount > 1 ? `<div class="market-pager">
-        <button type="button" class="social-action-btn" data-page="${at - 1}"${at === 0 ? ' disabled' : ''}>Previous</button>
+        <button type="button" class="social-action-btn" data-pager="previous"${at === 0 ? ' disabled' : ''}>Previous</button>
         <span>Page ${at + 1} of ${pageCount}</span>
-        <button type="button" class="social-action-btn" data-page="${at + 1}"${at + 1 >= pageCount ? ' disabled' : ''}>Next</button>
+        <button type="button" class="social-action-btn" data-pager="next"${at + 1 >= pageCount ? ' disabled' : ''}>Next</button>
       </div>` : ''}`;
   };
 
@@ -174,17 +178,22 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
     setHtml(part('.market-message[role="status"]'), escapeHtml(notice));
     setHtml(part('.market-problem'), escapeHtml(problem));
     part('.market-controls').hidden = tab !== 'browse' || rules()?.open === false;
-    deferWhilePressed(results, () => setHtml(results, resultsHtml()));
+    deferWhilePressed(results, () => {
+      const hadFocus = results.contains(document.activeElement);
+      setHtml(results, resultsHtml());
+      if (hadFocus && !results.contains(document.activeElement)) results.focus({ preventScroll: true });
+    });
   };
 
   const load = (): void => {
     clearTimeout(searchTimer);
     clearTimeout(pageTimer);
     const view = viewOf(tab);
+    if (view === 'browse' && search.value !== query.text) query = { ...query, text: search.value, page: 0 };
     asked = { view, key: JSON.stringify(parseMarketQuery(view === 'browse' ? query : {})) };
     if (gameClient.sendRequestMarket(view, view === 'browse' ? query : undefined)) {
       pageTimer = setTimeout(() => {
-        problem = NO_ANSWER;
+        if (problem !== NO_WORD_BUY && problem !== NO_WORD_TAKE_DOWN) problem = NO_ANSWER;
         paint();
       }, ANSWER_TIMEOUT_MS);
     } else {
@@ -213,12 +222,15 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
     load();
   };
 
-  const act = (sent: boolean, doneText: string): void => {
+  const act = (sent: boolean, listingId: string, doneText: string, noWord: string): void => {
     clearMessages();
     if (sent) {
-      acting = { doneText };
+      acting = { listingId };
+      unanswered.set(listingId, doneText);
       actTimer = setTimeout(() => {
         acting = null;
+        clearMessages();
+        problem = noWord;
         load();
       }, ANSWER_TIMEOUT_MS);
     } else {
@@ -250,7 +262,7 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
       confirmLabel: 'Buy',
       confirmDisabled: !!blocked,
     });
-    if (go && overlay.isConnected) act(gameClient.sendMarketBuy(listing.id, listing.price), `You bought ${what} for ${price}.`);
+    if (go && overlay.isConnected) act(gameClient.sendMarketBuy(listing.id, listing.price), listing.id, `You bought ${what} for ${price}.`, NO_WORD_BUY);
   };
 
   const look = (id: string | undefined): void => {
@@ -295,12 +307,21 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
     if (page.listings.length < page.rules.maxListings) sell(itemId);
   };
 
-  const onResult = ({ action, ok, message }: ServerMarketResultMessage): void => {
-    if (action === 'list' || !acting) return;
-    if (ok) notice = [acting.doneText, message].filter(Boolean).join(' ');
+  const onResult = ({ action, ok, message, listingId = '' }: ServerMarketResultMessage): void => {
+    if (action === 'list') {
+      if (!ok) load();
+      return;
+    }
+    const doneText = unanswered.get(listingId);
+    if (doneText === undefined) return;
+    unanswered.delete(listingId);
+    clearMessages();
+    if (ok) notice = [doneText, message].filter(Boolean).join(' ');
     else problem = message ?? 'That didn\'t work.';
-    clearTimeout(actTimer);
-    acting = null;
+    if (acting?.listingId === listingId) {
+      clearTimeout(actTimer);
+      acting = null;
+    }
     load();
   };
 
@@ -312,6 +333,7 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
       if (!isMine || (!acting && !asked)) return;
       clearTimeout(pageTimer);
       clearTimeout(actTimer);
+      if (acting) unanswered.delete(acting.listingId);
       acting = null;
       asked = null;
       if (code !== 'view_only') problem = message;
@@ -332,7 +354,7 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
 
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => changeQuery({ text: search.value }), SEARCH_WAIT_MS);
+    searchTimer = setTimeout(() => changeQuery({}), SEARCH_WAIT_MS);
   });
   overlay.addEventListener('change', (e) => {
     const { name, value } = e.target as HTMLSelectElement;
@@ -352,8 +374,8 @@ export function openMarket(gameClient: GameClient, worldCache: Pick<WorldCache, 
     else if (near('[data-take-down]') && !acting) {
       const id = near('[data-take-down]')!.dataset.takeDown!;
       const name = listingOf(id)?.def?.name ?? GONE_NAME;
-      act(gameClient.sendMarketCancel(id), `You took ${name} down.`);
-    } else if (near('[data-page]')) changeQuery({ page: Number(near('[data-page]')!.dataset.page) });
+      act(gameClient.sendMarketCancel(id), id, `You took ${name} down.`, NO_WORD_TAKE_DOWN);
+    } else if (near('[data-pager]')) changeQuery({ page: (pages.browse?.query.page ?? 0) + (near('[data-pager]')!.dataset.pager === 'next' ? 1 : -1) });
     else if (near('.market-first-page')) changeQuery({});
     else if (near('.guild-bank-move')) sell(near('.guild-bank-move')!.dataset.itemId!);
     else if (near('.market-retry')) show(tab);

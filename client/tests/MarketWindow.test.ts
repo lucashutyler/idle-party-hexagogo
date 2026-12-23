@@ -38,7 +38,7 @@ function fakeClient() {
   return {
     client, page,
     open: (options?: MarketOptions) => openMarket(client as unknown as GameClient, { getSkillContent: () => ({ skills: {} }) } as never, options),
-    result: (action: MarketAction, ok: boolean, message?: string) => { for (const l of [...sets.results]) l({ type: 'market_result', action, ok, message }); },
+    result: (action: MarketAction, ok: boolean, message?: string, listingId?: string) => { for (const l of [...sets.results]) l({ type: 'market_result', action, ok, message, listingId }); },
     error: (message: string, code: ServerErrorCode) => { for (const l of [...sets.errors]) l(message, code); },
     listening: () => Object.values(sets).reduce((sum, set) => sum + set.size, 0),
   };
@@ -102,7 +102,7 @@ describe('Market window', () => {
     await settled();
     expect(t.client.sendMarketBuy).toHaveBeenCalledWith('a', 300);
     expect(one<HTMLButtonElement>('[data-buy="a"]').disabled).toBe(true);
-    t.result('buy', false, 'That was just sold or taken down.');
+    t.result('buy', false, 'That was just sold or taken down.', 'a');
     expect(problem()).toBe('That was just sold or taken down.');
     expect(t.client.sendRequestMarket).toHaveBeenCalledTimes(2);
     t.page('browse', [lot('d')]);
@@ -119,7 +119,7 @@ describe('Market window', () => {
     const lastQuery = () => t.client.sendRequestMarket.mock.calls.at(-1)![1];
     t.page('browse', [lot('a')], { total: 45 });
     expect(one('.market-pager').textContent).toContain('Page 1 of 3');
-    one('[data-page="1"]').click();
+    one('[data-pager="next"]').click();
     expect(lastQuery()).toMatchObject({ page: 1 });
     t.page('browse', [lot('a')], { total: 45 });
     const search = one<HTMLInputElement>('.market-search');
@@ -133,6 +133,10 @@ describe('Market window', () => {
     kind.dispatchEvent(new Event('change', { bubbles: true }));
     one('.market-usable').click();
     expect(lastQuery()).toMatchObject({ text: 'vest', kind: 'armor', usable: true });
+    search.value = 'oak';
+    search.dispatchEvent(new Event('input'));
+    one('.market-usable').click();
+    expect(lastQuery()).toMatchObject({ text: 'oak', kind: 'armor', usable: false, page: 0 });
     t.page('browse', [lot('late')], { query: parseMarketQuery({ text: 'vest' }) });
     expect(one('[data-buy="late"]')).toBeNull();
     t.page('browse', []);
@@ -157,14 +161,14 @@ describe('Market window', () => {
     submit();
     submit();
     expect(t.client.sendMarketList).toHaveBeenCalledTimes(1);
-    expect(t.client.sendMarketList).toHaveBeenCalledWith('gem', 20, 300);
+    expect(t.client.sendMarketList).toHaveBeenCalledWith('gem', 20, 300, expect.objectContaining({ feePercent: 5, hours: 48 }));
     t.result('list', false, 'You don\'t have that any more.');
     expect(one('.guild-form-error').textContent).toBe('You don\'t have that any more.');
     submit();
     t.result('list', true);
     expect(one('.market-sell')).toBeNull();
     t.page('mine', [lot('n', { mine: true, feePercent: 5 })]);
-    expect(notice()).toBe('20 Test Gem are on the Market for 300 gold.');
+    expect(notice()).toBe('Test Gem x20 is on the Market for 300 gold.');
     expect(one('.market-note').textContent).toContain('1 of 3 lots used.');
     expect(one('.market-facts').textContent).toContain('you get 285g');
   });
@@ -178,8 +182,80 @@ describe('Market window', () => {
     one('[data-take-down]').click();
     one('[data-take-down]').click();
     expect(t.client.sendMarketCancel).toHaveBeenCalledTimes(1);
-    t.result('cancel', true, 'It is in your mailbox.');
+    t.result('cancel', true, 'It is in your mailbox.', 'gone');
     expect(notice()).toBe('You took Item that is gone down. It is in your mailbox.');
+  });
+
+  it('shows the new fee and time after a refusal because they changed', () => {
+    const t = fakeClient();
+    t.open({ sellItemId: 'gem' });
+    t.page('mine', []);
+    type('price', '100');
+    submit();
+    t.client.sendRequestMarket.mockClear();
+    t.result('list', false, 'The Market\'s fee or time has changed since you looked. Nothing was listed.');
+    expect(t.client.sendRequestMarket.mock.calls.map(([view]) => view).sort()).toEqual(['browse', 'mine']);
+    const rules = { ...RULES, feePercent: 50, hours: 1 };
+    t.page('mine', [], { rules });
+    t.page('browse', [], { rules });
+    expect(one('.guild-form-error').textContent).toContain('has changed');
+    expect(one('.market-sell-payout').textContent).toBe('You get 50 gold after the 50% fee. Listed for 1 hour.');
+    expect(one('.market-note').textContent).toContain('keeps 50%');
+    submit();
+    expect(t.client.sendMarketList).toHaveBeenLastCalledWith('gem', 1, 100, { feePercent: 50, hours: 1 });
+  });
+
+  it('says when an action got no answer, and still tells a late one', async () => {
+    const t = fakeClient();
+    t.open();
+    t.page('browse', [lot('a', { quantity: 1 }), lot('b', { quantity: 1 })]);
+    one('[data-buy="a"]').click();
+    one('.confirm-ok').click();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(problem()).toContain('Look in your bags');
+    t.page('browse', [lot('b', { quantity: 1 })]);
+    expect(problem()).toContain('Look in your bags');
+    one('[data-buy="b"]').click();
+    one('.confirm-ok').click();
+    await settled();
+    t.result('buy', true, undefined, 'a');
+    expect(notice()).toBe('You bought Test Gem for 300 gold.');
+    expect(problem()).toBe('');
+    expect(one<HTMLButtonElement>('[data-buy="b"]').disabled).toBe(true);
+    t.result('buy', false, 'That was just sold or taken down.', 'b');
+    expect(problem()).toBe('That was just sold or taken down.');
+    t.result('buy', true, undefined, 'b');
+    expect(problem()).toBe('That was just sold or taken down.');
+
+    tab('mine');
+    t.page('mine', [lot('m', { mine: true })]);
+    one('[data-take-down]').click();
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(problem()).toContain('Look at your lots');
+  });
+
+  it('keeps keyboard focus in the list when pages turn and rows go', () => {
+    const t = fakeClient();
+    t.open();
+    t.page('browse', [lot('a')], { total: 45 });
+    one('[data-pager="next"]').focus();
+    one('[data-pager="next"]').click();
+    t.page('browse', [lot('b')], { total: 45 });
+    expect(document.activeElement).toBe(one('[data-pager="next"]'));
+    one('[data-pager="next"]').click();
+    expect(t.client.sendRequestMarket.mock.calls.at(-1)![1]).toMatchObject({ page: 2 });
+    t.page('browse', [lot('c')], { total: 45 });
+    expect(document.activeElement).toBe(one('.market-results'));
+    one('[data-pager="previous"]').click();
+    expect(t.client.sendRequestMarket.mock.calls.at(-1)![1]).toMatchObject({ page: 1 });
+
+    tab('mine');
+    t.page('mine', [lot('m', { mine: true }), lot('n', { mine: true })]);
+    one('[data-take-down="m"]').focus();
+    one('[data-take-down="m"]').click();
+    t.result('cancel', true, undefined, 'm');
+    t.page('mine', [lot('n', { mine: true })]);
+    expect(document.activeElement).toBe(one('.market-results'));
   });
 
   it('offers what may be sold, warns about good gear and stops at the limit', () => {

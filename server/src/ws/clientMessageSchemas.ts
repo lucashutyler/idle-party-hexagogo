@@ -105,7 +105,7 @@ const SCHEMAS = {
       usable: z.boolean().optional(), sort: shortText.optional(), page: whole.optional(),
     }).optional(),
   }),
-  market_list: message({ itemId: id, quantity: whole, price: whole }),
+  market_list: message({ itemId: id, quantity: whole, price: whole, feePercent: whole.optional(), hours: whole.optional() }),
   market_buy: message({ listingId: id, price: whole }),
   market_cancel: message({ listingId: id }),
 

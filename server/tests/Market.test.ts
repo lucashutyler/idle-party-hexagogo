@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MARKET_QUERY, MAX_GOLD, MAX_STACK, parseMarketQuery } from '@idle-party-rpg/shared';
-import type { MarketListing, MarketQuery } from '@idle-party-rpg/shared';
+import { DEFAULT_MARKET_QUERY, MARKET_SORTS, MAX_GOLD, MAX_STACK, parseMarketQuery, runeKey } from '@idle-party-rpg/shared';
+import type { MarketListing, MarketQuery, MarketSort } from '@idle-party-rpg/shared';
 import type { GameOutcomeSink } from '../src/game/GameOutcomes.js';
 import { JsonMarketStore } from '../src/game/social/MarketStore.js';
 import { MAX_SALES_KEPT, MarketSystem, SALES_KEEP_MS } from '../src/game/social/MarketSystem.js';
@@ -59,6 +59,22 @@ describe('listing', () => {
     expect(listings()).toEqual([]);
     expect(w.total()).toEqual(ALL);
     expect(w.gems('Ada')).toBe(START_GEMS);
+  });
+
+  it.each([
+    ['a higher fee', { marketFeePercent: 6 }],
+    ['a shorter time', { marketHours: 47 }],
+  ])('refuses %s than the player was shown and moves nothing', (_what, change) => {
+    w.economy = { bagSalePercent: 100, ...change };
+    expect(w.market.list('Ada', 'gem', 1, 100, { feePercent: 5, hours: 48 })).toMatchObject({ ok: false, message: expect.stringContaining('has changed') });
+    expect(listings()).toEqual([]);
+    expect(w.gems('Ada')).toBe(START_GEMS);
+  });
+
+  it('lists on terms as good as shown, or better', () => {
+    expect(w.market.list('Ada', 'gem', 1, 100, { feePercent: 5, hours: 48 })).toMatchObject({ ok: true });
+    w.economy = { bagSalePercent: 100, marketFeePercent: 0, marketHours: 60 };
+    expect(w.market.list('Ada', 'gem', 1, 100, { feePercent: 5, hours: 48 })).toMatchObject({ ok: true });
   });
 
   it('allows something worthless for 1 gold', () => {
@@ -304,6 +320,40 @@ describe('browsing', () => {
     w.items.vest = { ...w.items.vest, name: 'Elm Vest' };
     w.content.contentEpoch++;
     expect(ids({ text: 'oak' })).toEqual([]);
+  });
+
+  it('finds a rune by its room, but only for someone who has found that room', () => {
+    w.items.rune = { id: 'rune', name: 'Test Rune', rarity: 'common', value: 1, rune: {} } as never;
+    w.rooms['tile-start'] = { id: 'tile-start', name: 'Old Mill' } as never;
+    w.rooms['far-room'] = { id: 'far-room', name: 'Secret Glade' } as never;
+    w.content.contentEpoch++;
+    restore(lot('near', { itemId: runeKey('rune', 'tile-start')! }), lot('far', { itemId: runeKey('rune', 'far-room')! }));
+    expect(w.session('Bo').isTileIdUnlocked('tile-start')).toBe(true);
+    expect(ids({ text: 'test rune' })).toEqual(['near', 'far']);
+    expect(ids({ text: 'Test Rune: Old Mill' })).toEqual(['near']);
+    expect(ids({ text: 'old mill' })).toEqual(['near']);
+    for (const text of ['secret', 'Test Rune: Secret Glade', 'test rune:s']) expect(ids({ text })).toEqual([]);
+    expect(ids({ text: 'test rune:' })).toEqual(['near']);
+  });
+
+  it('keeps every order right while lots come and go', () => {
+    let seed = 11;
+    const random = (n: number) => { seed = (seed * 48_271) % 2_147_483_647; return seed % n; };
+    const market = new MarketSystem();
+    const sorts = Object.keys(MARKET_SORTS) as MarketSort[];
+    const { id: _id, ...fields } = lot('');
+    const read = (from: MarketSystem, sort: MarketSort) => from.search({ ...DEFAULT_MARKET_QUERY, sort }, w.content, null, 0).listings.map(({ id }) => id);
+    for (let i = 0; i < 600; i++) {
+      const all = market.all();
+      if (random(5) < 3 || all.length === 0) market.add({ ...fields, quantity: 1 + random(3), price: 1 + random(5), listedAt: random(4), expiresAt: 1 + random(4) });
+      else market.take(all[random(all.length)].id);
+      if (i === 300) market.rename('Ada', 'Zelda');
+      const fresh = new MarketSystem();
+      fresh.restore(market.snapshot().state);
+      for (const sort of sorts) expect(read(market, sort), `${sort} after ${i}`).toEqual(read(fresh, sort));
+    }
+    market.clear();
+    expect(read(market, 'price')).toEqual([]);
   });
 
   it('gives 20 to a page and says how many there are', () => {

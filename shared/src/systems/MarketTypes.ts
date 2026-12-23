@@ -118,6 +118,9 @@ export interface ClientMarketListMessage {
   quantity: number;
   /** For the whole lot. */
   price: number;
+  /** The fee and time the player was shown: a lot that would now get worse is refused. */
+  feePercent?: number;
+  hours?: number;
 }
 
 export interface ClientMarketBuyMessage {

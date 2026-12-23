@@ -5,7 +5,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerThemeSubmissionsMessage, ThemeDesign,
-  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage, MarketQuery, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
+  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage, MarketQuery, MarketRules, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
 } from '@idle-party-rpg/shared';
 import type {
   ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerLorePageMessage, ServerPlayerLocationsMessage,
@@ -1380,9 +1380,9 @@ export class GameClient {
     return this.sendRaw({ type: 'request_market', view, ...(query ? { query } : {}) });
   }
 
-  /** `price` is for the whole lot. */
-  sendMarketList(itemId: string, quantity: number, price: number): boolean {
-    return this.sendRaw({ type: 'market_list', itemId, quantity, price });
+  /** `price` is for the whole lot. `seen` is what the player was shown: a lot that would now get worse is refused. */
+  sendMarketList(itemId: string, quantity: number, price: number, { feePercent, hours }: Pick<MarketRules, 'feePercent' | 'hours'>): boolean {
+    return this.sendRaw({ type: 'market_list', itemId, quantity, price, feePercent, hours });
   }
 
   sendMarketBuy(listingId: string, price: number): boolean {
