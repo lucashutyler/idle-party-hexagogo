@@ -60,6 +60,13 @@ describe('solo help', () => {
     expect(w.pm.getSessionByUsername('bob')!.getState([]).soloHelp).toBeUndefined();
   });
 
+  it('counts in a room guilds fight over, where parties meet ordinary monsters', async () => {
+    const w = await world();
+    w.content.getWorld().tiles.find(tile => tile.id === HERE)!.defendable = { gold: 5, to: 'bank' };
+    w.contentState.contentEpoch++;
+    expect(fightHelp(w)).toBe(20);
+  });
+
   it('stays out of dungeons and timed boss fights', async () => {
     const w = await world();
     w.pm.partyBattles.restoreDungeonRun(w.partyId, { dungeonId: 'pit', currentFloorIndex: 0, entrance: { ...START } });

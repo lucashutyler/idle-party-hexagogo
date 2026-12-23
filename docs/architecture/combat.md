@@ -374,7 +374,7 @@ Every flat subtraction is gone. Constants and helpers live in `shared/src/system
 
 `gameRules.soloHelp` (`content.md` → Game rules) spares a lone fighter part of the level gap, class by class. The aim is a gentler drop for solo Archers, Mages and Bards, not equal solo strength. The rule is `shared/src/systems/SoloHelp.ts`, and without it fights and states are exactly as before.
 
-- **When.** The fight started with one fighter, hires and offline members counted, in a room. Never in a dungeon, a timed boss fight, a guild room or an arena, and never against a boss or raid tier monster. A party of two whose partner falls doesn't get it.
+- **When.** The fight started with one fighter, hires and offline members counted, in a room. Never in a dungeon, a timed boss fight, a guild battle or an arena, and never against a boss or raid tier monster. A party of two whose partner falls doesn't get it.
 - **How much.** `helpedGap`: `1 + (gap − 1) × (1 − percent/100 × fade)`, for damage dealt and taken, only while the monster is above the fighter. `fade` is 1 up to 5 levels above and falls to 0 at 10. The gap keeps rising with the monster's level, so a higher monster is never easier than a lower one with the same stats. The most is 75.
 - **No level, no help.** A monster without an authored level has no gap.
 - XP, gold and drops don't change.
@@ -396,6 +396,8 @@ Players read their class's number under Hero, Stats, as "On your own" (`ServerSt
 | 100, level-matched | 37631 | 44127 | 50444 |
 
 At Archer 10, Mage 25 and Bard 50 every duo paid at least 9 % more than the lone fighter at each level tried from 10 to 100. At 20 the Archer's margin falls to 1–3 %, which is noise. With those numbers nobody did better alone than beside another class or a same-level Knight or Priest hire against the same pack (0 of 2,700 and 0 of 504 comparisons by more than 10 points).
+
+The Simulator and `simulate_battle` show no XP. To check a world's own rooms, compare win rate and fight length in the same room at +2 to +5, alone and beside a Knight: XP an hour goes roughly with win rate ÷ fight length × the [share](#xp-pay) each keeps.
 
 **Guard/Bless.** A same-level attacker faces `rating / (rating + 4L)`; with rating = 2 × vpl × L that is `2·vpl / (2·vpl + 4)`, independent of level — the skill card's computed line (`skillRatingMitigation`, "≈50 % vs same-level enemies" for vpl 2) is exact on-level and drifts with the gap.
 

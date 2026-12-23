@@ -17,7 +17,7 @@ import { THEME_EXAMPLE } from '../themeExample.js';
 import {
   ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, describeMapScenery, describeTileLook, paceActionSeconds, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS,
   MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, resolveGuildWarSettings,
-  BUYBACK_PERCENT_RANGE, ECONOMY_RULE_INFO, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MARKUP_PERCENT_RANGE, MENTORING_RULE_INFO, MENTOR_FIGHT_REACH, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO,
+  BUYBACK_PERCENT_RANGE, ECONOMY_RULE_INFO, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MARKUP_PERCENT_RANGE, MENTORING_RULE_INFO, MENTOR_FIGHT_REACH, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, partyXpShare,
 } from '@idle-party-rpg/shared';
 import type { MapSceneryDefinition, ShopDefinition, SkillSlot, TileTypeLook, WorldData, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
@@ -583,7 +583,7 @@ const GAME_RULES_SCHEMA = {
       editing: 'killXp, levels and perks are each replaced whole when given. To change one perk, read the list with get_game_rules and send it back with that perk changed, or use replace_text with type guildPerks for its name and description.',
     },
     soloHelp: {
-      description: `Spares a lone fighter part of the level gap: the extra damage a monster above their level deals and the share of their damage it shrugs off. Each number is the percent taken off that gap for one class, whole up to ${SOLO_HELP_FULL_LEVELS} levels above and fading to nothing at ${SOLO_HELP_LAST_LEVEL}. Only for a party of one with no hires, in a room, and never in dungeons, timed boss fights, guild rooms or arenas or against boss and raid tier monsters. A monster with no authored level has no gap, so nothing changes against it. XP, gold and drops never change, and a higher monster is never easier than a lower one with the same stats. Keep it low enough that a lone player's best room pays less than a party's: compare with simulate_battle at 2 to 5 levels above, alone and beside a Knight. At least one class must be above 0; null turns it off.`,
+      description: `Spares a lone fighter part of the level gap: the extra damage a monster above their level deals and the share of their damage it shrugs off. Each number is the percent taken off that gap for one class, whole up to ${SOLO_HELP_FULL_LEVELS} levels above and fading to nothing at ${SOLO_HELP_LAST_LEVEL}. Only for a party of one with no hires, in a room, and never in dungeons, timed boss fights, guild battles or arenas or against boss and raid tier monsters. A monster with no authored level has no gap, so nothing changes against it. XP, gold and drops never change, and a higher monster is never easier than a lower one with the same stats. Keep it low enough that a lone player's best room pays less than a party's. simulate_battle shows no XP, so compare winPct and medianMs in the same room at 2 to 5 levels above, alone and beside a Knight: XP an hour goes roughly with winPct / medianMs, and each of two keeps ${Math.round(partyXpShare(2) * 100)}% of a fight's XP. At least one class must be above 0; null turns it off.`,
       fields: SOLO_HELP_RULE_INFO,
     },
   },

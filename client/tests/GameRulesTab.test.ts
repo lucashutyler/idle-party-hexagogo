@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { changeGameRules, everyGameRule } from '@idle-party-rpg/shared';
+import { GAME_RULES_KEYS, changeGameRules, everyGameRule } from '@idle-party-rpg/shared';
 import type { EconomyRules, GameRules, GuildLevelRules, SoloHelpRules } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { GameRulesTab } from '../src/admin/tabs/GameRulesTab';
@@ -205,6 +205,13 @@ describe('the Game Rules tab', () => {
       tab.openEntry('p2');
       expect(perk.open).toBe(true);
     });
+  });
+
+  it.each(GAME_RULES_KEYS)('goes to the %s section from the Check list', key => {
+    const section = host.querySelector(`#gr-${key}`)!;
+    section.scrollIntoView = vi.fn();
+    tab.openEntry(key);
+    expect(section.scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it('cannot change a version that is read only', async () => {

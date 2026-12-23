@@ -36,11 +36,29 @@ test('the World Manager sets solo help class by class in a draft', async ({ page
   await form.getByLabel('Mage (percent)').fill('25');
   await form.getByRole('button', { name: 'Save solo help' }).click();
   await expect(form.getByRole('status')).toHaveText('Saved.');
-  await form.scrollIntoViewIfNeeded();
+  await form.evaluate(el => el.scrollIntoView());
   await expectNoSidewaysScroll(page);
-  await expectNoAxeProblems(page, 'solo help form', ['.admin-page']);
+  await expectNoAxeProblems(page, 'solo help form', ['#gr-soloHelp']);
   await page.screenshot({ path: test.info().outputPath('form.png') });
   await page.reload();
   await expect(form.getByLabel('Mage (percent)')).toHaveValue('25');
   await expect(archer).toHaveValue('');
+});
+
+test('advice about solo help in the Check list opens its form', async ({ page }) => {
+  await signInByApi(page, ADMIN_EMAIL);
+  await page.route('**/api/admin/versions/*/problems', route => route.fulfill({
+    json: { labels: {}, problems: [], advice: [{ rule: 'solo-help-no-levels', type: 'gameRules', title: 'Solo help does nothing', ids: ['soloHelp'] }] },
+  }));
+  await page.goto('/admin.html');
+  if (isPhone()) await page.locator('#admin-sidebar-toggle').click();
+  await page.locator('.admin-sidebar-btn[data-tab="versions"]').click();
+  await page.locator('.version-action[data-action="check"]').first().click();
+  await page.getByText('Solo help does nothing').click();
+  await page.getByRole('button', { name: 'Solo help', exact: true }).click();
+  const title = page.getByRole('heading', { name: 'Solo help' });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  const bar = (await page.locator('.admin-topbar').boundingBox())!;
+  expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  await page.screenshot({ path: test.info().outputPath('opened.png') });
 });

@@ -1,4 +1,4 @@
-import { ECONOMY_RULE_INFO, MENTORING_RULE_INFO, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, changeGameRules } from '@idle-party-rpg/shared';
+import { ECONOMY_RULE_INFO, GAME_RULES_KEYS, MENTORING_RULE_INFO, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, changeGameRules, partyXpShare } from '@idle-party-rpg/shared';
 import type { GameRules, GameRulesSection, GuildLevelRules, WholeRuleInfo } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../AdminContext';
 import type { Tab } from './Tab';
@@ -26,7 +26,7 @@ const FORMS: readonly SectionForm[] = [
   },
   {
     key: 'soloHelp', title: 'Solo help', switchLabel: 'Help lone fighters against higher levels', info: SOLO_HELP_RULE_INFO,
-    hint: `How much of the level gap a lone fighter of each class is spared against monsters above their level. Full up to ${SOLO_HELP_FULL_LEVELS} levels above, none from ${SOLO_HELP_LAST_LEVEL}. Rooms only; never bosses, dungeons or parties, and hires count as a party. Monsters with no level set have no level gap, so it does nothing there. Try it in the Simulator first: above about 10 an Archer may earn as much alone as with a Knight.`,
+    hint: `How much of the level gap a lone fighter of each class is spared against monsters above their level. Full up to ${SOLO_HELP_FULL_LEVELS} levels above, none from ${SOLO_HELP_LAST_LEVEL}. Rooms only; never bosses, dungeons or parties, and hires count as a party. Monsters with no level set have no level gap, so it does nothing there. Above about 10 an Archer may earn as much alone as with a Knight. The Simulator shows no XP, so compare wins and fight length there, alone and beside a Knight: XP an hour goes roughly with wins divided by fight length, and each of two keeps ${Math.round(partyXpShare(2) * 100)}% of a fight's XP.`,
   },
 ];
 
@@ -47,19 +47,21 @@ export class GameRulesTab implements Tab {
         <div class="admin-page-header"><h2>Game Rules</h2></div>
         ${readOnly ? '<div class="admin-form-hint">Switch to a draft version to edit.</div>' : ''}
         ${FORMS.map(form => formHtml(form, content.gameRules[form.key] ?? null, readOnly)).join('')}
-        <section id="gr-guild-levels-section"></section>
+        <section id="gr-guildLevels" class="gr-section"></section>
       </div>`;
     for (const form of FORMS) this.wire(container.querySelector<HTMLElement>(`#gr-${form.key}`)!, form, ctx);
-    this.renderGuildLevels(container.querySelector<HTMLElement>('#gr-guild-levels-section')!, ctx, content.gameRules);
+    this.renderGuildLevels(container.querySelector<HTMLElement>('#gr-guildLevels')!, ctx, content.gameRules);
   }
 
   cleanup(): void {
     this.container = null;
   }
 
-  /** A guild perk's id, from the Check list. */
+  /** A section or a guild perk's id, from the Check list. */
   openEntry(id: string): void {
-    if (this.container) openPerkFields(this.container, id);
+    if (!this.container) return;
+    if (GAME_RULES_KEYS.some(key => key === id)) this.container.querySelector(`#gr-${id}`)?.scrollIntoView();
+    else openPerkFields(this.container, id);
   }
 
   private renderGuildLevels(section: HTMLElement, ctx: AdminContext, { guildLevels }: GameRules): void {
@@ -126,7 +128,7 @@ function formHtml({ key, title, hint, switchLabel, info }: SectionForm, rules: o
     return `<label>${escapeHtml(label)}<input type="number"${whenAbsent === undefined ? ' required' : ` placeholder="${whenAbsent}"`} min="${min}" max="${max}" step="1" data-rule="${rule}" value="${escapeValue(value)}"${disabled}><span class="admin-form-hint">${escapeHtml(inLabels(description))} From ${min} to ${max}.${whenAbsent === undefined ? '' : ` Empty is ${whenAbsent}.`}</span></label>`;
   });
   return `
-    <form id="gr-${key}" aria-labelledby="gr-${key}-title">
+    <form id="gr-${key}" class="gr-section" aria-labelledby="gr-${key}-title">
       <h3 id="gr-${key}-title">${escapeHtml(title)}</h3>
       <p class="admin-form-hint">${escapeHtml(hint)}</p>
       <label class="admin-form-checkbox"><input type="checkbox" class="gr-on"${rules ? ' checked' : ''}${disabled}> ${escapeHtml(switchLabel)}</label>
