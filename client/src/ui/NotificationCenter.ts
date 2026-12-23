@@ -240,10 +240,11 @@ export class NotificationCenter {
   }
 
   /** Follows a push the player tapped. With no screen of its own to go to, it opens the list. */
-  openFromPush({ id, eventKey }: PushTarget): void {
+  openFromPush(tapped: PushTarget): void {
+    const { id, eventKey } = tapped;
     this.gameClient.sendMarkNotificationRead(id);
     const entry = this.notifications.find(n => n.id === id);
-    const target = entry ? resolveNotificationNavigation(entry) : pushNavigationWithoutEntry(eventKey);
+    const target = entry ? resolveNotificationNavigation(entry) : pushNavigationWithoutEntry(tapped);
     dismissModals();
     if (DUNGEON_GROUP_EVENTS.has(eventKey) && showDungeonGroup()) return;
     if (target.kind === 'none' || (entry && endedNote(entry, this.live))) this.openDropdown();

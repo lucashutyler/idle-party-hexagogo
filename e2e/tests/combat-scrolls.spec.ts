@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { COMBAT_SCROLL_REFUSAL_TEXT } from '../../shared/src/systems/CombatScrolls';
 import { ADMIN_EMAIL, LONG_SKILL, SCROLLS, heroName } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, signInByApi, splashGone, test } from './fixtures';
+import { boxOf, enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, signInByApi, splashGone, test } from './fixtures';
 
 const scrollButton = (page: Page): Locator => page.locator('.combat-scroll-btn');
 const picker = (page: Page): Locator => page.locator('.scroll-picker');
@@ -48,9 +48,9 @@ async function back(page: Page): Promise<void> {
 async function doubleTapAlly(page: Page, allies: string[]): Promise<void> {
   for (const ally of allies) {
     await choose(page, ally);
-    const skill = (await row(page, LONG_SKILL.name).boundingBox())!;
+    const skill = await boxOf(row(page, LONG_SKILL.name));
     await back(page);
-    const box = (await row(page, ally).boundingBox())!;
+    const box = await boxOf(row(page, ally));
     const top = Math.max(skill.y, box.y);
     const bottom = Math.min(skill.y + skill.height, box.y + box.height);
     if (bottom - top < 4) continue;

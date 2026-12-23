@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveWorldEvent, NotificationPreferences } from '@idle-party-rpg/shared';
-import { BROADCASTS_PER_HOUR, BroadcastService, OUTBOUND_PER_SECOND, WORLD_EVENTS_PER_DAY } from '../src/staff/BroadcastService.js';
+import { BROADCASTS_PER_HOUR, BroadcastService, OUTBOUND_PER_SECOND } from '../src/staff/BroadcastService.js';
+import { WORLD_EVENTS_PER_DAY } from '../src/game/social/NotificationService.js';
 import type { BroadcastRecord } from '../src/staff/BroadcastService.js';
 import { parseStaffAudience } from '../src/staff/StaffAudience.js';
 import { StaffWorld, memoryLog } from './staffFixture.js';
@@ -203,6 +204,20 @@ describe('staff broadcasts', () => {
       await announce(run('a'));
       expect(inbox('Bert')).toEqual([]);
     });
+  });
+
+  it('counts only news sent to everyone against timed boss notifications', async () => {
+    const toAnna = parseStaffAudience({ kind: 'players', usernames: ['Anna'] });
+    for (let i = 0; i < WORLD_EVENTS_PER_DAY - 1; i++) await send({ audience: toAnna, text: `Test ${i}`, topic: 'world_event' });
+    await send({ text: 'Down at ten' });
+    expect(broadcasts.worldEventsToEveryoneToday()).toBe(0);
+    const sending = send({ text: 'For all', topic: 'world_event' });
+    expect(broadcasts.worldEventsToEveryoneToday()).toBe(1);
+    await sending;
+    expect(broadcasts.worldEventsToEveryoneToday()).toBe(1);
+    await expect(send({ text: 'More', topic: 'world_event' })).rejects.toMatchObject({ status: 429 });
+    now += 24 * 60 * 60_000 - 1000;
+    expect(broadcasts.worldEventsToEveryoneToday()).toBe(0);
   });
 
   it('counts world event news that is still being recorded', async () => {

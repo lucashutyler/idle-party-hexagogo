@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bossNoticeId } from '@idle-party-rpg/shared';
 import type { ActiveWorldEvent, ClientBoss, ForecastResult, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../src/network/GameClient';
 import { RoomView } from '../src/ui/RoomView';
 import type { TileClickInfo } from '../src/ui/ThreeWorldMap';
 import { WorldBar } from '../src/ui/WorldBar';
-import { bossCard, bossCardHtml, bossLine, bossTakesOver, bossTimeText, currentBosses } from '../src/ui/bossText';
+import { bossCard, bossCardHtml, bossLine, bossRoomId, bossTakesOver, bossTimeText, currentBosses } from '../src/ui/bossText';
 import type { BossPlace } from '../src/ui/bossText';
 import { timeLeftText } from '../src/ui/worldEffects';
 
@@ -25,6 +26,17 @@ afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
   document.body.innerHTML = '';
+});
+
+describe('where a notification leads', () => {
+  it('goes to its room, or the room of the boss a push was about', () => {
+    expect(bossRoomId({ roomId: 'r9' }, null)).toBe('r9');
+    expect(bossRoomId({ noticeId: bossNoticeId(WARDEN) }, { bosses: [{ ...WARDEN, id: 'other', tileId: 'r2' }, WARDEN] })).toBe('r1');
+    expect(bossRoomId({ noticeId: bossNoticeId({ ...WARDEN, startsAt: 1 }) }, { bosses: [WARDEN] })).toBeUndefined();
+    expect(bossRoomId({ noticeId: 'x' }, {})).toBeUndefined();
+    const again = NOW + 30 * MINUTE;
+    expect(bossRoomId({ noticeId: bossNoticeId({ id: 'warden', startsAt: again }) }, { bosses: [{ ...WARDEN, nextAt: again }] })).toBe('r1');
+  });
 });
 
 describe('what the card says', () => {

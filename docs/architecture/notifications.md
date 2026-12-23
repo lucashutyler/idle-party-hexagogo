@@ -58,7 +58,13 @@ A broadcast has a `topic`. `general` is the above. `world_event` uses `world_ann
 
 **Arenas** (`PlayerManager`, category `world_event`): `arena_team_invite` goes to the others in the party when someone proposes a team, and `arena_tournament_result` to everyone who entered a tournament, with their place and prizes, once even after a crash. `arena_team_news` tells a team's other players that it has started, was turned down, lapsed or was withdrawn. All three are on in-app. `arena_round_result` is off by default, since rounds repeat all day. Tapping one opens the arena window on that arena (`{ kind: 'arena', arenaId? }`). See `arena.md`.
 
-**Timed bosses** are told by a server chat line only. A notification would hook onto `BossSchedules.onAnnounce` (`content.md` → Timed bosses).
+**Timed bosses** (`BossNotices`, category `world_event`): `boss_rising`, off by default on every channel, goes out when `BossSchedules.onAnnounce` fires, on top of the line in server chat.
+
+- **Who.** Only players who have found the boss's room, so a notification never names a boss or room its reader doesn't know. The others get none, not even an unnamed one.
+- **Once per appearance.** The entry's id is `bossNoticeId` (a hash of the boss id and start). It goes into `PlayerSaveData.bossNotices` and every save is written before anything is sent, so a crash loses a notification rather than repeating it, and a deploy that changes `announceMinutes` sends no second one. If the write fails nothing goes out, and the ids just taken are given back, so a failed write uses up nobody's limit. A boss moved to another start is a new appearance. One whose announcement fell due while the server was down is not told.
+- **Daily limit.** `WORLD_EVENTS_PER_DAY` (3) in 24 hours, counted for each player: the boss notifications they got, plus the world event news sent to everyone if they have that on (`worldEventsToEveryoneToday`; news to chosen players or a filter doesn't count, not even for those who got it). A notification counts from when it was due, not from the tick that sent it, so three daily bosses stay within the limit. One whose push or email quiet hours hold back (`isHeldForQuiet`) is saved with `held` and counts against a separate 3, so bosses at night never use up the daytime pushes. It works one way only: boss notifications, which few players ask for, never hold back news that is on for everyone.
+- **Out of date.** `NotifyVars.expiresAt` is the boss's start, and becomes the push's time to live, so a phone that was off doesn't get it afterwards. A summary, and an entry that quiet hours put only in the inbox, carries `summaryBody`, which gives the date and time in UTC instead of the minutes left.
+- **A tap** opens the boss's room on the map. The entry has the room in `payload.roomId`. A push without an entry has only its id, which the client looks up among the bosses the server told it of (`bossRoomId`). Once the boss is gone it opens the map.
 
 ## Summaries
 
@@ -109,6 +115,7 @@ Clicking a notification (dropdown row or live toast) can navigate the player to 
 | `trade_proposed`, `trade_countered` | Social → Party, plus the trade window if the trade is still open | That is where the offer is answered. |
 | `market_sold`, `market_unsold` | Hero, with the Market open on My listings | What is still for sale is there. |
 | `season_started`, `season_ended` | Leaderboard → Season, on the running season or the past ones | The final standings are there. |
+| `boss_rising` | Map, on the boss's room, or the map once the boss of an entry-less push is gone | The room says when it rises, and Go is there. |
 | `arena_team_invite`, `arena_team_news`, `arena_round_result`, `arena_tournament_result` | The arena window, on that arena | The answer to give, the match log and the bracket are there. |
 | Any `category: 'quest'` event | Quest log | The quest is listed there. |
 | `auto_retreat` | Settings → Player Options (`{ kind: 'options' }`) | The notification's only action is changing the auto-retreat threshold there. |

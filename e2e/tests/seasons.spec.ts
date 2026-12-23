@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { ADMIN_EMAIL, COSMETICS, PAST_SEASONS, SEASON, heroName } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, splashGone, test } from './fixtures';
+import { boxOf, enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, splashGone, test } from './fixtures';
 
 async function check(page: Page, name: string): Promise<void> {
   await expectNoAxeProblems(page, name);
@@ -38,17 +38,17 @@ test('a player reads the running season, its prizes and their own place', async 
   await expect(board).toContainText(`${COSMETICS.title.name} Title`);
   await expect(board).toContainText('Your character keeps everything when a season ends.');
   for (const tab of await board.getByRole('tab').all()) {
-    await tab.scrollIntoViewIfNeeded();
+    await scrollTo(tab);
     expect(await tab.locator('.ui-segment-label').evaluate(el => el.scrollWidth - el.clientWidth), 'a tab shows its whole name').toBeLessThanOrEqual(0);
   }
   await check(page, 'season');
   await checkSideways(page, 'season');
   const own = board.locator('.leaderboard-season .social-rank-row').last();
   await expect(own).toContainText(climber);
-  await own.scrollIntoViewIfNeeded();
+  await scrollTo(own);
   await expect(own).toHaveClass(/self/);
   const first = board.locator('button.season-who').first();
-  expect((await first.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await boxOf(first)).height).toBeGreaterThanOrEqual(44);
   await check(page, 'season own row');
 
   const ladder = board.getByRole('combobox', { name: 'Ladder' });

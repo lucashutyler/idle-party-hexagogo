@@ -1,3 +1,4 @@
+import { bossNoticeId } from '@idle-party-rpg/shared';
 import type { ClientBoss, ServerStateMessage } from '@idle-party-rpg/shared';
 import { escapeHtml } from './ItemIcon';
 import { timeLeftText } from './worldEffects';
@@ -27,6 +28,12 @@ export interface BossCard {
 /** Up or announced, by this device's clock. */
 export function currentBosses(state: Pick<ServerStateMessage, 'bosses'> | null, now = Date.now()): ClientBoss[] {
   return (state?.bosses ?? []).filter(boss => boss.endsAt > now);
+}
+
+/** The room a notification about a boss leads to. A push names only its notice, so its room is known until the boss is gone. */
+export function bossRoomId({ roomId, noticeId }: { roomId?: string; noticeId?: string }, state: Pick<ServerStateMessage, 'bosses'> | null): string | undefined {
+  const isAbout = (boss: ClientBoss): boolean => [boss.startsAt, boss.nextAt].some(startsAt => startsAt !== undefined && bossNoticeId({ id: boss.id, startsAt }) === noticeId);
+  return roomId ?? state?.bosses?.find(isAbout)?.tileId;
 }
 
 export function isBossUp({ startsAt }: Pick<ClientBoss, 'startsAt'>, now = Date.now()): boolean {

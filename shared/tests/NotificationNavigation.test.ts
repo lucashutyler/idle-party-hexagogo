@@ -20,6 +20,11 @@ describe('resolveNotificationNavigation', () => {
     for (const eventKey of ['market_sold', 'market_unsold']) expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'market' });
   });
 
+  it('opens the room a boss rises in', () => {
+    expect(resolveNotificationNavigation(entryFor('boss_rising', { roomId: 'r1' }))).toEqual({ kind: 'boss', roomId: 'r1' });
+    expect(resolveNotificationNavigation(entryFor('boss_rising'))).toEqual({ kind: 'boss' });
+  });
+
   it('opens the season that started, or the one that ended', () => {
     expect(resolveNotificationNavigation(entryFor('season_started'))).toEqual({ kind: 'season', part: 'now' });
     expect(resolveNotificationNavigation(entryFor('season_ended'))).toEqual({ kind: 'season', part: 'past' });

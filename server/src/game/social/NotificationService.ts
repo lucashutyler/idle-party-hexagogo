@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { DIGEST_PERIOD_MS, enabledChannels, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
+import { DIGEST_PERIOD_MS, OUTBOUND_CHANNELS, enabledChannels, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
 import { renameInListKey, renameMapKey, renamed } from '../UsernameKeyed.js';
 import type { DigestCadence, NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences } from '@idle-party-rpg/shared';
@@ -13,6 +13,8 @@ export interface NotificationDeliveryContext {
   entry: NotificationEntry;
   /** Keep the entry but show no live toast: the player has this event off in-app. */
   inboxOnly?: true;
+  /** When the news is out of date (epoch ms), and a push that hasn't arrived should not. */
+  expiresAt?: number;
 }
 
 /** Add a new delivery avenue (SMS, Discord, ...) by implementing this — no dispatcher changes needed. */
@@ -35,6 +37,10 @@ export interface NotifyVars {
   onlyChannels?: readonly NotificationChannel[];
   /** The player already got this in-app, so quiet hours must not add it to the inbox again. */
   inInbox?: boolean;
+  /** See `NotificationDeliveryContext.expiresAt`. */
+  expiresAt?: number;
+  /** The body where it is read later, after `body` stopped being true: in a summary, or in the inbox when quiet hours sent it only there. */
+  summaryBody?: string;
 }
 
 /** Keys here are `[username, eventKey, dedupeKey?]`, and a dedupe key can be a username. */
@@ -62,6 +68,9 @@ export const OUTBOUND_LIMITS = {
   browser_push: { limit: 5, windowMs: 10 * 60_000 },
   email: { limit: 3, windowMs: 60 * 60_000 },
 } as const;
+
+/** World event news in any 24 hours, across all admins. General announcements, such as maintenance, don't count. */
+export const WORLD_EVENTS_PER_DAY = 3;
 
 const DEDUPE_PRUNE_EVERY_MS = 60_000;
 
@@ -141,7 +150,7 @@ export class NotificationService {
       category: def.category,
       eventKey,
       title: vars.title,
-      body: vars.body,
+      body: (inboxOnly ? vars.summaryBody : undefined) ?? vars.body,
       payload: vars.payload,
       createdAt: Date.now(),
       readAt: null,
@@ -153,13 +162,13 @@ export class NotificationService {
       const outgoing = this.withinLimit(username, channel, entry);
       if (!outgoing) continue;
       try {
-        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}) });
+        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}), ...(vars.expiresAt !== undefined ? { expiresAt: vars.expiresAt } : {}) });
       } catch (err) {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }
     }
     if (def.fleeting) return;
-    for (const channel of summarised) this.addToDigest(username, channel, entry);
+    for (const channel of summarised) this.addToDigest(username, channel, vars.summaryBody === undefined ? entry : { ...entry, body: vars.summaryBody });
   }
 
   /** Sends the summaries that are due. Overlapping calls share one pass. */
@@ -181,6 +190,12 @@ export class NotificationService {
   reaches(username: string, eventKey: string, channel: NotificationChannel): boolean {
     const def = getNotificationEventDefinition(eventKey);
     return def !== undefined && this.channelsFor(username, def).includes(channel);
+  }
+
+  /** Whether quiet hours now hold back a push or email that `username` gets at once for this event. */
+  isHeldForQuiet(username: string, eventKey: string): boolean {
+    return isQuietAt(this.getPreferences(username)?.quietHours, this.now())
+      && OUTBOUND_CHANNELS.some(channel => this.cadenceOf(username, channel) === 'instant' && this.reaches(username, eventKey, channel));
   }
 
   private driverFor(channel: NotificationChannel): NotificationChannelDriver | undefined {

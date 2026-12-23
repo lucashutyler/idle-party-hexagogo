@@ -10,6 +10,10 @@ describe('resolvePreferences', () => {
     expect(resolvePreferences(undefined).events.chat_mention).toEqual(['in_app']);
   });
 
+  it('starts news of timed bosses off everywhere', () => {
+    expect(resolvePreferences(undefined).events.boss_rising).toEqual([]);
+  });
+
   it('leaves a new event off on a channel the player turned off', () => {
     const saved = { events: { dm_received: [] }, channelDisabled: { in_app: true } };
     expect(resolvePreferences(saved).events.chat_mention).toEqual([]);

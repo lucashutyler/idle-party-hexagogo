@@ -75,6 +75,7 @@ import { GIFT_EXPIRY_MS, MARKET_SENDER, MAX_GOLD, MAX_GOLD_GIFTS_WAITING, MAX_ST
 import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
 import { BossSchedules } from './BossSchedules.js';
 import type { BossNotice } from './BossSchedules.js';
+import { BossNotices } from './BossNotices.js';
 import { WorldEvents } from './WorldEvents.js';
 import { GuildAchievements } from './social/GuildAchievements.js';
 import { ANOTHER_GUILD, GuildLevels, NO_GUILD_LEVELS } from './social/GuildLevels.js';
@@ -375,6 +376,7 @@ export class PlayerManager {
   private readonly guildWarViews: GuildWarViews;
   readonly worldEvents: WorldEvents;
   readonly bosses: BossSchedules;
+  readonly bossNotices: BossNotices;
   readonly guildAchievements: GuildAchievements;
   readonly guildLevels: GuildLevels;
   readonly chat: ChatSystem;
@@ -511,6 +513,7 @@ export class PlayerManager {
       Date.now,
       { outbox: this.outbox, isRead: (username, entry) => this.hasSeen(username, entry) },
     );
+    this.bossNotices = new BossNotices({ sessions: this.sessions, notify: this.notify, save: () => this.saveAll(this.store) });
     this.getAllUsernames = () => accountStore.getAllUsernames();
     this.partyBattles = new PartyBattleManager(
       grids,
@@ -2267,11 +2270,15 @@ export class PlayerManager {
   }
 
   tickBosses(): void {
-    if (!this.bosses.tick()) return;
+    const changed = this.bosses.tick();
+    this.bossNotices.send().catch(err => console.error('[PlayerManager] Timed boss notifications failed:', err));
+    if (!changed) return;
     for (const username of this.playerConnections.keys()) this.sendStateToPlayer(username);
   }
 
-  private announceBoss({ schedule, roomName, minutes }: BossNotice): void {
+  private announceBoss(notice: BossNotice): void {
+    this.bossNotices.add(notice);
+    const { schedule, roomName, minutes } = notice;
     const found = new Set<string>();
     const others = new Set<string>();
     for (const [username, session] of this.sessions) (session.isTileIdUnlocked(schedule.tileId) ? found : others).add(username);

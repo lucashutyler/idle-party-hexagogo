@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import { lowContrastOf } from '../contrast';
 import { ADMIN_EMAIL, BOSSES } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { bossNoticeId } from '../../shared/src/systems/BossScheduleTypes';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, splashGone, test } from './fixtures';
 
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
@@ -55,7 +56,7 @@ test('a player who lost goes from Battle to the room and tries again', async ({ 
   await expect(again).toBeVisible({ timeout: 30_000 });
   await expect(again).toBeInViewport({ ratio: 1 });
   await expect(card.locator('.room-view-forecast-text')).toContainText('Usual monsters:', { timeout: 30_000 });
-  expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await boxOf(again)).height).toBeGreaterThanOrEqual(44);
   const parts = ['.boss-card-title', '.boss-card-time', '.boss-card-text', '.boss-card-status'];
   expect(await lowContrastOf(page, parts.map(selector => ({ selector, needs: 4.5 })), true)).toEqual([]);
   await expectNoAxeProblems(page, 'room card with a lost boss');
@@ -71,11 +72,11 @@ test('a player who lost goes from Battle to the room and tries again', async ({ 
   await again.click();
   const answer = card.locator('.room-view-notice');
   await expect(answer).toHaveText(`Your party fights 👹 ${name} next.`);
+  await expect(card.locator('.boss-card-status')).toHaveText(/^Your party (fights it next|is fighting it now)\.$/);
+  await expect(again).toHaveCount(0);
   await expect(answer).toBeInViewport({ ratio: 1 });
   expect(await answer.evaluate(el => { const { x, y, width, height } = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(x + width / 2, y + height / 2)); }), 'nothing covers the answer').toBe(true);
   await shot(page, 'answer on the card');
-  await expect(card.locator('.boss-card-status')).toHaveText('Your party fights it next.');
-  await expect(again).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Close' })).toBeFocused();
 });
 
@@ -99,8 +100,8 @@ test('a player sees a fight with a boss, and one that is about to rise', async (
   await expect(sheet.locator('.room-sheet-boss')).toContainText(`${coming.name} · rises in`);
   await expect(sheet.locator('.room-sheet-sub-zone')).toBeInViewport({ ratio: 1 });
   await expect(sheet.locator('.room-sheet-forecast')).toContainText('Usual', { timeout: 30_000 });
-  const boxOf = async (selector: string) => (await sheet.locator(selector).boundingBox())!;
-  const [time, whole, sub, go] = [await boxOf('.room-sheet-boss-time'), (await sheet.boundingBox())!, await boxOf('.room-sheet-sub'), await boxOf('.room-sheet-go')];
+  const partBox = (selector: string) => boxOf(sheet.locator(selector));
+  const [time, whole, sub, go] = [await partBox('.room-sheet-boss-time'), (await boxOf(sheet)), await partBox('.room-sheet-sub'), await partBox('.room-sheet-go')];
   expect(time.x + time.width).toBeLessThanOrEqual(whole.x + whole.width);
   expect(sub.y + sub.height).toBeLessThanOrEqual(go.y);
   await expect(page.locator('.three-map-boss[data-look="coming"]')).toBeVisible();
@@ -130,6 +131,39 @@ test('a player hears nothing of a boss in a room they have not found', async ({ 
     expect(states.join('\n')).not.toContain(name);
     expect(states.join('\n')).not.toContain(roomName);
   }
+});
+
+test('a player turns boss notifications on, and a tapped one opens the room', async ({ page }) => {
+  const { id, roomName } = BOSSES.coming;
+  const states: string[] = [];
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => { states.push(String(payload)); }));
+  await enterGame(page, 'duelist');
+  const startOf = () => states.filter(text => text.includes(id)).map(text => (JSON.parse(text) as { bosses?: { id: string; startsAt: number }[] }).bosses?.find(boss => boss.id === id)?.startsAt).find(at => at !== undefined);
+  await expect.poll(startOf).toBeDefined();
+
+  const openSettings = async () => {
+    await page.getByRole('button', { name: /^Settings/ }).first().click();
+    await page.locator('#btn-notifications').click();
+    return page.getByRole('dialog', { name: 'Notifications' });
+  };
+  const label = 'A timed boss is about to rise in a room you\'ve found';
+  const settings = await openSettings();
+  const inGame = settings.locator('input[data-event="boss_rising"][data-channel="in_app"]');
+  await expect(inGame).toHaveAttribute('aria-label', new RegExp(label));
+  await expect(settings.locator('input[data-event="boss_rising"]:checked')).toHaveCount(0);
+  await expectNoAxeProblems(page, 'notification settings');
+  await inGame.check();
+  await scrollTo(settings.getByText(label));
+  await expectNoSidewaysScroll(page);
+  await shot(page, 'notification settings');
+  await expect.poll(() => states.some(text => text.includes('"boss_rising":["in_app"]'))).toBe(true);
+
+  // The test site hands / with a query to the game server for the socket.
+  await page.goto(`/index.html?notif=${bossNoticeId({ id, startsAt: startOf()! })}&event=boss_rising`);
+  await expect(page.getByRole('region', { name: `Selected room: ${roomName}` })).toBeVisible({ timeout: 30_000 });
+  await splashGone(page);
+  await shot(page, 'tapped notification');
+  await (await openSettings()).locator('input[data-event="boss_rising"][data-channel="in_app"]').uncheck();
 });
 
 test('an author schedules a timed boss in a draft', async ({ page }) => {

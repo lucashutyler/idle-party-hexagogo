@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIGEST_EVENT_KEY, parseNotificationPreferences, parsePushTarget, pushNavigationWithoutEntry } from '../src/index.js';
+import { DIGEST_EVENT_KEY, bossNoticeId, parseNotificationPreferences, parsePushTarget, pushNavigationWithoutEntry } from '../src/index.js';
 
 describe('digest cadence in preferences', () => {
   it('keeps known choices and drops the rest', () => {
@@ -25,5 +25,11 @@ describe('pushNavigationWithoutEntry', () => {
   it.each([
     ['dm_received', 'chat'], ['trade_proposed', 'party'], ['party_invite_received', 'party'], ['guild_kicked', 'guild'],
     ['world_announcement', 'chat'], ['friend_request_accepted', 'none'], [DIGEST_EVENT_KEY, 'none'],
-  ])('%s leads to %s', (eventKey, kind) => { expect(pushNavigationWithoutEntry(eventKey)).toEqual({ kind }); });
+  ])('%s leads to %s', (eventKey, kind) => { expect(pushNavigationWithoutEntry({ id: 'a', eventKey })).toEqual({ kind }); });
+
+  it('passes on which boss a notice is about', () => {
+    const id = bossNoticeId({ id: 'The Warden: 1, of Tides. '.repeat(5), startsAt: 1_800_000_000_000 });
+    const target = parsePushTarget({ id, eventKey: 'boss_rising' });
+    expect(pushNavigationWithoutEntry(target!)).toEqual({ kind: 'boss', noticeId: id });
+  });
 });

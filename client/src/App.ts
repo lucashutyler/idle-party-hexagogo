@@ -56,6 +56,7 @@ import { openMarket } from './ui/MarketWindow';
 import { refreshTheme } from './ui/theme';
 import { createCodexOpener, installCodexDelegate } from './ui/codexLinks';
 import type { CodexModal } from './ui/codex/CodexModal';
+import { bossRoomId } from './ui/bossText';
 import { CutsceneDirector } from './ui/CutsceneDirector';
 import { runStepsWhenIdle, saveDataRequested } from './ui/idleSteps';
 import {
@@ -553,10 +554,11 @@ export class App {
     socialScreen.setShowRoom(showRoom);
     craftingScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
-    combatScreen.setOnShowBoss((roomId) => {
+    const openRoom = (roomId: string): void => {
       navigate('map');
       mapScreen.openRoom(roomId);
-    });
+    };
+    combatScreen.setOnShowBoss(openRoom);
     mapScreen.setOpenQuestLog(() => questLog.open());
 
     const chatPopout = new ChatPopout(this.gameClient, this.worldCache);
@@ -648,6 +650,12 @@ export class App {
         case 'season':
           socialScreen.openSeason(target.part, target.occurrence);
           break;
+        case 'boss': {
+          const roomId = bossRoomId(target, this.gameClient.lastState);
+          if (roomId) openRoom(roomId);
+          else navigate('map');
+          break;
+        }
         case 'arena':
           socialScreen.openArena(target.arenaId);
           break;

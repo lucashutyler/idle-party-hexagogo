@@ -1,6 +1,6 @@
 import { ADMIN_EMAIL } from '../world';
 import type { OutcomePriceRow, OutcomeReport } from '../../shared/src/systems/OutcomeTypes';
-import { expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, signInByApi, test } from './fixtures';
+import { expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, scrollTo, signInByApi, test } from './fixtures';
 
 /** A world this young has no history, so days and prices are put into the server's own report. Gold that other tests earned is taken out. */
 function withHistory(report: OutcomeReport): OutcomeReport {
@@ -41,7 +41,7 @@ test('staff read where gold goes and what things sell for', async ({ page }) => 
   for (const days of [7, 90, 30]) {
     await page.getByRole('button', { name: `Last ${days} days` }).click();
     await expect(page.locator('.analytics-point')).toHaveCount(days);
-    await page.locator('.analytics-line').scrollIntoViewIfNeeded();
+    await scrollTo(page.locator('.analytics-line'));
     await page.screenshot({ path: test.info().outputPath(`prices-${days}.png`), fullPage: true });
   }
   await expectNoAxeProblems(page, 'the Market prices report', ['.analytics-body']);

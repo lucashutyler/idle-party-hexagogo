@@ -1,12 +1,12 @@
 import { ADMIN_EMAIL } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, test } from './fixtures';
 
 test('a player carves a rune for a room they pick, then takes the party there', async ({ page }) => {
   const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
   await enterGame(page, 'runes');
   await openTab(page, 'craft');
   const pick = page.locator('.craft-recipe-card', { hasText: 'Carve a Teleport Rune' }).getByRole('button', { name: 'Pick room' });
-  await pick.scrollIntoViewIfNeeded();
+  await scrollTo(pick);
   await shot('card');
   await pick.click();
 
@@ -22,7 +22,7 @@ test('a player carves a rune for a room they pick, then takes the party there', 
   await shot('locked');
   await picker.getByRole('searchbox').fill('pond');
   await expect(picker.locator('.map-search-item')).toHaveCount(1);
-  expect((await picker.locator('.map-search-item').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await boxOf(picker.locator('.map-search-item'))).height).toBeGreaterThanOrEqual(44);
   await shot('found');
   await picker.locator('.map-search-item').click();
   const ask = page.getByRole('alertdialog', { name: 'Make Teleport Rune to Mill Pond?' });
@@ -33,7 +33,7 @@ test('a player carves a rune for a room they pick, then takes the party there', 
 
   await openTab(page, 'items');
   const cell = page.locator('.items-inv-grid .item-cell', { hasText: 'To Mill Pond' });
-  await cell.scrollIntoViewIfNeeded();
+  await scrollTo(cell);
   await expect(page.locator('.items-inv-grid')).toContainText('To a room that is gone');
   await expectNoSidewaysScroll(page);
   await shot('bag');
@@ -65,7 +65,7 @@ test('the World Manager turns an item into a teleport rune', async ({ page }) =>
   await row.getByRole('button', { name: 'Edit' }).click();
   await page.locator('#if-use-kind').selectOption('rune');
   await expect(page.locator('.if-use-rune')).toBeVisible();
-  await page.locator('.if-use-rune').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('.if-use-rune'));
   await page.screenshot({ path: test.info().outputPath('form.png') });
   await page.locator('#if-save').click();
   await expect(row).toContainText('Teleport rune');
