@@ -19,8 +19,8 @@ export interface InnWorld {
   isBlocked(a: string, b: string): boolean;
   /** Any invite would bring them along now. */
   takesAnyInvite(username: string): boolean;
-  /** Someone in the party says yes to anyone who asks to join. */
-  letsAnyoneJoin(partyId: string): boolean;
+  /** Someone in the party would say yes to `asker` at once, as to anyone. */
+  letsJoinAtOnce(partyId: string, asker: string): boolean;
 }
 
 interface Found {
@@ -43,7 +43,7 @@ export function innBoard(world: InnWorld, viewer: string): { notices: InnBoardRo
 
   const ownLevel = world.player(viewer).level;
   const rows = [...byParty.values()]
-    .map(found => ({ row: rowOf(world, found), postedAt: found.notice.postedAt }))
+    .map(found => ({ row: rowOf(world, found, viewer), postedAt: found.notice.postedAt }))
     .sort((a, b) => Number(!!b.row.atOnce) - Number(!!a.row.atOnce)
       || Math.abs(a.row.level - ownLevel) - Math.abs(b.row.level - ownLevel)
       || b.postedAt - a.postedAt)
@@ -65,9 +65,9 @@ function isLooking(world: InnWorld, username: string, party: InnParty | null): b
   return world.canInvite(username) && !party.inDungeon && freeSeats(party) > 0;
 }
 
-function rowOf(world: InnWorld, { username, notice, party }: Found): InnBoardRow {
+function rowOf(world: InnWorld, { username, notice, party }: Found, viewer: string): InnBoardRow {
   const group = party && !isAlone(party) ? party : null;
-  const atOnce = group ? world.letsAnyoneJoin(group.id) : world.takesAnyInvite(username);
+  const atOnce = group ? world.letsJoinAtOnce(group.id, viewer) : world.takesAnyInvite(username);
   return {
     username,
     ...world.player(username),

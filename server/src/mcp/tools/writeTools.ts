@@ -165,7 +165,7 @@ const TILE_INPUT_SHAPE = {
     open: z.literal(true),
     name: z.string().min(1).max(MAX_INN_NAME).optional().describe("Absent = the room's own name."),
   }).optional()
-    .describe('Makes the room an inn, such as {open: true, name: "The Lantern"}. Players can make it their town, where Return to town and town portals lead. Needs a walkable room.'),
+    .describe('Makes the room an inn, such as {open: true, name: "The Lantern"}. Players there read and post on the notice board for finding a party, which all inns share. They can also make it their town, where Return to town and town portals lead. Needs a walkable room.'),
   effects: z.union([z.literal('none'), z.array(ROOM_EFFECT_SCHEMA).max(MAX_ROOM_EFFECTS)]).optional()
     .describe('Small changes to fights in this room, in place of its tile type\'s effects; \'none\' only takes those away. See the tileTypes schema for the caps.'),
   harvest: z.union([z.literal('none'), HARVEST_SCHEMA]).optional()

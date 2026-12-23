@@ -45,7 +45,7 @@ test('the notice board brings players together', async ({ page, browser }) => {
   await chipOf(drifter).click();
   const inn = windowOf(drifter);
   await inn.getByRole('button', { name: 'Put up a notice' }).click();
-  for (const aim of ['Levelling', 'A regular party', 'New players welcome']) await inn.getByRole('checkbox', { name: aim }).check();
+  for (const aim of ['Leveling', 'A regular party', 'New players welcome']) await inn.getByRole('checkbox', { name: aim }).check();
   await expect(inn.getByRole('checkbox', { name: 'Quests' })).toBeDisabled();
   await inn.getByRole('checkbox', { name: /Join the first party/ }).check();
   await drifter.screenshot(shot('inn-form'));
@@ -58,6 +58,15 @@ test('the notice board brings players together', async ({ page, browser }) => {
   await expect(inn).toContainText('Your notice is on the inn board until');
   await drifter.screenshot(shot('inn-own-notice'));
 
+  await inn.getByRole('button', { name: 'Take down' }).press('Enter');
+  const again = inn.getByRole('button', { name: 'Put up a notice' });
+  await expect(again).toBeFocused();
+  await again.press('Enter');
+  await expect(inn.getByRole('checkbox', { name: /Join the first party/ })).toBeChecked();
+  await inn.getByRole('checkbox', { name: 'Leveling' }).check();
+  await put.click();
+  await expect(inn).toContainText('Your notice is on the inn board until');
+
   await enterGame(page, 'tapster');
   await openTab(page, 'map');
   await chipOf(page).click();
@@ -67,8 +76,9 @@ test('the notice board brings players together', async ({ page, browser }) => {
   await page.screenshot(shot('inn-board'));
   await expectNoSidewaysScroll(page);
   await expectNoAxeProblems(page, 'the inn notice board', ['.inn-modal']);
-  await found.getByRole('button', { name: /^Invite/ }).click();
+  await found.getByRole('button', { name: /^Invite/ }).press('Enter');
   await expect(found).toContainText('In your party');
+  await expect(found.locator('.inn-row-action')).toBeFocused();
   await expect(inn).not.toContainText('Your notice is on the inn board');
   await expect(inn).toContainText('owner or leaders can put up its notice');
 

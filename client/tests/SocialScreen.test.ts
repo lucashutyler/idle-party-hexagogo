@@ -1758,7 +1758,7 @@ describe('SocialScreen inn notice', () => {
     t.screen.onActivate();
     expect(line()).toBeNull();
     t.push([], {}, notice());
-    expect(line()!.textContent).toMatch(/on the inn board until.*Levelling, New players welcome/s);
+    expect(line()!.textContent).toMatch(/on the inn board until.*Leveling, New players welcome/s);
     line()!.querySelector('button')!.click();
     expect(t.send('sendRemoveInnNotice')).toHaveBeenCalledTimes(1);
     t.push([], {}, notice({ expiresAt: Date.now() - 1 }));

@@ -52,6 +52,7 @@ function open(state = stateWith()) {
 
 const $ = <T extends HTMLElement>(selector: string): T | null => document.querySelector<T>(selector);
 const action = (name: string): HTMLButtonElement | null => $(`[data-inn="${name}"]`);
+const isOff = (button: HTMLElement | null): boolean => button!.getAttribute('aria-disabled') === 'true';
 const board = () => $('.inn-board')!;
 function tick(...values: string[]): void {
   for (const value of values) {
@@ -95,7 +96,7 @@ describe('the inn window', () => {
     t.answer([row('<i>Ivy', { atOnce: true, guildTag: 'LAN' }), group({ atOnce: true }), row('Old', { expiresAt: NOW })], 2);
     const [ivy, gil] = [...document.querySelectorAll('.inn-row')].map(el => el.textContent!.replace(/\s+/g, ' '));
     expect(board().querySelector('i')).toBeNull();
-    expect(ivy).toMatch(/<i>Ivy \[LAN\] 2 days left Mage Lv 24 .*Levelling.*Quests.*Joins at once.*Invite/);
+    expect(ivy).toMatch(/<i>Ivy \[LAN\] 2 days left Mage Lv 24 .*Leveling.*Quests.*Joins at once.*Invite/);
     expect(gil).toMatch(/Party of 3, 2 places free Knight Lv 30, Bard Lv 4, Lv 1.*Says yes at once.*Ask to join/);
     expect(document.querySelectorAll('.inn-row')).toHaveLength(2);
     expect(board().textContent).toContain('2 more notices don\'t fit');
@@ -106,11 +107,19 @@ describe('the inn window', () => {
     t.answer([row('Ivy')]);
     action('invite')!.click();
     expect(t.client.sendInviteParty).toHaveBeenCalledWith('Ivy');
-    expect(action('invite')!.disabled).toBe(true);
+    expect(isOff(action('invite'))).toBe(true);
+    action('invite')!.click();
+    expect(t.client.sendInviteParty).toHaveBeenCalledTimes(1);
     t.refuse('No');
-    expect(action('invite')!.disabled).toBe(false);
+    expect(isOff(action('invite'))).toBe(false);
+    action('invite')!.focus();
+    action('invite')!.click();
     t.push(stateWith({ partyOutgoingInvites: [{ targetUsername: 'Ivy', inviterUsername: 'me' }] }));
     expect($('.inn-row-action')!.textContent).toBe('Invited');
+    expect(document.activeElement).toBe($('.inn-row-action'));
+    expect($('.inn-status')!.textContent).toBe('Invited Ivy');
+    action('invite')!.click();
+    expect(t.client.sendInviteParty).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -121,9 +130,9 @@ describe('the inn window', () => {
     const t = open(stateWith(social));
     t.answer([row('Ivy'), group()]);
     const invite = $<HTMLButtonElement>('.inn-row-action')!;
-    expect(invite.disabled).toBe(true);
+    expect(isOff(invite)).toBe(true);
     expect(document.getElementById(invite.getAttribute('aria-describedby')!)!.textContent).toMatch(reason);
-    expect(action('ask')!.disabled).toBe(false);
+    expect(isOff(action('ask'))).toBe(false);
   });
 
   it('knows a party they asked, one that invited them, and their own', () => {
@@ -148,7 +157,7 @@ describe('the inn window', () => {
     expect(send.disabled).toBe(true);
     t.push(stateWith({}, { innNotice: { aims: ['level', 'dungeons', 'regular'], postedAt: NOW, expiresAt: NOW + 3 * DAY } }));
     expect($('.inn-form')!.hidden).toBe(true);
-    expect($('.inn-own')!.textContent).toMatch(/on the inn board until Saturday.*Levelling, Dungeons, A regular party/s);
+    expect($('.inn-own')!.textContent).toMatch(/on the inn board until Saturday.*Leveling, Dungeons, A regular party/s);
     expect(t.client.sendRequestInnBoard).toHaveBeenCalledTimes(2);
 
     action('write')!.click();
@@ -156,22 +165,82 @@ describe('the inn window', () => {
     t.push(t.client.lastState);
     expect($('.inn-form')!.hidden).toBe(false);
     action('cancel')!.click();
+    action('remove')!.focus();
     action('remove')!.click();
     expect(t.client.sendRemoveInnNotice).toHaveBeenCalled();
+    t.push(stateWith());
+    expect(document.activeElement).toBe(action('write'));
   });
 
-  it('changes the auto-accept rule and keeps its other parts, only for someone alone', () => {
+  it('saves the auto-accept rule with the notice and keeps its other parts, only for someone alone', () => {
     const t = open();
     action('write')!.click();
     const box = $<HTMLInputElement>('[name="everyone"]')!;
     expect(box.checked).toBe(false);
-    box.checked = true;
-    box.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(t.client.sendSetPartyAutoAccept).toHaveBeenCalledWith({ invites: { friends: true, everyone: true }, requests: {} });
+    box.click();
+    tick('level');
     t.push(stateWith());
     expect(box.checked).toBe(true);
+    submit();
+    expect(t.client.sendSetPartyAutoAccept).not.toHaveBeenCalled();
+    t.push(stateWith({}, { innNotice: { aims: ['level'], postedAt: NOW, expiresAt: NOW + 3 * DAY } }));
+    expect(t.client.sendSetPartyAutoAccept).toHaveBeenCalledExactlyOnceWith({ invites: { friends: true, everyone: true }, requests: {} });
+    action('write')!.click();
     t.push(stateWith(people('owner', 'member')));
     expect($('.inn-everyone')!.hidden).toBe(true);
+  });
+
+  it('leaves the auto-accept rule alone on Cancel, on a refused notice, and when it already holds', () => {
+    const t = open();
+    const box = $<HTMLInputElement>('[name="everyone"]')!;
+    action('write')!.click();
+    box.click();
+    tick('level');
+    submit();
+    t.refuse('Too fast', 'rate_limited');
+    t.push(stateWith());
+    action('cancel')!.click();
+    t.push(stateWith());
+    action('write')!.click();
+    expect(box.checked).toBe(false);
+    tick('level');
+    submit();
+    t.push(stateWith({}, { innNotice: { aims: ['level'], postedAt: NOW, expiresAt: NOW + 3 * DAY } }));
+    expect(t.client.sendSetPartyAutoAccept).not.toHaveBeenCalled();
+  });
+
+  it('words an empty board for who reads it', () => {
+    const t = open();
+    t.answer([]);
+    expect(board().textContent).toContain('Put one up');
+    t.push(stateWith({}, { innNotice: { aims: ['level'], postedAt: NOW, expiresAt: NOW + 3 * DAY } }));
+    expect(board().textContent).toBe('No other notices yet. Others will find yours here, even while you are away.');
+    t.push(stateWith(people('member', 'owner')));
+    expect(board().textContent).toBe('No notices yet.');
+  });
+
+  it('shows that it is refreshing, and says what came without reading out the board', () => {
+    const t = open();
+    t.answer([row('Ivy'), row('Old')]);
+    expect($('.inn-status')!.textContent).toBe('2 notices');
+    expect(document.querySelectorAll('.inn-board[aria-live], .inn-board [aria-live]')).toHaveLength(0);
+    action('refresh')!.click();
+    action('refresh')!.click();
+    expect(t.client.sendRequestInnBoard).toHaveBeenCalledTimes(2);
+    expect(action('refresh')!.textContent).toBe('Refreshing…');
+    expect(isOff(action('refresh'))).toBe(true);
+    t.answer([row('Ivy')]);
+    expect(action('refresh')!.textContent).toBe('Refresh');
+    expect($('.inn-status')!.textContent).toBe('1 notice');
+  });
+
+  it('does not take a refused invite for the board\'s answer', () => {
+    const t = open();
+    t.answer([row('Ivy')]);
+    action('refresh')!.click();
+    action('invite')!.click();
+    t.refuse('They blocked invites');
+    expect(board().textContent).not.toContain('They blocked invites');
   });
 
   it('lets a plain member read but not post', () => {
@@ -205,11 +274,15 @@ describe('notice words', () => {
   it('say when a notice ends or why it is hidden', () => {
     const innNotice = { aims: ['level'], postedAt: NOW, expiresAt: NOW + 2 * DAY };
     const words = (social = {}, over = {}) => ownNoticeText(stateWith(social, { innNotice, ...over }), NOW);
-    expect(words()).toEqual({ title: 'Your notice is on the inn board until Friday', sub: 'Levelling' });
+    expect(words()).toEqual({ title: 'Your notice is on the inn board until Friday', sub: 'Leveling', isHidden: false });
     expect(words({}, { innNotice: { ...innNotice, expiresAt: NOW + 60_000 } })!.title).toContain('until later today');
-    expect(words(people('member', 'owner'))!.sub).toMatch(/^Levelling\. It shows again when you play alone/);
+    expect(words(people('member', 'owner'))!.sub).toMatch(/^Leveling\. It shows again when you play alone/);
     expect(words(people('owner', 'member'), { dungeon: {} })!.sub).toMatch(/leaves the dungeon/);
     expect(words(people('owner', 'member', 'member', 'member', 'member'))!.sub).toMatch(/free place/);
+    const group = (...names: string[]) => ({ dungeonFinder: { step: 'gathering', groupId: 'g', members: names.map(username => ({ username })) } });
+    expect(words(people('owner', 'member'), group('me', 'm1', 'x', 'y', 'z'))!.sub).toMatch(/free place/);
+    expect(words(people('owner', 'member'), group('me', 'm1', 'x', 'y'))!.isHidden).toBe(false);
+    expect(words({ ...people('owner', 'member'), pendingInvites: [{ finder: true }] }, group('me', 'm1', 'x', 'y', 'z'))!.isHidden).toBe(false);
     expect(words({}, { innNotice: { ...innNotice, expiresAt: NOW } })).toBeNull();
     expect(words({}, { innNotice: undefined })).toBeNull();
   });

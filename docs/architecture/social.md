@@ -201,7 +201,7 @@ Every inn (`content.md` → Inns) shows the same board, where players say what t
 - **Hidden, not deleted**: a notice of someone who can't invite, whose party is full (hires and places kept for a dungeon group count) or in a dungeon. It shows again once that ends. Taking someone's place in a party clears the notice of the one who joined.
 - **Left out for this viewer**: their own party's, and those of players they blocked or who blocked them. Nothing says so.
 - **One row per party**, by its newest poster the viewer may see. Rows never say where anyone is.
-- **Order**: those who would join or accept at once (their auto-accept rule for everyone), then the closest level, then the newest; at most `MAX_INN_BOARD_ROWS`, with `more` counting the rest.
+- **Order**: those who would join or accept at once (their auto-accept rule for everyone; in a party, that of an owner or leader without a block between them and the viewer), then the closest level, then the newest; at most `MAX_INN_BOARD_ROWS`, with `more` counting the rest.
 
 Inviting and asking to join are the ordinary messages with all their rules, so an offline poster who takes any invite sets off at once and everyone else finds the invite when they return. The player's own notice is `innNotice` in the state, outside `social`, and is absent while the world has no inn.
 

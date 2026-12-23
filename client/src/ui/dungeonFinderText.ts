@@ -16,6 +16,14 @@ export function groupInvite(state: ServerStateMessage): PartyInvite | undefined 
   return state.social?.pendingInvites?.find(invite => invite.finder);
 }
 
+/** Places in the player's party kept for members of its dungeon group who are still on their way. */
+export function seatsHeld(state: ServerStateMessage): number {
+  const { dungeonFinder: group } = state;
+  if (!isGroupStep(group) || groupInvite(state)) return 0;
+  const party = new Set(state.social?.party?.members.map(m => m.username));
+  return group.members.filter(m => !party.has(m.username)).length;
+}
+
 /** Names what the finder is asking the player right now, or null when it isn't waiting on them. */
 export function finderPromptKey(state: ServerStateMessage | null): string | null {
   const finder = state?.dungeonFinder;

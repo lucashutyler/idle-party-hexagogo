@@ -2,7 +2,7 @@ export const INN_AIMS = ['level', 'quests', 'dungeons', 'crafting', 'regular', '
 export type InnAim = typeof INN_AIMS[number];
 
 export const INN_AIM_LABELS: Readonly<Record<InnAim, string>> = {
-  level: 'Levelling',
+  level: 'Leveling',
   quests: 'Quests',
   dungeons: 'Dungeons',
   crafting: 'Crafting',

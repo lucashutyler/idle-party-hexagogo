@@ -34,17 +34,19 @@ function inviteProblem(state: ServerStateMessage | null): string | null {
 
 function actionHtml(row: InnBoardRow, state: ServerStateMessage | null, sending: ReadonlySet<string>): string {
   const social = state?.social;
-  const off = (label: string, reason = ''): string => `<button type="button" class="social-action-btn inn-row-action" disabled${reason}>${label}</button>`;
-  const on = (action: string, label: string): string =>
-    `<button type="button" class="social-action-btn add-friend inn-row-action" data-inn="${action}" data-username="${escapeHtml(row.username)}" aria-label="${escapeHtml(`${label}: ${row.username}`)}"${sending.has(row.username) ? ' disabled' : ''}>${label}</button>`;
+  // aria-disabled and the same data in every state, so focus stays on the button through a repaint.
+  const button = (label: string, look: string, attrs: string): string =>
+    `<button type="button" class="social-action-btn${look} inn-row-action" data-inn="${row.party ? 'ask' : 'invite'}" data-username="${escapeHtml(row.username)}" aria-label="${escapeHtml(`${label}: ${row.username}`)}"${attrs}>${label}</button>`;
+  const off = (label: string, reason = ''): string => button(label, '', ` aria-disabled="true"${reason}`);
+  const on = (label: string): string => button(label, ' add-friend', sending.has(row.username) ? ' aria-disabled="true"' : '');
   if (social?.party?.members.some(m => m.username === row.username)) return off('In your party');
   if (row.party) {
     if (social?.outgoingJoinRequest?.targetUsername === row.username) return off('Asked');
     if (social?.pendingInvites?.some(i => i.inviterUsername === row.username)) return `<span class="inn-row-note">They invited you. Answer on the Party screen.</span>`;
-    return on('ask', 'Ask to join');
+    return on('Ask to join');
   }
   if (social?.partyOutgoingInvites?.some(i => i.targetUsername === row.username)) return off('Invited');
-  return inviteProblem(state) ? off('Invite', ' aria-describedby="inn-invite-note"') : on('invite', 'Invite');
+  return inviteProblem(state) ? off('Invite', ' aria-describedby="inn-invite-note"') : on('Invite');
 }
 
 function who({ className, level }: { className?: string; level: number }): string {
@@ -81,7 +83,9 @@ export class InnWindow {
   private isWriting = false;
   private isPosting = false;
   private postedAt: number | undefined;
-  private everyoneShown: boolean | undefined;
+  /** The auto-accept rule to save once the notice is up, or undefined to leave it. */
+  private everyoneToSave: boolean | undefined;
+  private invited: string | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -115,7 +119,8 @@ export class InnWindow {
             </div>
           </form>
           <div class="inn-board-head"><h2 class="inn-board-title">Notices</h2><button type="button" class="social-action-btn" data-inn="refresh">Refresh</button></div>
-          <div class="inn-board" aria-live="polite"></div>
+          <p class="inn-status visually-hidden" role="status"></p>
+          <div class="inn-board"></div>
         </div>
       </div>
     `;
@@ -123,9 +128,10 @@ export class InnWindow {
     this.overlay = overlay;
     this.rows = [];
     this.isWriting = false;
-    this.everyoneShown = undefined;
+    this.everyoneToSave = undefined;
+    this.invited = undefined;
     overlay.addEventListener('click', e => this.onClick(e));
-    overlay.addEventListener('change', e => this.onChange(e.target as HTMLInputElement));
+    overlay.addEventListener('change', () => this.syncForm());
     overlay.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
       this.post();
@@ -137,12 +143,14 @@ export class InnWindow {
         this.rows = notices;
         this.more = more;
         this.settle('ready');
+        this.say(notices.length === 0 ? this.emptyText() : `${notices.length} ${notices.length === 1 ? 'notice' : 'notices'}`);
       }),
       this.gameClient.onServerError((message, code) => {
         if (code !== 'party_refused' && code !== 'rate_limited') return;
+        const isOther = this.sending.size > 0 || this.isPosting;
         this.sending.clear();
         this.isPosting = false;
-        if (this.status === 'loading') this.settle('failed', message);
+        if (this.status === 'loading' && !isOther) this.settle('failed', message);
         else this.render();
       }),
       this.gameClient.subscribe(state => this.onState(state)),
@@ -169,10 +177,17 @@ export class InnWindow {
     }
     this.sending.clear();
     this.isPosting = false;
+    const { invited } = this;
+    const isIn = state.social?.party?.members.some(m => m.username === invited);
+    if (invited && (isIn || state.social?.partyOutgoingInvites?.some(i => i.targetUsername === invited))) {
+      this.say(isIn ? `${invited} is in your party` : `Invited ${invited}`);
+      this.invited = undefined;
+    }
     const postedAt = state.innNotice?.postedAt;
     const isNew = postedAt !== this.postedAt;
     this.postedAt = postedAt;
     if (isNew && postedAt !== undefined && this.isWriting) {
+      this.saveEveryone();
       this.write(false);
       this.ask();
     } else {
@@ -187,6 +202,7 @@ export class InnWindow {
       return;
     }
     this.status = 'loading';
+    this.say('Loading notices…');
     this.timer = setTimeout(() => this.settle('failed', NO_ANSWER), ANSWER_TIMEOUT_MS);
     this.render();
   }
@@ -195,6 +211,7 @@ export class InnWindow {
     clearTimeout(this.timer);
     this.status = status;
     this.problem = problem;
+    if (problem) this.say(problem);
     this.render();
   }
 
@@ -210,6 +227,7 @@ export class InnWindow {
       return;
     }
     const button = target.closest<HTMLElement>('[data-inn]');
+    if (button?.getAttribute('aria-disabled') === 'true') return;
     const username = button?.dataset.username ?? '';
     switch (button?.dataset.inn) {
       case 'write': this.write(true); break;
@@ -218,24 +236,33 @@ export class InnWindow {
       case 'remove': this.sent(this.gameClient.sendRemoveInnNotice()); break;
       case 'ask': void requestJoinWithConfirm(this.gameClient, username, this.gameClient.lastState); break;
       case 'invite':
-        if (this.sent(this.gameClient.sendInviteParty(username))) this.sending.add(username);
+        if (this.sent(this.gameClient.sendInviteParty(username))) {
+          this.sending.add(username);
+          this.invited = username;
+        }
         this.render();
         break;
     }
   }
 
-  private onChange(input: HTMLInputElement): void {
-    if (input.name === 'everyone') {
-      const rules = this.gameClient.lastState?.social?.partyAutoAccept ?? { invites: {}, requests: {} };
-      const isSent = this.sent(this.gameClient.sendSetPartyAutoAccept({ ...rules, invites: { ...rules.invites, everyone: input.checked } }));
-      if (!isSent) input.checked = !input.checked;
-    }
-    this.syncForm();
+  private takesEveryone(): boolean {
+    return !!this.gameClient.lastState?.social?.partyAutoAccept?.invites.everyone;
+  }
+
+  private saveEveryone(): void {
+    const everyone = this.everyoneToSave;
+    if (everyone === undefined || everyone === this.takesEveryone()) return;
+    const rules = this.gameClient.lastState?.social?.partyAutoAccept ?? { invites: {}, requests: {} };
+    this.sent(this.gameClient.sendSetPartyAutoAccept({ ...rules, invites: { ...rules.invites, everyone } }));
   }
 
   private write(on: boolean): void {
     this.isWriting = on;
-    if (on) for (const box of this.aimBoxes()) box.checked = !!this.gameClient.lastState?.innNotice?.aims.includes(box.value as InnAim);
+    this.everyoneToSave = undefined;
+    if (on) {
+      for (const box of this.aimBoxes()) box.checked = !!this.gameClient.lastState?.innNotice?.aims.includes(box.value as InnAim);
+      this.everyoneBox().checked = this.takesEveryone();
+    }
     this.render();
     if (on) this.aimBoxes()[0].focus();
     else this.overlay?.querySelector<HTMLElement>('[data-inn="write"]')?.focus();
@@ -245,6 +272,7 @@ export class InnWindow {
     const aims = this.aimBoxes().filter(box => box.checked).map(box => box.value as InnAim);
     if (aims.length === 0 || this.isPosting) return;
     this.isPosting = this.sent(this.gameClient.sendPostInnNotice(aims));
+    this.everyoneToSave = this.isAlone() ? this.everyoneBox().checked : undefined;
     this.syncForm();
   }
 
@@ -257,27 +285,45 @@ export class InnWindow {
     return [...this.overlay?.querySelectorAll<HTMLInputElement>('[name="aim"]') ?? []];
   }
 
+  private everyoneBox(): HTMLInputElement {
+    return this.overlay!.querySelector<HTMLInputElement>('[name="everyone"]')!;
+  }
+
+  private isAlone(): boolean {
+    return (this.gameClient.lastState?.social?.party?.members.length ?? 1) <= 1;
+  }
+
+  private say(text: string): void {
+    const status = this.overlay?.querySelector('.inn-status');
+    if (status && status.textContent !== text) status.textContent = text;
+  }
+
+  /** Repaints one part. When the focused control goes with it, focus moves to a control near by instead of leaving the window. */
+  private paint(part: HTMLElement, html: string): void {
+    const hadFocus = part.contains(document.activeElement);
+    setHtml(part, html);
+    if (!hadFocus || this.isWriting || part.contains(document.activeElement)) return;
+    this.overlay?.querySelector<HTMLElement>(part.classList.contains('inn-own') ? '[data-inn="write"], [data-inn="refresh"]' : '[data-inn="refresh"]')?.focus({ preventScroll: true });
+  }
+
   private render(): void {
     const { overlay } = this;
     if (!overlay) return;
-    const own = overlay.querySelector('.inn-own')!;
-    deferWhilePressed(own, () => setHtml(own, this.ownHtml()));
-    const board = overlay.querySelector('.inn-board')!;
-    deferWhilePressed(board, () => setHtml(board, this.boardHtml()));
+    const own = overlay.querySelector<HTMLElement>('.inn-own')!;
+    deferWhilePressed(own, () => this.paint(own, this.ownHtml()));
+    const board = overlay.querySelector<HTMLElement>('.inn-board')!;
+    deferWhilePressed(board, () => this.paint(board, this.boardHtml()));
+    const refresh = overlay.querySelector<HTMLElement>('[data-inn="refresh"]')!;
+    refresh.textContent = this.status === 'loading' ? 'Refreshing…' : 'Refresh';
+    refresh.setAttribute('aria-disabled', String(this.status === 'loading'));
     this.syncForm();
   }
 
   private syncForm(): void {
     const form = this.overlay?.querySelector('form');
     if (!form) return;
-    const social = this.gameClient.lastState?.social;
     form.hidden = !this.isWriting;
-    form.querySelector<HTMLElement>('.inn-everyone')!.hidden = (social?.party?.members.length ?? 1) > 1;
-    const everyone = !!social?.partyAutoAccept?.invites.everyone;
-    if (everyone !== this.everyoneShown) {
-      this.everyoneShown = everyone;
-      form.querySelector<HTMLInputElement>('[name="everyone"]')!.checked = everyone;
-    }
+    form.querySelector<HTMLElement>('.inn-everyone')!.hidden = !this.isAlone();
     const boxes = this.aimBoxes();
     const count = boxes.filter(box => box.checked).length;
     for (const box of boxes) box.disabled = !box.checked && count >= MAX_INN_AIMS;
@@ -298,6 +344,13 @@ export class InnWindow {
       <button type="button" class="social-action-btn add-friend inn-write" data-inn="write">Put up a notice</button>`;
   }
 
+  private emptyText(): string {
+    const state = this.gameClient.lastState;
+    const own = ownNoticeText(state, Date.now());
+    if (own) return own.isHidden ? 'No other notices yet.' : 'No other notices yet. Others will find yours here, even while you are away.';
+    return state && !leadsParty(state) ? 'No notices yet.' : 'No notices yet. Put one up and others will find you here, even while you are away.';
+  }
+
   private boardHtml(): string {
     const state = this.gameClient.lastState;
     const now = Date.now();
@@ -305,7 +358,7 @@ export class InnWindow {
     const failed = this.status === 'failed' ? `<p class="inn-note">${escapeHtml(this.problem)}</p>` : '';
     if (rows.length === 0) {
       if (failed) return failed;
-      return `<div class="ui-empty">${this.status === 'loading' ? 'Loading…' : 'No notices yet. Put one up and others will find you here, even while you are away.'}</div>`;
+      return `<div class="ui-empty">${this.status === 'loading' ? 'Loading…' : this.emptyText()}</div>`;
     }
     const problem = rows.some(row => !row.party) ? inviteProblem(state) : null;
     return `${failed}${problem ? `<p class="inn-note" id="inn-invite-note">${escapeHtml(problem)}</p>` : ''}

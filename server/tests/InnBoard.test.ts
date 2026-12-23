@@ -159,6 +159,22 @@ describe('the notice board', () => {
     expect(read(w, 'cy')[0].atOnce).toBe(true);
   });
 
+  it('promises no yes at once when a block stands between the reader and the only one who gives it', async () => {
+    const w = await innWorld(['ada', 'bo', 'cy', 'dee']);
+    join(w, 'ada', 'bo');
+    w.pm.parties.promoteLeader('ada', 'bo', name => w.partyOf(name));
+    w.pm.postInnNotice('ada', LEVEL);
+    w.pm.setPartyAutoAccept('bo', { invites: {}, requests: everyone });
+    w.sessions.bo.blockUser('cy', 'all');
+    expect(read(w, 'cy')).toMatchObject([{ username: 'ada' }]);
+    expect(read(w, 'cy')[0].atOnce).toBeUndefined();
+    expect(read(w, 'dee')[0].atOnce).toBe(true);
+    expect(w.pm.requestPartyJoin('cy', 'ada')).toBeNull();
+    expect(w.partyOf('cy')).not.toBe(w.partyOf('ada'));
+    w.pm.setPartyAutoAccept('ada', { invites: {}, requests: everyone });
+    expect(w.partyOf('cy')).toBe(w.partyOf('ada'));
+  });
+
   it('keeps the notice when an inn goes, and shows nothing about it once none is left', async () => {
     const w = await innWorld(['ada', 'bo']);
     w.pm.postInnNotice('ada', LEVEL);
@@ -211,7 +227,7 @@ describe('innBoard', () => {
     player: name => ({ level: over.levels[name] ?? 10 }),
     isBlocked: () => false,
     takesAnyInvite: () => false,
-    letsAnyoneJoin: () => false,
+    letsJoinAtOnce: () => false,
     ...over,
   });
 

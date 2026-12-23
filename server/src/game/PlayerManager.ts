@@ -3476,7 +3476,8 @@ export class PlayerManager {
       },
       isBlocked: (a, b) => this.isTradeBlocked(a, b),
       takesAnyInvite: name => this.wantsParty(name),
-      letsAnyoneJoin: partyId => this.requestAnswerers(partyId).some(name => this.sessions.get(name)?.getPartyAutoAccept().requests.everyone),
+      letsJoinAtOnce: (partyId, asker) => this.requestAnswerers(partyId)
+        .some(name => !!this.sessions.get(name)?.getPartyAutoAccept().requests.everyone && !this.isTradeBlocked(name, asker)),
     };
   }
 

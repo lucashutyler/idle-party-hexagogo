@@ -839,7 +839,7 @@ const sharedComponents = {
         },
         inn: {
           type: 'object',
-          description: 'Makes the room an inn. Players can choose it as their town, as they can a room of type town. Absent = no inn.',
+          description: 'Makes the room an inn. Players there read and post on the notice board for finding a party, which all inns share. They can also choose it as their town, as they can a room of type town. Absent = no inn.',
           required: ['open'],
           properties: {
             open: { type: 'boolean', enum: [true] },

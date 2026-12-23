@@ -1,6 +1,6 @@
 import { INN_AIM_LABELS, MAX_PARTY_SIZE } from '@idle-party-rpg/shared';
 import type { InnNotice, ServerStateMessage } from '@idle-party-rpg/shared';
-import { leadsParty } from './dungeonFinderText';
+import { leadsParty, seatsHeld } from './dungeonFinderText';
 import { partySeatsUsed } from './partyInviteActions';
 
 const HOUR_MS = 60 * 60_000;
@@ -23,12 +23,13 @@ function hiddenBecause(state: ServerStateMessage): string | null {
   if (!party || party.members.length <= 1) return null;
   if (!leadsParty(state)) return 'It shows again when you play alone, or own or lead a party.';
   if (state.dungeon) return 'It shows again when your party leaves the dungeon.';
-  return partySeatsUsed(party) >= MAX_PARTY_SIZE ? 'It shows again when your party has a free place.' : null;
+  return partySeatsUsed(party) + seatsHeld(state) >= MAX_PARTY_SIZE ? 'It shows again when your party has a free place.' : null;
 }
 
 export interface OwnNoticeText {
   title: string;
   sub: string;
+  isHidden: boolean;
 }
 
 /** The player's notice in words, or null without one. */
@@ -39,5 +40,6 @@ export function ownNoticeText(state: ServerStateMessage | null, now: number): Ow
   return {
     title: hidden ? 'Your notice is hidden for now' : `Your notice is on the inn board ${endsText(notice.expiresAt, now)}`,
     sub: [notice.aims.map(aim => INN_AIM_LABELS[aim]).join(', '), hidden].filter(Boolean).join('. '),
+    isHidden: !!hidden,
   };
 }
