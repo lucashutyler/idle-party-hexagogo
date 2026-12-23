@@ -1707,4 +1707,6 @@ export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } f
 export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildEvent, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';
 export type { ServerInfo, ServerRole } from './systems/ServerInfoTypes.js';
+export { DEFAULT_WORLD_SETTINGS, WORLD_SETTING_LIMITS, worldSettingsProblem } from './systems/WorldPlacesTypes.js';
+export type { WorldPlacesCount, WorldPlacesReport, WorldSettings } from './systems/WorldPlacesTypes.js';
 export type { ArtworkList, ArtworkRef, ContentNeeds, FileImportResult, ImportedDraft, LinkedImport, LinkedServerStatus, LinkedVersion } from './systems/ContentTransferTypes.js';

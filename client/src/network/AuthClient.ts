@@ -24,6 +24,7 @@ export interface LoginStatusResult {
   email?: string;
   username?: string | null;
   error?: string;
+  worldFull?: true;
   deactivated?: boolean;
 }
 
@@ -38,6 +39,7 @@ export interface UsernameResult {
   username?: string;
   oldUsername?: string | null;
   error?: string;
+  worldFull?: true;
 }
 
 async function jsonFetch<T>(url: string, options?: RequestInit): Promise<T> {
@@ -78,6 +80,7 @@ export interface VerifyResult {
   email?: string;
   username?: string | null;
   error?: string;
+  worldFull?: true;
   deactivated?: boolean;
 }
 

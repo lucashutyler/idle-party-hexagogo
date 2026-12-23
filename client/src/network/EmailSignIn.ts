@@ -7,8 +7,8 @@ const OFFLINE = 'Could not connect to server';
 
 export interface EmailSignInOutcomes {
   approved(result: LoginStatusResult): Promise<void> | void;
-  /** `reason` is given when the sign-in was turned down rather than left too long. */
-  expired(reason?: string): void;
+  /** `error` is given when the sign-in was turned down rather than left too long. */
+  expired(result: Pick<LoginStatusResult, 'error' | 'worldFull'>): void;
   suspended(email: string | undefined): void;
 }
 
@@ -78,7 +78,7 @@ export class EmailSignIn {
     }
     if (result.status === 'expired') {
       this.stop();
-      this.outcomes.expired(result.error);
+      this.outcomes.expired(result);
       return true;
     }
     return false;

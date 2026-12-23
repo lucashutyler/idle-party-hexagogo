@@ -149,6 +149,8 @@ Referential-integrity guards mirror `ContentStore`'s live-delete guards (item re
 
 Staff gifts and gift codes are not content. They hand out items and gold, so their routes refuse API tokens on purpose, and MCP has no tool for them. The same goes for the staff view of the Market, which names players and can give lots back; its fee, hours and lots per player are game rules, which `set_game_rules` covers.
 
+How many players the world takes in isn't content either and has no tool: read it at `GET /api/admin/world-places` and, as a super admin, change it with `PUT`.
+
 ## Schema version
 
 `MCP_SCHEMA_VERSION` (`server/src/mcp/schemaVersion.ts`, `YYYY.MM.DD.N`) is the `McpServer` version, and `get_overview` and `get_content_schema` return it as `schemaVersion` with a `schemaHash`. A client that keeps a copy of the schemas compares it at the start of a session and re-reads them when it moved.

@@ -233,6 +233,48 @@ describe('LoginScreen opened by an invite link', () => {
     expect(card().textContent).not.toContain('You can still sign in');
   });
 
+  it('says in the same card what a full world means for this invite', () => {
+    const t = mount();
+    t.screen.showWorldFull();
+    expect(card().hidden).toBe(false);
+    expect(card().textContent).toContain('This world is full');
+    expect(card().textContent).toContain('Already have a character, or invited by the people who run this world? Sign in as usual.');
+    t.screen.showInvite({ valid: true, inviter: 'Alice', inviteOnly: false });
+    expect(card().textContent).toContain('Alice invited you to play');
+    expect(card().textContent).toContain('Your invite gets you in');
+    t.screen.showInvite({ valid: false, inviteOnly: false });
+    expect(card().textContent).toContain('this world is full. If you signed up with it or already have a character, just sign in. If not, ask your friend for a new one');
+    expect(card().textContent).not.toContain('You can still sign in');
+    expect(document.querySelectorAll('[role="status"]:not(.login-sent-status)')).toHaveLength(1);
+  });
+
+  it('says so whichever answer comes first', () => {
+    const t = mount();
+    t.screen.showInvite({ valid: true, inviter: 'Alice', inviteOnly: false });
+    expect(card().textContent).not.toContain('full');
+    t.screen.showWorldFull();
+    expect(card().textContent).toContain('Alice invited you to play');
+    expect(card().textContent).toContain('Your invite gets you in');
+  });
+
+  it('turns a new player away on the email form, keeping the address', () => {
+    const t = mount();
+    t.submit('me@example.com');
+    t.screen.showCheckEmail();
+    t.screen.showTurnedAway('This world is full, so sorry.');
+    expect(t.q('.login-fields').style.display).toBe('');
+    expect(t.q<HTMLInputElement>('.login-input').value).toBe('me@example.com');
+    expect(t.q('.login-error').textContent).toBe('This world is full, so sorry.');
+    expect(card().textContent).toContain('This world is full');
+  });
+
+  it('doesn\'t promise an account on a full test server', () => {
+    const t = mount();
+    t.screen.showWorldFull();
+    t.screen.useInstantSignIn();
+    expect(t.q('.login-hint').textContent).toBe('No email is sent on this test server.');
+  });
+
   it('shows why the server turned a sign-in down at the last step', () => {
     const t = mount();
     t.submit('me@example.com');

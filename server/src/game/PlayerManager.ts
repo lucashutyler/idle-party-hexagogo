@@ -2689,6 +2689,10 @@ export class PlayerManager {
     }
   }
 
+  isOnline(username: string): boolean {
+    return this.playerConnections.has(username);
+  }
+
   /** Get list of online (connected) usernames. */
   getOnlinePlayers(): string[] {
     return Array.from(this.playerConnections.keys());

@@ -1150,6 +1150,7 @@ export const adminSwaggerSpec = {
                 openReports: { type: 'number' },
                 sharedDevicesToReview: { type: 'number' },
                 themesWaiting: { type: 'number' },
+                places: { type: 'object', description: 'WorldPlacesCount in shared/src/systems/WorldPlacesTypes.ts' },
               },
             } } },
           },
@@ -1163,6 +1164,30 @@ export const adminSwaggerSpec = {
         description: 'Fights, what each party is doing, characters by zone, the fullest rooms, memory and the longest delay. Names no player.',
         responses: {
           200: { description: 'LiveOverview in shared/src/systems/LiveOverviewTypes.ts', content: { 'application/json': { schema: { type: 'object' } } } },
+        },
+      },
+    },
+    '/api/admin/world-places': {
+      get: {
+        tags: ['Players'],
+        summary: 'How full the world is, and its limit',
+        description: 'A place is held by a character that isn\'t suspended and is online now or was in the game in the last `settings.activeDays` days. Once `full`, new players need an invite.',
+        responses: {
+          200: { description: 'WorldPlacesReport in shared/src/systems/WorldPlacesTypes.ts', content: { 'application/json': { schema: { type: 'object' } } } },
+        },
+      },
+      put: {
+        tags: ['Players'],
+        summary: 'Change the limit (super admins)',
+        description: 'Applies at once. Nobody who has a character is ever kept out. A field left out keeps its value.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: {
+          playerCap: { type: 'integer', minimum: 1, maximum: 100_000, nullable: true, description: 'Null is no limit' },
+          activeDays: { type: 'integer', minimum: 1, maximum: 365 },
+        } } } } },
+        responses: {
+          200: { description: 'Saved; the report again' },
+          400: { description: 'Out of range' },
+          403: { description: 'Not a super admin' },
         },
       },
     },
@@ -3099,6 +3124,7 @@ export const gameSwaggerSpec = {
                 role: { type: 'string', enum: ['live', 'staging'] },
                 name: { type: 'string', description: 'Set by the operator; empty when unset' },
                 gameVersion: { type: 'string' },
+                worldFull: { type: 'boolean', enum: [true], description: 'New players need an invite. Left out while there is room, and on an invite-only server' },
               },
             } } },
           },

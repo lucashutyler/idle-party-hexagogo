@@ -12,14 +12,16 @@ export function serverInfo(): ServerInfo {
 }
 
 /** Mount before every other route, so search engines are told to stay away on all of them. */
-export function mountServerInfo(app: express.Express): void {
+export function mountServerInfo(app: express.Express, { isFull }: { isFull: () => boolean }): void {
   if (isStaging()) {
     app.use((_req, res, next) => {
       res.setHeader('X-Robots-Tag', 'noindex');
       next();
     });
   }
-  app.get('/api/server-info', (_req, res) => { res.json(serverInfo()); });
+  app.get('/api/server-info', (_req, res) => {
+    res.json({ ...serverInfo(), ...(isFull() ? { worldFull: true } : {}) } satisfies ServerInfo);
+  });
 }
 
 export function logServerRole(): void {

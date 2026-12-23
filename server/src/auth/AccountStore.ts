@@ -146,6 +146,7 @@ export class AccountStore {
       return { success: false, error: 'Username is already taken' };
     }
 
+    if (!account.username) account.lastActiveAt ??= new Date().toISOString();
     account.username = username;
     this.rebuildUsernameIndex();
     await this.save();

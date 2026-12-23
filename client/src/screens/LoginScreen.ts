@@ -28,6 +28,8 @@ export class LoginScreen implements Screen {
   private resending = false;
   private awaitingCode = false;
   private instant = false;
+  private invite: FriendInviteLookup | null = null;
+  private worldFull = false;
 
   constructor(containerId: string, onLogin: (email: string) => void, onCode: (code: string) => void) {
     const el = document.getElementById(containerId);
@@ -64,8 +66,15 @@ export class LoginScreen implements Screen {
   /** Test servers: the address signs in at once, so nothing may promise an email. */
   useInstantSignIn(): void {
     this.instant = true;
-    this.fields.querySelector('.login-hint')!.textContent = t('login.hint.test');
+    this.paintHint();
     this.setLoading(this.button.disabled);
+  }
+
+  /** New players need an invite, so they are told before they type an address. */
+  showWorldFull(): void {
+    this.worldFull = true;
+    this.paintHint();
+    this.paintNotice();
   }
 
   setLoading(loading: boolean): void {
@@ -108,14 +117,36 @@ export class LoginScreen implements Screen {
     if (reason) this.showError(reason);
   }
 
+  /** The address was right, but the server takes in nobody new. */
+  showTurnedAway(reason: string): void {
+    this.showWorldFull();
+    this.showExpired(reason);
+    noteSubView('login', 'full');
+  }
+
   /** Who the invite link the player opened is from, or that it no longer works. */
   showInvite(invite: FriendInviteLookup): void {
-    this.inviteEl.innerHTML = invite.valid
-      ? `<strong class="login-invite-title">${tHtml('login.invite.title', { name: invite.inviter })}</strong>
-        <span class="login-invite-text">${tHtml('login.invite.text')}</span>`
-      : `<span class="login-invite-text">${tHtml(invite.inviteOnly ? 'login.invite.goneInviteOnly' : 'login.invite.gone')}</span>`;
-    this.inviteEl.classList.toggle('gone', !invite.valid);
+    this.invite = invite;
+    this.paintNotice();
+  }
+
+  private paintNotice(): void {
+    const line = (key: 'login.full.text' | 'login.invite.text' | 'login.invite.full' | 'login.invite.gone' | 'login.invite.goneFull' | 'login.invite.goneInviteOnly'): string => `<span class="login-invite-text">${tHtml(key)}</span>`;
+    const title = (html: string): string => `<strong class="login-invite-title">${html}</strong>`;
+    const { invite, worldFull } = this;
+    if (invite?.valid) {
+      this.inviteEl.innerHTML = title(tHtml('login.invite.title', { name: invite.inviter })) + line('login.invite.text') + (worldFull ? line('login.invite.full') : '');
+    } else if (invite) {
+      this.inviteEl.innerHTML = line(invite.inviteOnly ? 'login.invite.goneInviteOnly' : worldFull ? 'login.invite.goneFull' : 'login.invite.gone');
+    } else {
+      this.inviteEl.innerHTML = title(tHtml('login.full.title')) + line('login.full.text');
+    }
+    this.inviteEl.classList.toggle('gone', !invite?.valid);
     this.inviteEl.hidden = false;
+  }
+
+  private paintHint(): void {
+    if (this.instant) this.fields.querySelector('.login-hint')!.textContent = t(this.worldFull ? 'login.hint.testFull' : 'login.hint.test');
   }
 
   private reset(): void {
