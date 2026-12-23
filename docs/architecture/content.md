@@ -171,7 +171,7 @@ Runtime: shared skill helpers take a `SkillContent` bundle; `reconcileSkillLoado
 
 ## Shop system
 
-`ShopTypes.ts` defines `ShopDefinition` with `id`, `name`, `inventory: ShopItem[]` (item ID and an optional price, see [Sale prices](#sale-prices); supply is unlimited), `henchmanIds?: string[]` — the henchmen this shop offers for hire (see Henchman system) — and `services?: ShopService[]`, the enhancement work its artisan does for gold (see Crafting and enhancements). A shop may vend items, henchmen, services, or any mix. Shops are linked to tiles via `shopId?: string` on `WorldTileDefinition`. Shop definitions stored in `data/shops.json`, managed by `ContentStore`. `GET /api/world` also ships a `shops` map of `ShopSummary` (`{ id, name, sellsItems, hiresHenchmen }`, built by `toShopSummary`) so the client can label explored rooms' shops without their inventory; the full inventory still arrives only for the current room via `state.shopDefinition`. The client shows a shop button in the room info popup when the current tile has a shop. `ShopPopup` (`client/src/ui/ShopPopup.ts`) provides buy/sell UI — buy mode shows shop inventory with prices, sell mode shows unequipped inventory items only with quantity controls (-/+/Max) and sell prices.
+`ShopTypes.ts` defines `ShopDefinition` with `id`, `name`, `inventory: ShopItem[]` (item ID and an optional price, see [Sale prices](#sale-prices); supply is unlimited), `henchmanIds?: string[]` — the henchmen this shop offers for hire (see Henchman system) — and `services?: ShopService[]`, the enhancement work its artisan does for gold (see Crafting and enhancements) — and `cosmetics`, dyes and companions (see [Cosmetics](#cosmetics)). A shop may vend items, henchmen, services, or any mix. Shops are linked to tiles via `shopId?: string` on `WorldTileDefinition`. Shop definitions stored in `data/shops.json`, managed by `ContentStore`. `GET /api/world` also ships a `shops` map of `ShopSummary` (`{ id, name, sellsItems, hiresHenchmen, sellsCosmetics? }`, built by `toShopSummary`) so the client can label explored rooms' shops without their inventory; the full inventory still arrives only for the current room via `state.shopDefinition`. The client shows a shop button in the room info popup when the current tile has a shop. `ShopPopup` (`client/src/ui/ShopPopup.ts`) provides buy/sell UI — buy mode shows shop inventory with prices, sell mode shows unequipped inventory items only with quantity controls (-/+/Max) and sell prices.
 
 - **Order**: the buy grid lists what the player's class can use first (items with no `equipSlot` count as usable), keeping the authored order within each group (`ShopPopup.buyOrder`). The sell grid keeps inventory order and leaves out quest items (see [Quest items](#quest-items)). Selling needs no shop in the room — see Selling from Hero above.
 - **Can't use vs can't afford**: gear the player's class can't equip (`canClassEquipItem` false — only items with an `equipSlot`) gets a small red corner badge and a "{item} ({classes} only)" tooltip, but is never dimmed and stays buyable: `shop_buy` never checks class. Prices the player can't afford are red, recoloured in place as gold changes. The two signals sit in different places on the square so they can't be confused.
@@ -471,7 +471,7 @@ Timed bosses don't exist yet.
 
 **Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, a usual ground that isn't a field, walkable rooms no style fits (not on a map whose walkable rooms all go without one), and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore and themes it would keep, and one without tile types with the live tile types (`loadForChecks`).
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore, themes and cosmetics it would keep, and one without tile types with the live tile types (`loadForChecks`).
 
 **Checking many entries.** An entry at every limit takes a few milliseconds to check and a version can hold 500, so `checkSceneryAhead` (`SceneryChecks.ts`) checks them with pauses and remembers each result, and `sceneryProblems` answers from that. It is remembered per object: replace an entry, never edit one in place. Call `checkSceneryAhead` before anything that goes through a whole version's scenery at once.
 
@@ -509,6 +509,30 @@ Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-autho
 - The draft is written first and the submission marked after. The theme's id comes from the submission's, so trying again after a failure writes the same entry, not a second one.
 - `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
 - A renamed player keeps their submissions, with their limits and the choice staff made. A credit already written into a draft or live stays as it was (`social.md` → Renames).
+
+## Cosmetics
+
+A cosmetic changes how a player looks and nothing else. `CosmeticDefinition` (`shared/src/systems/CosmeticTypes.ts`, `data/cosmetics/cosmetics.json`, never seeded, at most 500) has an `id`, a `kind`, a name and an optional description. A player wears one of each kind at a time, and `COSMETIC_KIND_INFO` describes them:
+
+| Kind | Needs | Got by | Shown |
+| --- | --- | --- | --- |
+| `dye` | `colors`, one or two `#rrggbb` | shops, grants | border and backdrop of the portrait: combat card, Hero, profile. Never the action ring, the name, or rarity and tier colours |
+| `companion` | `emoji` | shops, grants | on the corner of the same portraits. It is no combatant and stands on no grid cell |
+| `title` | | grants | under the name in player lists, lists of who is in a room, the user popup and the profile |
+| `badge` | `emoji` | grants | beside the name in the same places |
+
+- **Checks.** `cosmeticProblems` is the only check, used by the admin routes, the draft editor, imports, publishing and `validate_draft`. It refuses unknown fields, so no cosmetic can carry a stat, and `colors` or `emoji` on a kind that doesn't use it.
+- **Pictures** are optional: `cosmetic` artwork is drawn over the emoji once it has loaded, for companions and badges.
+- **Shops** sell dyes and companions with `ShopDefinition.cosmetics: { cosmeticId, price }[]`, from 1 to `MAX_GOLD`. There is no computed price, because a cosmetic has no value. A title, a badge or an unknown id is refused, and so is deleting one that a shop sells or changing it into a title or badge (`server/src/game/CosmeticShops.ts`).
+- **Buying.** `buy_cosmetic { cosmeticId, seenPrice }` needs the shop in the player's room. It is refused, and nothing moves, when the player has it, can't pay, or it now costs more than `seenPrice`. The gold is counted as `gold_cosmetics`. It can't be traded, given or sold.
+- **Giving.** `PlayerManager.grantCosmetic(username, id)` is the one way for anything else to give one. A player with no session gets it from `CosmeticGrants` at their next one (`persistence.md`).
+- **Wearing.** `set_cosmetics { dye?, companion?, title?, badge? }`: an id puts one on, `null` takes it off, a missing key changes nothing. One wrong id refuses all of it.
+- **What the player is told.** `state.cosmetics` (`OwnCosmetics`, absent when content has none) holds what they own and wear, what the shops they have found sell, and which kinds have others. It never names the others or says how many there are.
+- **What others see.** `PlayerListEntry.look` and `player_profile.look` hold the colours, emoji and names already worked out, only when something is worn, so no viewer needs the catalogue. The profile alone adds `wornNames`, the dye and companion in words.
+- **Lost content.** An id that content no longer has stays owned and worn but isn't shown, and comes back with the content.
+- **Master reset** takes dyes and companions, which gold bought, and keeps titles and badges. An id content doesn't have is kept, because its kind is unknown.
+- **Drafts from before cosmetics.** A snapshot without the `cosmetics` key keeps the live ones when it is deployed, and reads and checks show them; `[]` clears them.
+- **Advice**: dyes and companions that no shop in a room sells.
 
 ## Sale prices
 
@@ -635,6 +659,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `room-bg` | Backdrop behind the room view and the room sheet's side panel | zone id, or `WorldTileDefinition.id` (room GUID) per room — see the room-override note below | any |
 | `cutscene` | Pictures drawn for cutscenes: backdrops, layers and portraits | an id of its own, named by a scene's art | any |
 | `lore` | Optional picture above a lore page; anyone who guesses the id can open it | lore page id | any |
+| `cosmetic` | Companions and badges, over their emoji | `CosmeticDefinition.id` | square |
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |

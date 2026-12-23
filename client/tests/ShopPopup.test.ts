@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GearLoadout, HenchmanOffer, ItemDefinition, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
+import type { GearLoadout, HenchmanOffer, ItemDefinition, PricedShopCosmetic, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
 import { ShopPopup } from '../src/ui/ShopPopup';
 import { dismissTop } from '../src/ui/ModalStack';
 import { hireLeftBehindText } from '../src/ui/travelWarnings';
@@ -43,6 +43,8 @@ interface StateParts {
   bagSellPercent?: number;
   /** The party's route still has a door to another map ahead. */
   leavesMap?: boolean;
+  cosmetics?: PricedShopCosmetic[];
+  owned?: string[];
 }
 
 function makeState(parts: StateParts = {}): ServerStateMessage {
@@ -55,7 +57,8 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
       questKeptItemIds: parts.kept,
       loadouts: parts.loadouts,
     },
-    shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK },
+    shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK, cosmetics: parts.cosmetics },
+    cosmetics: { owned: (parts.owned ?? []).map(id => ({ id })), worn: {} },
     sellPercent: parts.sellPercent,
     bagSellPercent: parts.bagSellPercent,
     henchmanOffers: parts.offers ?? [],
@@ -82,6 +85,7 @@ function setup(initial: StateParts = {}) {
     sendShopSell: vi.fn(() => true),
     sendShopSellMany: vi.fn(() => true),
     sendHireHenchman: vi.fn(),
+    sendBuyCosmetic: vi.fn(() => true),
   };
   const worldCache = { getSkillContent: () => ({ skills: {} }) } as unknown as WorldCache;
 
@@ -100,6 +104,61 @@ function setup(initial: StateParts = {}) {
 
   return { popup, gameClient, push, serverError, square, q };
 }
+
+describe('ShopPopup cosmetics', () => {
+  const MOSS: PricedShopCosmetic = { cosmeticId: 'moss', price: 40, cosmetic: { id: 'moss', kind: 'dye', name: 'Moss <b>', description: 'Damp.', colors: ['#446633'] } };
+  const FOX: PricedShopCosmetic = { cosmeticId: 'fox', price: 500, cosmetic: { id: 'fox', kind: 'companion', name: 'Fox', emoji: '🦊' } };
+  const toggle = () => document.querySelector<HTMLElement>('.shop-toggle-btn[data-mode="cosmetics"]');
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.shop-cosmetic-row button')].map(b => [b.textContent, b.disabled]);
+  const answer = async (selector: string) => {
+    document.querySelector<HTMLElement>(`.confirm-dialog ${selector}`)!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('has a tab only when the shop sells some', () => {
+    const t = setup();
+    expect(toggle()).toBeNull();
+    t.push({ cosmetics: [MOSS] });
+    expect(toggle()).not.toBeNull();
+    toggle()!.click();
+    t.push({ cosmetics: undefined });
+    expect(document.querySelector('.shop-toggle-btn.active')!.textContent).toBe('Buy');
+    t.popup.hide();
+  });
+
+  it('opens on them when it sells nothing else', () => {
+    const t = setup({ stock: [], cosmetics: [MOSS] });
+    expect(toggle()!.classList).toContain('active');
+    t.popup.hide();
+  });
+
+  it('asks first, sends the price shown, and says when it is theirs', async () => {
+    const t = setup({ stock: [], cosmetics: [MOSS, FOX] });
+    expect(buttons()).toEqual([['40g', false], ['500g', true]]);
+    expect(document.querySelector('.shop-cosmetic-row')!.textContent).toContain('Moss <b>');
+    expect(unnamedControls(document.body)).toEqual([]);
+    t.q<HTMLButtonElement>('.shop-cosmetic-btn')!.click();
+    await answer('.confirm-ok');
+    expect(t.gameClient.sendBuyCosmetic).toHaveBeenCalledWith('moss', 40);
+    t.push({ gold: 60, owned: ['moss'] });
+    expect(document.querySelector('.shop-notice')!.textContent).toBe('You bought Moss <b> for 40 gold. Wear it from Hero, Stats, Look.');
+    expect(buttons()[0]).toEqual(['Owned', true]);
+    t.popup.hide();
+  });
+
+  it('shows why the server refused, and the new price', async () => {
+    const t = setup({ stock: [], cosmetics: [MOSS] });
+    t.q<HTMLButtonElement>('.shop-cosmetic-btn')!.click();
+    await answer('.confirm-ok');
+    t.serverError('The price has gone up since you looked');
+    expect(document.querySelector('.shop-notice')!.textContent).toBe('The price has gone up since you looked');
+    t.push({ cosmetics: [{ ...MOSS, price: 50 }] });
+    expect(buttons()).toEqual([['50g', false]]);
+    t.popup.hide();
+  });
+});
 
 describe('ShopPopup keyboard focus', () => {
   afterEach(() => {

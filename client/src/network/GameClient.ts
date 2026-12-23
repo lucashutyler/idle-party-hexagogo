@@ -2,7 +2,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
-  SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
+  SellLine, ServerLoadoutAppliedMessage, ClientSetCosmeticsMessage } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerThemeSubmissionsMessage, ThemeDesign,
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage, MarketQuery, MarketRules, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
@@ -1008,6 +1008,15 @@ export class GameClient {
   /** `seenPrice` is the price the player was shown: a purchase that would now cost more is refused. */
   sendShopBuy(itemId: string, seenPrice: number): boolean {
     return this.sendRaw({ type: 'shop_buy', itemId, seenPrice });
+  }
+
+  /** Like `sendShopBuy`, for a dye or companion. */
+  sendBuyCosmetic(cosmeticId: string, seenPrice: number): boolean {
+    return this.sendRaw({ type: 'buy_cosmetic', cosmeticId, seenPrice });
+  }
+
+  sendSetCosmetics(change: Omit<ClientSetCosmeticsMessage, 'type'>): boolean {
+    return this.sendRaw({ type: 'set_cosmetics', ...change });
   }
 
   /** `seenPercent` is the rate the player was shown: a sale that would now pay less is refused. */

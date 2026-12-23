@@ -47,6 +47,23 @@ describe('UnitCard paint targets', () => {
   });
 });
 
+describe('UnitCard look', () => {
+  const art = (card: UnitCard) => card.el.querySelector<HTMLElement>('.combat-card-art')!;
+  const companion = (card: UnitCard) => card.el.querySelector('.look-companion');
+
+  it('dyes the portrait and nothing else, and follows a change', () => {
+    const card = new UnitCard('player:4', 'player', 4);
+    card.setIdentity(identity({ look: { dye: ['#446633', '#ccaa66'], companion: { id: 'fox', emoji: '🦊' } } }));
+    expect(art(card).style.getPropertyValue('--dye-b')).toBe('#ccaa66');
+    expect(card.el.querySelectorAll('[data-dye]')).toHaveLength(1);
+    expect(companion(card)!.getAttribute('aria-hidden')).toBe('true');
+    card.setIdentity(identity());
+    expect(art(card).hasAttribute('data-dye')).toBe(false);
+    expect(art(card).style.getPropertyValue('--dye-a')).toBe('');
+    expect(companion(card)).toBeNull();
+  });
+});
+
 describe('UnitCard HP numbers', () => {
   it('shows current and max HP and rewrites them only when they change', () => {
     const card = new UnitCard('player:4', 'player', 4);

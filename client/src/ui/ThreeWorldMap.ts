@@ -21,6 +21,7 @@ import type {
   PixelCoord,
 } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
+import type { PlayerLook } from '@idle-party-rpg/shared';
 import { SceneryCache } from '../network/SceneryCache';
 import type { WorldCache } from '../network/WorldCache';
 import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
@@ -45,6 +46,7 @@ import type { ScreenRect } from './mapEdgeArrow';
 import { spokenRoom } from './mapCursor';
 import { isPageZoomed } from './pageZoom';
 import { guildTagOf, mentorOf, wantsPartyOf } from './guildTag';
+import { rosterLookOf } from './look';
 import { lookBookOf } from './tileLooks';
 
 export interface TileClickInfo {
@@ -61,7 +63,7 @@ export interface TileClickInfo {
   isUnlocked: boolean;
   isSameZone: boolean;
   isCurrentTile: boolean;
-  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean; mentor?: boolean }[];
+  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean; mentor?: boolean; look?: PlayerLook }[];
   partyMemberUsernames: string[];
   dungeonId?: string;
   /** Titles of the main-story quests the room is marked in gold for. */
@@ -811,7 +813,7 @@ export class ThreeWorldMap {
     const playersHere = isSameZone
       ? this.lastOtherPlayers
         .filter(p => p.col === col && p.row === row)
-        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName, wantsParty: wantsPartyOf(this.lastSocial, p.username), mentor: mentorOf(this.lastSocial, p.username) }))
+        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName, wantsParty: wantsPartyOf(this.lastSocial, p.username), mentor: mentorOf(this.lastSocial, p.username), look: rosterLookOf(this.lastSocial, p.username) }))
       : [];
     const mainStory = this.beaconsByRoom.get(`${col},${row}`);
     const partyFog = this.partyFogRooms.has(`${col},${row}`);

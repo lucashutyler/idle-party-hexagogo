@@ -33,6 +33,7 @@ function isPublicHttpsUrl(value: string): boolean {
 const message = z.looseObject;
 const empty = message({});
 const withId = message({ id });
+const worn = id.nullable().optional();
 const withItem = message({ itemId: id });
 const withQuest = message({ questId: id });
 const withPlayer = message({ username: playerName });
@@ -86,6 +87,8 @@ const SCHEMAS = {
   apply_loadout: withId,
 
   shop_buy: message({ itemId: id, seenPrice: z.number().optional() }),
+  buy_cosmetic: message({ cosmeticId: id, seenPrice: z.number() }),
+  set_cosmetics: message({ dye: worn, companion: worn, title: worn, badge: worn }),
   shop_sell: message({ itemId: id, quantity: whole, seenPercent: whole.optional() }),
   shop_sell_many: message({ lines: z.array(z.looseObject({ itemId: id, quantity: whole })).max(MAX_SELL_LINES * 2), seenPercent: whole.optional() }),
   salvage_items: message({ itemId: id, quantity: whole }),

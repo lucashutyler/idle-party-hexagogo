@@ -43,6 +43,14 @@ describe('RoomView modal pipeline', () => {
     expect(overlay.style.display).toBe('none');
   });
 
+  it('shows the title and badge a player in the room wears', () => {
+    const view = new RoomView(document.body, () => {});
+    view.show(makeInfo({ isCurrentTile: true, playersHere: [{ username: 'alice', partyId: 'p', look: { title: 'the <Early>', badge: { id: 'b', emoji: '🏅', name: 'Founder' } } }] }));
+    const player = document.querySelector('.room-party-member[data-username="alice"]')!;
+    expect(player.querySelector('.look-title')!.textContent).toBe('the <Early>');
+    expect(player.querySelector('.look-badge')!.getAttribute('aria-label')).toBe('Founder');
+  });
+
   it('names met monsters in found rooms, and fills them in when they arrive', () => {
     const view = new RoomView(document.body, () => {});
     const line = () => document.querySelector<HTMLElement>('.room-view-monsters');

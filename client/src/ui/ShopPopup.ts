@@ -1,7 +1,7 @@
 import { OFFLINE_NOTICE, isUnreadRefusal, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
-import type { SellLine, PricedShop, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
+import type { SellLine, PricedShop, PricedShopCosmetic, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
 import {
   baseItemId,
   getUnequippedCount,
@@ -22,6 +22,7 @@ import { RARITY_COLORS, renderItemIcon, escapeHtml } from './ItemIcon';
 import { renderItemPopupContent } from './ItemPopup';
 import { renderEquipCompareBlock } from './EquipCompare';
 import { renderTrackedImg } from './assets';
+import { cosmeticKindLabel, cosmeticSwatchHtml } from './look';
 import { deferWhilePressed } from './render';
 import { itemCellName } from './runes';
 import { saleConfirm, saleCount, saleLines, saleTotal } from './bulkSale';
@@ -31,7 +32,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { hireLeftBehindText, routeLeavesMap } from './travelWarnings';
 import { ENHANCE_ACTION_GLYPHS, formatDuration, openEnhancePicker, percentText } from './EnhancePicker';
 
-type ShopMode = 'buy' | 'sell' | 'hire' | 'services';
+type ShopMode = 'buy' | 'sell' | 'hire' | 'services' | 'cosmetics';
 
 const UNKNOWN_ITEM = 'Unknown item';
 
@@ -60,6 +61,12 @@ interface PendingBuy {
   refusal: string | null;
 }
 
+interface PendingCosmetic {
+  id: string;
+  name: string;
+  price: number;
+}
+
 interface PendingBulkSale {
   startCounts: Record<string, number>;
   lines: SaleLine[];
@@ -80,6 +87,7 @@ export class ShopPopup {
   private pendingBuy: PendingBuy | null = null;
   private pendingSell: PendingSell | null = null;
   private pendingBulkSale: PendingBulkSale | null = null;
+  private pendingCosmetic: PendingCosmetic | null = null;
   /** Stacks picked for a bulk sale; null while not picking. */
   private selected: Set<string> | null = null;
   /** Craft queue length when an artisan order went out; a longer queue means the artisan took it. */
@@ -113,7 +121,7 @@ export class ShopPopup {
     const hasOffers = (state.henchmanOffers?.length ?? 0) > 0;
     const hasServices = (shop.services?.length ?? 0) > 0;
     this.selected = null;
-    this.mode = shop.inventory.length > 0 ? 'buy' : hasOffers ? 'hire' : hasServices ? 'services' : 'buy';
+    this.mode = shop.inventory.length > 0 ? 'buy' : hasOffers ? 'hire' : hasServices ? 'services' : shop.cosmetics ? 'cosmetics' : 'buy';
     this.view = { kind: 'grid' };
     this.notice = null;
     this.lastRenderKey = '';
@@ -129,6 +137,7 @@ export class ShopPopup {
       this.settleSell();
       this.settleBulkSale();
       this.settleOrder();
+      this.settleCosmetic();
       deferWhilePressed(this.overlay, () => this.refresh());
     });
 
@@ -158,6 +167,9 @@ export class ShopPopup {
       } else if (this.pendingOrderQueue !== null) {
         this.pendingOrderQueue = null;
         this.setNotice(message);
+      } else if (this.pendingCosmetic) {
+        this.pendingCosmetic = null;
+        this.setNotice(message);
       } else {
         return;
       }
@@ -181,6 +193,7 @@ export class ShopPopup {
     this.pendingBuy = null;
     this.pendingSell = null;
     this.pendingBulkSale = null;
+    this.pendingCosmetic = null;
     this.selected = null;
     this.pendingOrderQueue = null;
     this.closePicker?.();
@@ -259,6 +272,7 @@ export class ShopPopup {
     const offers = state.henchmanOffers ?? [];
     if (this.mode === 'hire' && offers.length === 0) this.mode = 'buy';
     if (this.mode === 'services' && !(shop.services?.length)) this.mode = 'buy';
+    if (this.mode === 'cosmetics' && !shop.cosmetics) this.mode = 'buy';
     this.dropStaleView(state, shop, offers);
     this.dropStaleSelection(state);
 
@@ -349,6 +363,8 @@ export class ShopPopup {
       kept: this.mode === 'sell' || view.kind === 'sell' ? char?.questKeptItemIds ?? [] : null,
       sets: view.kind === 'buy' || view.kind === 'sell' ? ShopPopup.setProgress(view.itemId, state) : null,
       services: this.mode === 'services' ? { list: shop.services ?? [], gold: char?.gold ?? 0, recipes: Object.keys(state.shopServiceRecipes ?? {}) } : null,
+      cosmetics: shop.cosmetics ?? [],
+      ownCosmetics: this.mode === 'cosmetics' ? { gold: char?.gold ?? 0, owned: state.cosmetics?.owned.map(c => c.id) ?? [] } : null,
     });
   }
 
@@ -440,6 +456,13 @@ export class ShopPopup {
     if (this.pendingOrderQueue === null || queued === undefined || queued <= this.pendingOrderQueue) return;
     this.pendingOrderQueue = null;
     this.setNotice('The artisan is at work. Follow it in your craft queue.');
+  }
+
+  private settleCosmetic(): void {
+    const pending = this.pendingCosmetic;
+    if (!pending || !this.gameClient.lastState?.cosmetics?.owned.some(c => c.id === pending.id)) return;
+    this.pendingCosmetic = null;
+    this.setNotice(`You bought ${pending.name} for ${pending.price.toLocaleString()} gold. Wear it from Hero, Stats, Look.`);
   }
 
   private settleSell(): void {
@@ -568,6 +591,8 @@ export class ShopPopup {
       ? `<div class="shop-hire-list">${this.renderHireList(offers, state)}</div>`
       : this.mode === 'services'
         ? `<div class="shop-hire-list">${this.renderServices(shop, state)}</div>`
+        : this.mode === 'cosmetics'
+        ? `<div class="shop-hire-list">${ShopPopup.cosmeticRows(shop, state)}</div>`
         : `<div class="shop-items-grid">${this.mode === 'buy'
           ? this.renderBuyItems(shop, itemDefs, char.className, char.gold)
           : this.renderSellItems(char.inventory, itemDefs, new Set(char.questKeptItemIds ?? []), state.sellPercent)}</div>`;
@@ -577,6 +602,10 @@ export class ShopPopup {
       : '';
     const servicesToggle = (shop.services?.length ?? 0) > 0
       ? `<button class="shop-toggle-btn${this.mode === 'services' ? ' active' : ''}" data-mode="services" data-focus-key="mode:services">Services</button>`
+      : '';
+
+    const cosmeticsToggle = shop.cosmetics
+      ? `<button class="shop-toggle-btn${this.mode === 'cosmetics' ? ' active' : ''}" data-mode="cosmetics" data-focus-key="mode:cosmetics">Looks</button>`
       : '';
 
     const canSell = this.mode === 'sell'
@@ -591,6 +620,7 @@ export class ShopPopup {
           <button class="shop-toggle-btn${sellActive}" data-mode="sell" data-focus-key="mode:sell">Sell</button>
           ${hireToggle}
           ${servicesToggle}
+          ${cosmeticsToggle}
         </div>
         ${this.mode === 'sell' ? ShopPopup.sellRateHtml(state) : ''}
         ${listHtml}
@@ -624,6 +654,13 @@ export class ShopPopup {
         const recipe = btn.dataset.recipeId ? state.shopServiceRecipes?.[btn.dataset.recipeId] : undefined;
         const service = shop.services?.find(sv => sv.recipeId === btn.dataset.recipeId);
         if (recipe && service) this.openServicePicker(shop, recipe, service.price);
+      });
+    }
+
+    for (const btn of this.overlay.querySelectorAll<HTMLElement>('.shop-cosmetic-btn')) {
+      btn.addEventListener('click', () => {
+        const line = shop.cosmetics?.find(({ cosmeticId }) => cosmeticId === btn.dataset.cosmeticId);
+        if (line) void this.buyCosmetic(line);
       });
     }
 
@@ -759,6 +796,38 @@ export class ShopPopup {
       `;
     }).join('');
     return rows || '<div class="shop-empty">The artisan has nothing to offer right now</div>';
+  }
+
+  private static cosmeticRows(shop: PricedShop, state: ServerStateMessage): string {
+    const gold = state.character?.gold ?? 0;
+    const owned = new Set(state.cosmetics?.owned.map(c => c.id));
+    return (shop.cosmetics ?? []).map(({ cosmeticId, price, cosmetic }) => {
+      const button = owned.has(cosmeticId)
+        ? '<button class="item-popup-btn item-popup-btn-secondary" disabled>Owned</button>'
+        : `<button class="item-popup-btn item-popup-btn-primary shop-cosmetic-btn" data-cosmetic-id="${escapeHtml(cosmeticId)}" data-focus-key="cosmetic:${escapeHtml(cosmeticId)}" aria-label="${escapeHtml(cosmetic.name)}, ${price.toLocaleString()}g"${price > gold ? ' disabled' : ''}>${price.toLocaleString()}g</button>`;
+      return `
+        <div class="shop-hire-row shop-cosmetic-row">
+          ${cosmeticSwatchHtml(cosmetic)}
+          <div class="shop-hire-info">
+            <div class="shop-hire-name">${escapeHtml(cosmetic.name)}</div>
+            ${cosmetic.description ? `<div class="shop-hire-desc">${escapeHtml(cosmetic.description)}</div>` : ''}
+            <div class="shop-hire-stats">${cosmeticKindLabel(cosmetic)}</div>
+          </div>
+          ${button}
+        </div>`;
+    }).join('');
+  }
+
+  private async buyCosmetic({ cosmeticId, price, cosmetic }: PricedShopCosmetic): Promise<void> {
+    const go = await confirmDialog({
+      title: `Buy ${cosmetic.name}?`,
+      body: `It costs ${price.toLocaleString()} gold. It changes how you look and nothing else, and you can't sell or trade it.`,
+      confirmLabel: 'Buy',
+    });
+    if (!go || !this.isOpen()) return;
+    if (this.gameClient.sendBuyCosmetic(cosmeticId, price)) this.pendingCosmetic = { id: cosmeticId, name: cosmetic.name, price };
+    else this.setNotice(OFFLINE_NOTICE);
+    this.rerender();
   }
 
   private openServicePicker(shop: PricedShop, recipe: RecipeDefinition, price: number): void {

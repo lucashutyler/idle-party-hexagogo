@@ -30,7 +30,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
-  await fs.rm(dir, { recursive: true, force: true });
+  // A rename is saved in the background and may still be writing here.
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
 });
 
 describe('ThemeSubmissionService', () => {

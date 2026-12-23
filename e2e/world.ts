@@ -8,10 +8,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'envoy', 'clerk', 'herald', 'vendor', 'shopper'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'envoy', 'clerk', 'herald', 'vendor', 'shopper'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -51,6 +51,18 @@ export const CROWDED_NAME = 'Old Dwarven Smelting Hall Crossroads';
 const BUSY_ROOM = { col: 10, row: 2 };
 export const BUSY_NAME = 'Market Cross';
 
+/** The only room with a shop that sells dyes and companions. */
+const LOOKS_ROOM = { col: 6, row: 3 };
+export const LOOKS_SHOP = 'The Painted Peddler';
+export const COSMETICS = {
+  dusk: { id: 'e2e_dusk', kind: 'dye', name: 'Harbor Dusk', description: 'Red going to gold.', colors: ['#7a1020', '#e0b040'] },
+  hedgehog: { id: 'e2e_hedgehog', kind: 'companion', name: 'Hedgehog of the Old Road', description: 'It naps through every fight.', emoji: '🦔' },
+  title: { id: 'e2e_title', kind: 'title', name: 'the Long Way Round the Harbor' },
+  badge: { id: 'e2e_badge', kind: 'badge', name: 'First Ones Here', emoji: '🏅' },
+  moss: { id: 'e2e_moss', kind: 'dye', name: 'Moss', colors: ['#3a5f2f'] },
+  secret: { id: 'e2e_secret', kind: 'badge', name: 'Nobody Knows This One', emoji: '🗝️' },
+} as const;
+
 /** Pays no XP, and its only exit leads to a room nobody has found. */
 const NO_XP_ROOM = { col: 9, row: 2 };
 export const NO_XP_NAME = 'Old Mill';
@@ -88,8 +100,8 @@ const HARVEST_ROOM = { col: 3, row: 2 };
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM };
-const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM] };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -148,6 +160,8 @@ export function writePlayers(dataDir: string): void {
         target: null,
         movementQueue: [],
         partyAutoRun: false,
+        ...(role === 'dandy' ? { cosmetics: { owned: [COSMETICS.moss.id, COSMETICS.title.id, COSMETICS.badge.id] } } : {}),
+        ...(role === 'beau' ? { cosmetics: { owned: [COSMETICS.dusk.id, COSMETICS.hedgehog.id, COSMETICS.title.id, COSMETICS.badge.id], dye: COSMETICS.dusk.id, companion: COSMETICS.hedgehog.id, title: COSMETICS.title.id, badge: COSMETICS.badge.id } } : {}),
         ...(role === 'elements' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
         character: {
           className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
@@ -316,6 +330,9 @@ export async function writeContent(): Promise<void> {
     ...BUSY_ROOM, type: 'plains', zone: 'hatchetmill', name: BUSY_NAME, npcId: 'e2e_npc', shopId: 'e2e_shop', dungeonId: 'e2e_vault', waypoint: { cost: 0 },
     transitions: [doorTo(START)],
   });
+  for (const cosmetic of Object.values(COSMETICS)) await put(`cosmetics/${cosmetic.id}`, cosmetic);
+  await put('shops/e2e_looks', { id: 'e2e_looks', name: LOOKS_SHOP, inventory: [{ itemId: 'waterskin', price: 5 }], cosmetics: [{ cosmeticId: COSMETICS.dusk.id, price: 9_999 }, { cosmeticId: COSMETICS.hedgehog.id, price: 40 }] });
+  await put('world/tile', { ...LOOKS_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Peddler\'s Bend', shopId: 'e2e_looks' });
   await put('world/tile', { ...NO_XP_ROOM, type: 'plains', zone: 'hatchetmill', name: NO_XP_NAME, encounterTable: [{ encounterId: 'e2e_husk', weight: 1 }], transitions: [doorTo(UNFOUND_CELLAR)] });
   for (const { id, name, room } of FINDER_DUNGEONS) {
     await put(`dungeons/${id}`, {

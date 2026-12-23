@@ -14,11 +14,11 @@ import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
-  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, shopPriceProblems,
+  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
   TileTypeDefinition, TileTypeLook, CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
-  SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition,
+  SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition, CosmeticDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -550,6 +550,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       cutscenes: content.getAllCutscenes(),
       lore: content.getAllLore(),
       themes: content.getAllThemes(),
+      cosmetics: content.getAllCosmetics(),
       gameRules: content.getGameRules(),
       world: content.getWorld(),
     });
@@ -1094,9 +1095,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
       res.json({ success: true, shops: toRecord(result.entries) });
     } else {
-      const problems = shopPriceProblems(shop);
-      if (problems.length > 0) { res.status(400).json({ error: `Shop '${shop.id}' ${problems.join(' ')}` }); return; }
       const content = getContentStore();
+      const priceProblems = shopPriceProblems(shop);
+      const problems = priceProblems.length > 0 ? priceProblems : shopCosmeticProblems(shop, id => content.getCosmetic(id));
+      if (problems.length > 0) { res.status(400).json({ error: `Shop '${shop.id}' ${problems.join(' ')}` }); return; }
       await content.addOrUpdateShop(shop);
       res.json({ success: true, shops: content.getAllShops() });
     }
@@ -1526,6 +1528,48 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const result = await content.deleteTheme(req.params.id);
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       res.json({ success: true, themes: content.getAllThemes() });
+    }
+  });
+
+  // ── Cosmetic endpoints ───────────────────────────────────
+
+  router.get('/cosmetics', (_req, res) => {
+    res.json({ cosmetics: getContentStore().getAllCosmetics() });
+  });
+
+  /** Add or update a cosmetic. Supports ?versionId= for draft editing. */
+  router.put('/cosmetics/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const cosmetic: CosmeticDefinition = { ...req.body, id: req.params.id };
+    const problems = cosmeticProblems(cosmetic);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+
+    if (versionId) {
+      const result = await draftEditor.upsertCosmetic(versionId, cosmetic);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, cosmetics: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const tooMany = content.getCosmetic(cosmetic.id) ? null : cosmeticCountProblem(Object.keys(content.getAllCosmetics()).length + 1);
+      if (tooMany) { res.status(400).json({ error: tooMany }); return; }
+      const result = await content.addOrUpdateCosmetic(cosmetic);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, cosmetics: content.getAllCosmetics() });
+    }
+  });
+
+  /** Delete a cosmetic. Supports ?versionId= for draft editing. */
+  router.delete('/cosmetics/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteCosmetic(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, cosmetics: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteCosmetic(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, cosmetics: content.getAllCosmetics() });
     }
   });
 
@@ -2072,6 +2116,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const cutscenesRecord = toRecord(cutscenesOf(snapshot, live) ?? []);
     const loreRecord = toRecord(loreOf(snapshot, live) ?? []);
     const themesRecord = toRecord(draftEditor.getContentArray('themes', snapshot) as ThemeDefinition[]);
+    const cosmeticsRecord = toRecord(draftEditor.getContentArray('cosmetics', snapshot) as CosmeticDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
       : getContentStore().getAllHenchmen();
@@ -2083,7 +2128,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */

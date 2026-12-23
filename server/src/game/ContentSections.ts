@@ -28,6 +28,7 @@ export const CONTENT_SECTION_LABELS: Record<ContentSection, string> = {
   cutscenes: 'Cutscenes',
   lore: 'Lore',
   themes: 'Themes',
+  cosmetics: 'Cosmetics',
   gameRules: 'Game rules',
   designNotes: 'Design notes',
 };

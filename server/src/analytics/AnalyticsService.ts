@@ -25,6 +25,7 @@ const MILESTONE_BY_ACTION: Partial<Record<AnalyticsAction, AnalyticsMilestone>> 
   equip_item: 'equipped',
   equip_skill: 'skill_set',
   shop_buy: 'shopped',
+  buy_cosmetic: 'shopped',
   shop_sell: 'shopped',
   shop_sell_many: 'shopped',
   craft_queue: 'crafted',

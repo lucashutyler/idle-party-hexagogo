@@ -46,6 +46,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   cutscenes: 'cutscenes',
   lore: 'lore',
   themes: 'themes',
+  cosmetics: 'cosmetics',
   gameRules: 'game-rules',
   designNotes: 'versions',
 };
@@ -74,6 +75,7 @@ import { GameRulesTab } from './tabs/GameRulesTab';
 import { CutscenesTab } from './tabs/CutscenesTab';
 import { LoreTab } from './tabs/LoreTab';
 import { ThemesTab } from './tabs/ThemesTab';
+import { CosmeticsTab } from './tabs/CosmeticsTab';
 import { SimulatorTab } from './tabs/SimulatorTab';
 import { MapTab } from './tabs/MapTab';
 import { MapsTab } from './tabs/MapsTab';
@@ -128,6 +130,7 @@ export class AdminApp implements AdminContext {
     'cutscenes':  new CutscenesTab(),
     'lore':       new LoreTab(),
     'themes':     new ThemesTab(),
+    'cosmetics':  new CosmeticsTab(),
     'simulator':  new SimulatorTab(),
     'maps':       new MapsTab(),
     'map':        new MapTab(),

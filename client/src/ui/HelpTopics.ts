@@ -78,6 +78,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'looks',
+    title: 'How you look',
+    body: [
+      'Dyes, companions, titles and badges change how others see you and nothing else: they make nobody stronger. Where there are any, Hero, then Stats, has a Look button. Tap one to wear it, or None to take it off.',
+      'A dye colours your portrait and a companion sits on its corner. A title and a badge go with your name. Tap a player and choose View Player to see what they wear.',
+      'Some shops sell dyes and companions for gold, under Looks. They are yours to keep and can\'t be sold or traded. Titles and badges have to be earned.',
+    ],
+  },
+  {
     id: 'market',
     title: 'The Market',
     body: [

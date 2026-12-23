@@ -22,6 +22,7 @@ import type {
   CutsceneDefinition,
   LoreDefinition,
   ThemeDefinition,
+  CosmeticDefinition,
   GameRules,
 } from '@idle-party-rpg/shared';
 
@@ -131,6 +132,7 @@ export interface ContentData {
   cutscenes: Record<string, CutsceneDefinition>;
   lore: Record<string, LoreDefinition>;
   themes: Record<string, ThemeDefinition>;
+  cosmetics: Record<string, CosmeticDefinition>;
   gameRules: GameRules;
   world: WorldData;
 }
@@ -174,6 +176,7 @@ export type TabId =
   | 'cutscenes'
   | 'lore'
   | 'themes'
+  | 'cosmetics'
   | 'simulator'
   | 'maps'
   | 'map'
@@ -217,6 +220,7 @@ export const TABS: TabDef[] = [
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
   { id: 'lore',       label: 'Lore',       icon: '¶' },
   { id: 'themes',     label: 'Themes',     icon: '◐' },
+  { id: 'cosmetics',  label: 'Cosmetics',  icon: '✿' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },

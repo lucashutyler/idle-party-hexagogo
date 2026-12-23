@@ -1,0 +1,233 @@
+/* Dyes, companions, titles and badges. See docs/architecture/client.md → Look window. */
+
+:is(.combat-card-art, .hero-portrait, .profile-portrait, .look-portrait-art)[data-dye] {
+  background: linear-gradient(160deg, var(--dye-a), var(--dye-b));
+}
+/* Over the picture, which may have no see-through parts. */
+:is(.combat-card-art, .hero-portrait, .profile-portrait, .look-portrait-art)[data-dye]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--dye-a) 60%, white);
+  pointer-events: none;
+}
+
+.look-companion {
+  position: absolute;
+  right: 2%;
+  bottom: 2%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28%;
+  max-width: 48px;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+:is(.hero-portrait, .profile-portrait, .look-portrait) {
+  position: relative;
+}
+:is(.hero-portrait, .profile-portrait) .look-companion {
+  z-index: 1;
+  font-size: 24px;
+}
+.hero-portrait .look-companion {
+  width: 20px;
+  font-size: 16px;
+}
+/* Opposite the level badge, under the portrait's own corner marks. */
+.combat-card-companion {
+  position: absolute;
+  left: -3px;
+  bottom: -3px;
+  z-index: 2;
+  display: var(--companion-display, block);
+  width: calc(var(--portrait) * 0.3);
+  height: calc(var(--portrait) * 0.3);
+  pointer-events: none;
+}
+.combat-card-companion .look-companion {
+  inset: 0;
+  width: auto;
+  max-width: none;
+  font-size: calc(var(--portrait) * 0.24);
+}
+.combat-card.dead .combat-card-companion {
+  opacity: 0.5;
+}
+
+.look-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  height: 1.25em;
+  margin-left: 0.3em;
+  vertical-align: -0.2em;
+}
+.look-title {
+  display: block;
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  font-style: italic;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hero-look-btn {
+  margin-bottom: 10px;
+}
+.hero-look-btn[hidden] {
+  display: none;
+}
+
+.look-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.look-portrait {
+  flex: none;
+  width: 96px;
+  height: 96px;
+}
+.look-portrait .look-companion {
+  font-size: 24px;
+}
+.look-portrait-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: rgba(var(--shade-rgb), 0.45);
+}
+.look-portrait-art .hero-portrait-glyph {
+  font-size: 44px;
+}
+.look-portrait-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: var(--art-rendering);
+}
+.look-preview-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 800;
+}
+.look-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.look-kind h2 {
+  margin: 0 0 6px;
+  font-size: var(--fs-md);
+}
+.look-wearing {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.look-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+button.look-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  box-sizing: border-box;
+  color: var(--text-1);
+  background: var(--surface-1);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.look-kind[data-kind="title"] .look-tile {
+  width: auto;
+  min-width: 56px;
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 4px 10px;
+  overflow-wrap: anywhere;
+}
+button.look-tile[data-picked] {
+  border-color: var(--text-2);
+}
+button.look-tile[aria-pressed="true"] {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+button.look-tile[data-locked] {
+  border-style: dashed;
+}
+.look-tile[data-locked] .cosmetic-swatch {
+  opacity: 0.45;
+}
+.look-mark {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--outline);
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+}
+button.look-tile:focus-visible {
+  outline: 2px solid var(--text-1);
+  outline-offset: 2px;
+}
+:is(.look-about, .look-more) {
+  margin: 6px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.look-worn {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.shop-cosmetic-row .shop-hire-desc {
+  color: var(--text-2);
+}
+.shop-toggle {
+  flex-wrap: wrap;
+}
+.shop-toggle .shop-toggle-btn {
+  flex: 1 0 auto;
+}

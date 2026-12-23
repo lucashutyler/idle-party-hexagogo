@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerPlace, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { PlayerLook, PlayerPlace, ServerStateMessage } from '@idle-party-rpg/shared';
 import { SocialScreen } from '../src/screens/SocialScreen';
 import { dismissTop } from '../src/ui/ModalStack';
 import { dismissMapToast } from '../src/ui/MapToast';
@@ -947,6 +947,20 @@ describe('SocialScreen guild applications', () => {
   });
   const member = { guild: { id: 'g1', name: 'Lanterns', leaderUsername: 'alice', createdAt: 1 }, guildMembers: [{ username: 'alice', role: 'leader' }, { username: 'bob', role: 'member' }] };
 
+  it('shows a new title and badge on an open member list, and takes them off again', () => {
+    const t = setup();
+    const push = (look?: PlayerLook): void => t.push([], { ...member, allPlayers: [{ username: 'bob', ...(look && { look }) }] });
+    push();
+    t.screen.setSubTab('guild');
+    t.screen.onActivate();
+    const worn = (): (string | null | undefined)[] => ['.look-title', '.look-badge'].map(part => document.querySelector(`.social-guild-members [data-username="bob"] ${part}`)?.textContent);
+    expect(worn()).toEqual([undefined, undefined]);
+    push({ title: 'the Early', badge: { id: 'medal', emoji: '🏅', name: 'Medal' } });
+    expect(worn()).toEqual(['the Early', '🏅']);
+    push();
+    expect(worn()).toEqual([undefined, undefined]);
+  });
+
   it('counts open applications and answers them', () => {
     const t = setup();
     t.screen.onActivate();
@@ -988,6 +1002,24 @@ describe('SocialScreen guild applications', () => {
     expect(t.panel().querySelector('i')).toBeNull();
     document.querySelector<HTMLButtonElement>('.social-guild-withdraw-btn')!.click();
     expect(t.send('sendWithdrawGuildApplication')).toHaveBeenCalledWith('g2');
+  });
+
+  it('shows and names what the player on a profile wears', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], { guild: null, allPlayers: [{ username: 'bob' }] });
+    const bob = { username: 'bob', level: 1, className: 'Knight', equipment: {}, itemDefinitions: {}, equippedSkills: [], partyMembers: [], guildName: null };
+    t.screen['showPlayerProfile']('bob');
+    t.profile({ ...bob, look: { dye: ['#446633'], companion: { id: 'fox', emoji: '🦊' }, title: 'the Early' }, wornNames: { dye: 'Moss', companion: 'Fox' } });
+    const body = document.querySelector('.player-profile-body')!;
+    expect(body.querySelector('.profile-portrait[data-dye] .look-companion')).not.toBeNull();
+    expect(body.querySelector('.look-title')!.textContent).toBe('the Early');
+    expect(body.querySelector('.look-worn')!.textContent).toBe('Dye: Moss · Companion: Fox');
+    dismissTop();
+    t.screen['showPlayerProfile']('bob');
+    t.profile(bob);
+    expect(document.querySelector('.player-profile-body')!.querySelector('[data-dye], .look-companion, .look-title, .look-worn')).toBeNull();
+    dismissTop();
   });
 
   it('applies from a profile, and lets the player try again after a refusal', () => {

@@ -5,6 +5,10 @@ import { ShopsTab } from '../src/admin/tabs/ShopsTab';
 
 const ITEMS = Object.fromEntries(['lamp', 'rope', 'rock'].map(id => [id, { id, name: `Test ${id}`, rarity: 'common', value: 3 }]));
 
+const COSMETICS = {
+  moss: { id: 'moss', kind: 'dye', name: 'Moss', colors: ['#446633'] }, fox: { id: 'fox', kind: 'companion', name: 'Alder Fox', emoji: '🦊' }, early: { id: 'early', kind: 'title', name: 'the Early' },
+};
+
 describe('the shop form', () => {
   const put = vi.fn();
   const field = (selector: string): HTMLInputElement => document.querySelector<HTMLInputElement>(selector)!;
@@ -19,7 +23,7 @@ describe('the shop form', () => {
   };
   const open = (shop: ShopDefinition): void => {
     const ctx = {
-      getDisplayContent: () => ({ items: ITEMS, shops: { store: shop }, henchmen: {}, recipes: { hone: { id: 'hone', name: 'Hone', enhance: { action: 'upgrade', toLevel: 1 } } } }), isReadOnly: () => false,
+      getDisplayContent: () => ({ items: ITEMS, shops: { store: shop }, cosmetics: COSMETICS, henchmen: {}, recipes: { hone: { id: 'hone', name: 'Hone', enhance: { action: 'upgrade', toLevel: 1 } } } }), isReadOnly: () => false,
       versionQueryParam: () => '', patchVersionContent: vi.fn(), rerenderTab: vi.fn(),
     } as unknown as AdminContext;
     new ShopsTab().openEntry('store', ctx);
@@ -56,6 +60,20 @@ describe('the shop form', () => {
     expect(price('rope').placeholder).toBe('3');
     field('#shf-save').click();
     await vi.waitFor(() => expect(put).toHaveBeenCalledWith({ id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 0 }, { itemId: 'rope', price: 3 }] }));
+  });
+
+  it('sells dyes and companions, offers no titles, and needs a price', async () => {
+    const shop: ShopDefinition = { id: 'store', name: 'Store', inventory: [], cosmetics: [{ cosmeticId: 'moss', price: 40 }] };
+    open(shop);
+    expect([...document.querySelectorAll<HTMLInputElement>('.shf-cosmetic-check')].map(cb => [cb.value, cb.checked])).toEqual([['fox', false], ['moss', true]]);
+    field('#shf-save').click();
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith(shop));
+    put.mockClear();
+    open(shop);
+    field('.shf-cosmetic-check[value="fox"]').checked = true;
+    field('#shf-save').click();
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('"Alder Fox" is sold at a price'));
+    expect(put).not.toHaveBeenCalled();
   });
 
   it('never takes a number it cannot read for an empty box', () => {

@@ -928,6 +928,7 @@
     --name-display: none;
     --pips-display: none;
     --lvl-display: none;
+    --companion-display: none;
     --tier-display: none;
     --card-radius: var(--radius-md);
     --body-pad: 3px;
@@ -959,7 +960,7 @@
   .combat-stage-grid { --pips-display: none; }
 }
 @container combat-stage (aspect-ratio >= 1.1) and (height < 144px) {
-  .combat-stage-grid { --name-display: none; --lvl-display: none; --tier-display: none; }
+  .combat-stage-grid { --name-display: none; --lvl-display: none; --tier-display: none; --companion-display: none; }
 }
 
 /* Vertical (portrait, and narrow stages up to 1.6:1): enemies on top, party below; displayRow = 2 − col, displayCol = row. */
@@ -1083,7 +1084,7 @@
   .combat-stage-grid { --self-hp-h: 8px; --self-hp-text: none; }
 }
 @container combat-stage (((aspect-ratio < 1.1) or ((width < 588px) and (aspect-ratio < 1.6))) and (height < 216px)) {
-  .combat-stage-grid { --name-display: none; --lvl-display: none; --tier-display: none; }
+  .combat-stage-grid { --name-display: none; --lvl-display: none; --tier-display: none; --companion-display: none; }
 }
 
 @container combat-stage ((aspect-ratio < 1.1) or ((width < 588px) and (aspect-ratio < 1.6))) {

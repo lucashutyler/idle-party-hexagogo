@@ -55,6 +55,7 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   const recipes = ids(snapshot.recipes);
   const skills = snapshot.skills && ids(snapshot.skills);
   const henchmen = snapshot.henchmen && ids(snapshot.henchmen);
+  const cosmetics = snapshot.cosmetics && ids(snapshot.cosmetics);
   const mapOfRoom = new Map(snapshot.world.tiles.map(t => [t.id, t.mapId]));
 
   const stuck = unfixableTables(snapshot);
@@ -94,6 +95,7 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
     keep(shop.inventory, entry => items.has(entry.itemId));
     if (henchmen) keep(shop.henchmanIds, id => henchmen.has(id));
     keep(shop.services, service => recipes.has(service.recipeId));
+    if (cosmetics) keep(shop.cosmetics, line => cosmetics.has(line.cosmeticId));
   }
   for (const npc of snapshot.npcs ?? []) {
     if (wanted('npcs', npc.id)) keep(npc.questIds, id => quests.has(id));

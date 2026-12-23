@@ -244,6 +244,21 @@ describe('viewing a player', () => {
     expect(ws.of('state')[0]).toMatchObject({ dungeonFinder, dungeonFinderNote: 'Bye.', social: { mentoring } });
   });
 
+  it('shows what the player wears, and neither buys nor changes any of it', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    const cosmetics = { owned: [{ id: 'moss', kind: 'dye' as const, name: 'Moss', colors: ['#446633'] }], worn: { dye: 'moss' } };
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, cosmetics });
+    const set = vi.spyOn(world.pm, 'setCosmetics');
+    const buy = vi.spyOn(world.pm.getSessionByUsername('Anna')!, 'buyCosmetic');
+    const { ws } = await open();
+    expect(ws.of('state')[0].cosmetics).toEqual(cosmetics);
+    ws.say({ type: 'set_cosmetics', dye: null });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    ws.say({ type: 'buy_cosmetic', cosmeticId: 'moss', seenPrice: 1 });
+    expect(set).not.toHaveBeenCalled();
+    expect(buy).not.toHaveBeenCalled();
+  });
+
   it('opens a view only for the super admin who asked for it', async () => {
     const { id } = await watch.start(SUPER, 'Anna');
     world.accounts.Admin.role = 'superadmin';

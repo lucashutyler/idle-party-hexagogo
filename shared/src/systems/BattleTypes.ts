@@ -40,6 +40,7 @@ import type {
   ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './CutsceneTypes.js';
 import type { ClientRequestLoreMessage, ServerLorePageMessage } from './LoreTypes.js';
+import type { ClientBuyCosmeticMessage, ClientSetCosmeticsMessage, OwnCosmetics, PlayerLook, WornNames } from './CosmeticTypes.js';
 import type {
   ClientRequestThemeSubmissionsMessage, ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ServerThemeSubmissionsMessage,
 } from './ThemeTypes.js';
@@ -229,6 +230,8 @@ export interface ServerStateMessage {
   setDefinitions?: Record<string, SetDefinition>;
   /** Shop definition for the player's current room (if any). */
   shopDefinition?: PricedShop;
+  /** Absent while there are none in this world. */
+  cosmetics?: OwnCosmetics;
   /** What selling pays right here, as a percent of an item's value. Absent: 100. */
   sellPercent?: number;
   /** What it pays away from this shop. Absent: the same as here. */
@@ -606,6 +609,8 @@ export interface PlayerProfileMessage {
   place?: PlayerPlace;
   /** They offer to help new players. */
   mentor?: true;
+  look?: PlayerLook;
+  wornNames?: WornNames;
 }
 
 /**
@@ -860,6 +865,8 @@ export type ClientMessage =
   | ClientViewPlayerMessage
   | ClientGoToPlayerMessage
   | ClientShopBuyMessage
+  | ClientBuyCosmeticMessage
+  | ClientSetCosmeticsMessage
   | ClientShopSellMessage
   | ClientShopSellManyMessage
   | ClientSalvageItemsMessage

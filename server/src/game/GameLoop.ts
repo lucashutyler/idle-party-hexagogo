@@ -18,6 +18,8 @@ import { JsonMarketStore } from './social/MarketStore.js';
 import type { MarketStore } from './social/MarketStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
+import { JsonCosmeticGrantStore } from './cosmetics/CosmeticGrantStore.js';
+import type { CosmeticGrantStore } from './cosmetics/CosmeticGrantStore.js';
 import { JsonSaveJournalStore, replaySaveJournal } from './SaveJournal.js';
 import type { SaveJournalStore } from './SaveJournal.js';
 import { JsonOutboxStore } from './social/OutboxStore.js';
@@ -62,6 +64,7 @@ export class GameLoop {
   private mailboxStore: MailboxStore;
   private readonly saveJournal: SaveJournalStore = new JsonSaveJournalStore();
   private outboxStore: OutboxStore;
+  private readonly cosmeticGrantStore: CosmeticGrantStore = new JsonCosmeticGrantStore();
   private saveInterval?: ReturnType<typeof setInterval>;
   /** Memory holds only part of the files, so nothing may be saved. Stays set when the start fails. */
   private starting = false;
@@ -191,6 +194,7 @@ export class GameLoop {
 
     this.playerManager.mailboxes.restore(savedMailboxes);
     await this.playerManager.outbox.open(this.outboxStore);
+    await this.playerManager.cosmeticGrants.open(this.cosmeticGrantStore);
     this.playerManager.guildScores.restore(savedGuildScores);
     this.playerManager.dungeonRecords.restore(savedDungeonRecords, id => this.contentStore.getDungeon(id) !== undefined);
 

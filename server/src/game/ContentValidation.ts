@@ -39,6 +39,9 @@ import {
   migrateLegacySkill,
   objectiveStage,
   questStageCount,
+  cosmeticCountProblem,
+  cosmeticProblems,
+  shopCosmeticProblems,
   shopPriceProblems,
   validateSkillDefinition,
   mapPlacementProblem,
@@ -366,6 +369,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   const tooManyThemes = themeCountProblem(themes.length);
   if (tooManyThemes) problems.push(tooManyThemes);
 
+  // --- Cosmetics ---
+  const cosmetics = snapshot.cosmetics ?? [];
+  cosmetics.forEach((cosmetic, index) => {
+    const id = String(cosmetic?.id ?? `#${index}`);
+    problems.about('cosmetics', id);
+    problems.push(...cosmeticProblems(cosmetic).map(problem => `Cosmetic '${id}': ${problem}`));
+  });
+  const tooManyCosmetics = cosmeticCountProblem(cosmetics.length);
+  if (tooManyCosmetics) problems.push(tooManyCosmetics);
+
   // --- Cutscenes ---
   for (const { id, message } of findCutsceneIssues(snapshot)) {
     problems.about('cutscenes', id);
@@ -546,9 +559,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   }
 
   // --- Shops ---
+  const cosmeticsById = new Map(cosmetics.map(cosmetic => [cosmetic?.id, cosmetic]));
   for (const shop of snapshot.shops ?? []) {
     problems.about('shops', shop.id);
     problems.push(...shopPriceProblems(shop).map(problem => `Shop '${shop.id}' ${problem}`));
+    if (Array.isArray(shop.cosmetics)) {
+      for (const cosmeticId of shop.cosmetics.map(line => line?.cosmeticId)) {
+        const [problem] = shopCosmeticProblems({ ...shop, cosmetics: [{ cosmeticId, price: 1 }] }, id => cosmeticsById.get(id));
+        if (problem) problems[cosmeticsById.has(cosmeticId) ? 'push' : 'brokenLink'](`Shop '${shop.id}' ${problem}`);
+      }
+    }
     shop.inventory.forEach((entry, index) => {
       if (!itemIds.has(entry.itemId)) {
         problems.brokenLink(`Shop '${shop.id}' inventory references unknown item '${entry.itemId}' (index ${index}).`);

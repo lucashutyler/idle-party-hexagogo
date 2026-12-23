@@ -50,6 +50,16 @@ export function listProblems(value: unknown, label: string, min: number, max: nu
   return value.flatMap((entry, index) => (isFields(entry) ? check(entry, index) : [`${label} entry ${index} must be an object.`]));
 }
 
+export const MAX_EMOJI_LENGTH = 16;
+
+/** The emoji pattern of Unicode UTS #51, without bare digits, # and *. */
+const EMOJI = String.raw`(?:\p{RI}\p{RI}|(?![0-9#*](?!\uFE0F?\u20E3))\p{Emoji}(?:\p{EMod}|\uFE0F?\u20E3|\uFE0F|[\u{E0020}-\u{E007E}]+\u{E007F})?)`;
+const ONE_EMOJI = new RegExp(`^${EMOJI}(?:\\u200D${EMOJI})*$`, 'u');
+
+export function isOneEmoji(value: unknown): value is string {
+  return isTextUpTo(value, MAX_EMOJI_LENGTH) && ONE_EMOJI.test(value);
+}
+
 /** The objects of a list, or none when it isn't one. */
 export function entriesOf(value: unknown): Fields[] {
   return Array.isArray(value) ? value.filter(isFields) : [];

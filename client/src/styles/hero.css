@@ -304,7 +304,7 @@
 }
 
 /* ── Loadouts ────────────────────────────────────────────── */
-.hero-loadouts-btn {
+:is(.hero-loadouts-btn, .hero-look-btn) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -321,12 +321,12 @@
   text-align: left;
   cursor: pointer;
 }
-.hero-loadouts-btn::after {
+:is(.hero-loadouts-btn, .hero-look-btn)::after {
   content: '›';
   flex: none;
   color: var(--text-2);
 }
-.hero-loadouts-btn:focus-visible {
+:is(.hero-loadouts-btn, .hero-look-btn):focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 1px;
 }
