@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { setTimeout as sleep } from 'timers/promises';
 import { makeWebp } from './webpFile.js';
 
 // AssetStore resolves every kind's folder from process.cwd(), so the tmp-dir
@@ -147,6 +148,30 @@ describe('AssetStore write/stat round-trip', () => {
     const replaced = await store.write('item', 'rusty_sword', makePng(64, 64));
     expect(replaced.width).toBe(64);
     expect(await store.listIds('item')).toEqual(['rusty_sword']);
+  });
+
+  it('leaves a picture that is being sent whole while a new one replaces it', async () => {
+    const store = makeStore();
+    const [before, after] = [makePng(32, 32, 5000), makePng(64, 64, 200)];
+    await store.write('shop', 'busy_shop', before);
+    const file = path.join(tmpDir, 'data', 'shop-artwork', 'busy_shop.png');
+    const sending = await fs.open(file, 'r');
+    const replacing = store.write('shop', 'busy_shop', after);
+    await sleep(40);
+    const sent = await sending.readFile();
+    await sending.close();
+    expect((await replacing).width).toBe(64);
+    expect(sent.equals(before)).toBe(true);
+    expect((await fs.readFile(file)).equals(after)).toBe(true);
+    expect(await fs.readdir(path.dirname(file))).toEqual(['busy_shop.png']);
+  });
+
+  it('stores the same picture uploaded several times at once', async () => {
+    const store = makeStore();
+    const png = makePng(64, 64, 200_000);
+    const uploads = await Promise.all([1, 2, 3].map(() => store.write('set', 'busy_set', png)));
+    expect(uploads.map(info => info.bytes)).toEqual([png.length, png.length, png.length]);
+    expect(await fs.readdir(path.join(tmpDir, 'data', 'set-artwork'))).toEqual(['busy_set.png']);
   });
 
   it('returns null from stat for an id that was never written', async () => {
