@@ -59,7 +59,7 @@ describe('the level and perks window', () => {
     t.answer({ guildId: 'other', level: 9 });
     expect(text('.guild-log-body')).toContain('Loading');
     t.answer();
-    expect(text('.guild-level')).toContain('150 / 300 XP. 150 more for level 3.');
+    expect(text('.guild-level')).toContain('50 / 200 XP. 150 more for level 3.');
     expect(document.querySelector<HTMLElement>('.guild-achievement-bar span')!.style.width).toBe('25%');
     expect([...document.querySelectorAll('.guild-perk-state')].map(el => el.textContent)).toEqual(['Buy for 1 point', 'Owned', 'Costs 1 point · Needs guild level 3 · Needs Perk a']);
     expect(document.body.textContent).not.toMatch(/guild XP/i);
@@ -85,11 +85,22 @@ describe('the level and perks window', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(t.client.sendBuyGuildPerk).not.toHaveBeenCalled();
     await buy();
-    expect(t.client.sendBuyGuildPerk).toHaveBeenCalledWith('g1', 'a');
+    expect(t.client.sendBuyGuildPerk).toHaveBeenCalledWith('g1', 'a', 1);
     expect(buyButtons()[0]!.disabled).toBe(true);
     t.answer({ points: 1, perks: [perk('a', { owned: true })] });
     expect(text('.guild-perk-news')).toBe('Your guild now has Perk a.');
     expect(buyButtons()).toHaveLength(0);
+  });
+
+  it('sends the cost that was agreed to, not one that came in meanwhile', async () => {
+    const t = fakeClient();
+    openGuildProgress(t.game);
+    t.answer();
+    buyButtons()[0]!.click();
+    t.answer({ perks: [perk('a', { cost: 2 })] });
+    document.querySelector<HTMLElement>('.confirm-ok')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.client.sendBuyGuildPerk).toHaveBeenCalledWith('g1', 'a', 1);
   });
 
   it('shows a refusal, which the answer after it leaves standing, and no answer at all', async () => {

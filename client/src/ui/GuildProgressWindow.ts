@@ -33,7 +33,7 @@ function levelHtml({ level, xp, from, next, earnedToday, memberDailyCap }: Serve
       <div class="guild-achievement-bar" aria-hidden="true"><span style="width:${percent}%"></span></div>
       <div class="guild-achievement-status">${next === null
         ? 'This is the highest level there is.'
-        : `${xp.toLocaleString()} / ${next.toLocaleString()} XP. ${(next - xp).toLocaleString()} more for level ${level + 1}.`}</div>
+        : `${(xp - from).toLocaleString()} / ${(next - from).toLocaleString()} XP. ${(next - xp).toLocaleString()} more for level ${level + 1}.`}</div>
       <div class="guild-achievement-status">${today}</div>
     </div>
     <div class="guild-bank-note">Members earn XP for the guild when they win fights and clear dungeons. Your own XP stays yours.</div>`;
@@ -167,7 +167,7 @@ export function openGuildProgress(gameClient: GameClient): void {
     news.textContent = '';
     problemNote.textContent = '';
     buying = perkId;
-    if (!gameClient.sendBuyGuildPerk(guildId, perkId)) {
+    if (!gameClient.sendBuyGuildPerk(guildId, perkId, perk.cost)) {
       fail(OFFLINE_NOTICE);
       return;
     }

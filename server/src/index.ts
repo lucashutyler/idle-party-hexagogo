@@ -1741,10 +1741,9 @@ wss.on('connection', (ws, req) => {
       }
 
       if (msg.type === 'buy_guild_perk') {
-        const refusal = playerManager.buyGuildPerk(username, msg.guildId, msg.perkId);
+        const { refusal, progress } = playerManager.buyGuildPerk(username, msg.guildId, msg.perkId, msg.cost);
         if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
-        const reply = playerManager.buildGuildProgress(username, msg.guildId, { answering: true });
-        if (typeof reply !== 'string') ws.send(JSON.stringify(reply));
+        if (progress) ws.send(JSON.stringify(progress));
         return;
       }
 

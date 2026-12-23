@@ -507,7 +507,7 @@ describe('guild files', () => {
   });
 
   it('keep levels and perks, and leave out only what can\'t be read', async () => {
-    const good = { ...OLD, level: { xp: 70, today: { day: 9, members: [{ username: 'Bo', xp: 7 }] } }, perks: ['bank', 'gone'] };
+    const good = { ...OLD, level: { xp: 70, today: { day: 9, members: [{ username: 'Bo', xp: 7 }] } }, perks: ['bank', ...Array.from({ length: 250 }, (_, i) => `gone${i}`)] };
     const { store } = await storeOver([good]);
     expect(store.get('g_old')).toEqual(good);
     cwd.mockRestore();

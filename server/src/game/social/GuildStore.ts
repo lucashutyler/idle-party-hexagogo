@@ -94,8 +94,6 @@ export function bankHoldsAnything({ bank, warRewards }: GuildData): boolean {
   return !!warRewards?.length || (!!bank && (bank.gold > 0 || bank.items.length > 0));
 }
 
-const MAX_SAVED_PERKS = 200;
-
 const GUILD_FILE = path.resolve('data', 'guilds.json');
 
 /**
@@ -281,7 +279,7 @@ function readableLevel(value: unknown): { level?: GuildLevelProgress } {
 }
 
 function readablePerks(value: unknown): { perks?: string[] } {
-  const ids = Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))].slice(0, MAX_SAVED_PERKS) : [];
+  const ids = Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))] : [];
   return ids.length > 0 ? { perks: ids } : {};
 }
 

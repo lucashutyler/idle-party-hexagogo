@@ -40,7 +40,7 @@ test('a leader spends points on perks, and a member only looks', async ({ page, 
   const opener = social.getByRole('button', { name: 'Level and perks' });
   await expectModalKeyboard(page, opener, progress);
   await opener.click();
-  await expect(progress.locator('.guild-level')).toContainText('4,250 / 12,500 XP. 8,250 more for level 4.');
+  await expect(progress.locator('.guild-level')).toContainText('1,250 / 9,500 XP. 8,250 more for level 4.');
   await expect(progress.locator('.guild-level')).toContainText(`You earned ${GUILD_XP_TODAY.toLocaleString('en-US')} of up to 2,000 XP for your guild today.`);
   await expect(progress.locator('.guild-perk-points')).toHaveText('3 points to spend on perks');
   await expect(progress.locator('.guild-perk')).toHaveCount(GUILD_LEVELS.perks.length);
@@ -48,6 +48,8 @@ test('a leader spends points on perks, and a member only looks', async ({ page, 
   await expect(perk('Deep Cellar')).toContainText('Costs 2 points · Needs Sturdier Shelves');
   await check(page, 'guild level and perks');
 
+  await expect(progress.getByRole('status'), 'an empty live region stays in the accessibility tree').toHaveCount(1);
+  await expect(progress.getByRole('alert'), 'an empty live region stays in the accessibility tree').toHaveCount(1);
   await progress.getByRole('button', { name: 'Buy for 2 points: Sturdier Shelves' }).press('Enter');
   const confirm = page.getByRole('alertdialog', { name: 'Buy Sturdier Shelves?' });
   await expect(confirm).toContainText('It costs 2 points of your guild\'s 3 points.');

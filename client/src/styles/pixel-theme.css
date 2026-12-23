@@ -1028,7 +1028,9 @@ button.room-status-chip:active {
 
 /* Live regions must stay in the accessibility tree while empty, or their first message isn't announced. */
 .npc-talk-notice:empty,
-.dungeon-entry-status:empty {
+.dungeon-entry-status:empty,
+.guild-perk-news:empty,
+.guild-bank-problem:empty {
   position: absolute;
   width: 1px;
   height: 1px;

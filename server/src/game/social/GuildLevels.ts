@@ -5,6 +5,7 @@ import { GUILD_LEADER_ONLY, NOT_IN_A_GUILD } from './GuildSystem.js';
 import type { GuildSystem } from './GuildSystem.js';
 
 export const ANOTHER_GUILD = 'You\'re not in that guild any more.';
+export const PERK_COST_CHANGED = 'The cost of that perk has changed. Look at it again before you buy.';
 export const NO_GUILD_LEVELS = 'There are no guild levels in this world.';
 
 /** What guilds earn, the level it makes and the perks it buys. Without rules nothing is counted or changed. See docs/architecture/social.md → Guild levels. */
@@ -33,7 +34,7 @@ export class GuildLevels {
   }
 
   /** Leader only, and for good. */
-  buy(leader: string, guildId: string, perkId: string): GuildData | string {
+  buy(leader: string, guildId: string, perkId: string, agreedCost: number): GuildData | string {
     const guild = this.guilds.getPlayerGuild(leader);
     if (!guild) return NOT_IN_A_GUILD;
     if (guild.info.id !== guildId) return ANOTHER_GUILD;
@@ -43,11 +44,21 @@ export class GuildLevels {
     const perk = rules.perks.find(p => p.id === perkId);
     if (!perk) return 'That perk is gone.';
     if (guild.perks?.includes(perkId)) return 'Your guild already has that perk.';
+    if (perk.cost !== agreedCost) return PERK_COST_CHANGED;
     const needs = guildPerkNeeds(rules, this.standing(guild, rules), perk);
     if (needs.length > 0) return `You can't buy that perk yet. ${needs.join('. ')}.`;
     guild.perks = [...(guild.perks ?? []), perkId];
     this.guilds.record(guild, { kind: 'perk', actor: leader, detail: perk.name });
     return guild;
+  }
+
+  /** Points left while they can get the guild a perk, otherwise 0. */
+  spendablePoints(guild: GuildData): number {
+    const rules = this.rules();
+    if (!rules) return 0;
+    const standing = this.standing(guild, rules);
+    const canBuy = rules.perks.some(perk => !standing.owned.includes(perk.id) && guildPerkNeeds(rules, standing, perk).length === 0);
+    return canBuy ? guildPointsLeft(rules, standing) : 0;
   }
 
   /** Null while there are no guild levels. */

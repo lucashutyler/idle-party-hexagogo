@@ -1434,10 +1434,12 @@ export class PlayerManager {
   private announceGuildLevel(guild: GuildData, reached: number | null): void {
     if (reached === null) return;
     this.sayInGuildChat(guild, `Your guild reached level ${reached}!`);
+    const points = this.guildLevels.spendablePoints(guild);
+    const toSpend = points > 0 ? ` You have ${points} ${points === 1 ? 'point' : 'points'} to spend on perks.` : '';
     for (const { username } of guild.members) {
       this.notify.notify(username, 'guild_level', {
         title: 'Guild level up',
-        body: `${guild.info.name} is now level ${reached}.`,
+        body: `${guild.info.name} is now level ${reached}.${username === guild.info.leaderUsername ? toSpend : ''}`,
         payload: { guildId: guild.info.id, level: reached },
       });
     }
@@ -1793,11 +1795,14 @@ export class PlayerManager {
     return { type: 'guild_achievements', guildId: guild.info.id, achievements: this.guildAchievements.view(guild) };
   }
 
-  buyGuildPerk(username: string, guildId: string, perkId: string): string | null {
-    return this.editGuild(username, () => this.guildLevels.buy(username, guildId, perkId));
+  /** Only a purchase that went through counts as a guild edit, so the progress after a refusal has the limit of a request. */
+  buyGuildPerk(username: string, guildId: string, perkId: string, cost: number): { refusal: string | null; progress: ServerGuildProgressMessage | null } {
+    const refusal = this.editGuild(username, () => this.guildLevels.buy(username, guildId, perkId, cost));
+    const progress = this.buildGuildProgress(username, guildId, { answering: refusal === null });
+    return { refusal, progress: typeof progress === 'string' ? null : progress };
   }
 
-  /** `answering` is a reply to the player's own purchase, which its own limit covers. */
+  /** `answering` skips the request limit. */
   buildGuildProgress(username: string, guildId: string, { answering = false } = {}, now = Date.now()): ServerGuildProgressMessage | string {
     const session = this.sessions.get(username);
     const guild = this.guilds.getPlayerGuild(username);

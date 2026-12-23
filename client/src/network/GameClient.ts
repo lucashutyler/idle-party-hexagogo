@@ -1366,8 +1366,8 @@ export class GameClient {
     return this.sendRaw({ type: 'request_guild_progress', guildId });
   }
 
-  sendBuyGuildPerk(guildId: string, perkId: string): boolean {
-    return this.sendRaw({ type: 'buy_guild_perk', guildId, perkId });
+  sendBuyGuildPerk(guildId: string, perkId: string, cost: number): boolean {
+    return this.sendRaw({ type: 'buy_guild_perk', guildId, perkId, cost });
   }
 
   onGuildProgress(listener: GuildProgressListener): () => void {

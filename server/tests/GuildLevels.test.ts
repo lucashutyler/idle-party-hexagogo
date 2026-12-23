@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_GUILD_LIST_QUERY, GUILD_BANK_SLOTS, KILL_BEAT_MS, MAX_GUILD_EVENTS, MIN_GUILD_LEVEL, combatRealStepMs } from '@idle-party-rpg/shared';
 import type { GameRules, GuildLevelRules, MonsterTier, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
-import { ANOTHER_GUILD, NO_GUILD_LEVELS } from '../src/game/social/GuildLevels.js';
+import { ANOTHER_GUILD, NO_GUILD_LEVELS, PERK_COST_CHANGED } from '../src/game/social/GuildLevels.js';
 import { GUILD_LEADER_ONLY, NOT_IN_A_GUILD } from '../src/game/social/GuildSystem.js';
 import { clientMessageProblem } from '../src/ws/clientMessageSchemas.js';
 import { MONSTERS, forecastWorld, joinAlice } from './forecastFixture.js';
@@ -104,7 +104,7 @@ describe('earning', () => {
     expect(social('Mira').guildLevel).toBeUndefined();
     expect(JSON.stringify(pm.buildGuildList('Quill', DEFAULT_GUILD_LIST_QUERY))).not.toContain('guildLevel');
     expect(pm.buildGuildProgress('Mira', guildId)).toBe(NO_GUILD_LEVELS);
-    expect(pm.buyGuildPerk('Testy', guildId, 'bank')).toBe(NO_GUILD_LEVELS);
+    expect(pm.buyGuildPerk('Testy', guildId, 'bank', 1)).toEqual({ refusal: NO_GUILD_LEVELS, progress: null });
     expect(pm.buildGuildBank('Mira', guildId)).toMatchObject({ slots: GUILD_BANK_SLOTS });
   });
 
@@ -128,7 +128,7 @@ describe('a new level', () => {
     kill(['Mira'], 250);
     kill(['Mira']);
     for (const name of ['Testy', 'Mira', 'Oskar']) {
-      expect(inbox(name)).toMatchObject([{ body: 'Lanterns is now level 3.' }]);
+      expect(inbox(name)).toMatchObject([{ body: `Lanterns is now level 3.${name === 'Testy' ? ' You have 2 points to spend on perks.' : ''}` }]);
       expect(pm.getSessionByUsername(name)!.getChatHistory().filter(m => m.text.includes('reached level'))).toMatchObject([{ channelType: 'guild', senderUsername: 'Server' }]);
       expect(social(name).guildLevel).toBe(3);
     }
@@ -136,6 +136,19 @@ describe('a new level', () => {
     expect(guild().log!.filter(e => e.kind === 'level')).toMatchObject([{ actor: 'Lanterns', detail: '3' }]);
     expect(pm.buildGuildList('Quill', DEFAULT_GUILD_LIST_QUERY)).toMatchObject({ guilds: [{ guildLevel: 3 }] });
     expect(social('Quill').guildLevel).toBeUndefined();
+  });
+
+  it.each<[string, Partial<GuildLevelRules>, string[], string]>([
+    ['one point', {}, [], ' You have 1 point to spend on perks.'],
+    ['every perk bought', { levels: [{ xp: 100, points: 5 }], perks: [perk('bank')] }, ['bank'], ''],
+    ['nothing in reach', { perks: [perk('vault', { cost: 3 })] }, [], ''],
+    ['no points, though a perk is free', { levels: [{ xp: 100, points: 0 }], perks: [perk('gift', { cost: 0 })] }, [], ''],
+  ])('tells the leader about points only when they can be spent: %s', (_what, parts, owned, added) => {
+    change(parts);
+    guild().perks = owned;
+    kill(['Mira'], 100);
+    expect(inbox('Testy')).toMatchObject([{ body: `Lanterns is now level 2.${added}` }]);
+    expect(inbox('Mira')).toMatchObject([{ body: 'Lanterns is now level 2.' }]);
   });
 
   it('follows a changed curve without news', () => {
@@ -156,7 +169,7 @@ describe('a new level', () => {
 });
 
 describe('perks', () => {
-  const buy = (perkId: string, who = 'Testy') => pm.buyGuildPerk(who, guildId, perkId);
+  const buy = (perkId: string, who = 'Testy', cost = 1) => pm.buyGuildPerk(who, guildId, perkId, cost).refusal;
   const view = (id: string) => progress().perks.find(p => p.id === id)!;
 
   it('are bought once, by the leader, when level, points and earlier perks allow', () => {
@@ -166,7 +179,7 @@ describe('perks', () => {
     expect(buy('dates')).toContain('Needs Perk bank');
     expect(buy('bank', 'Mira')).toBe(GUILD_LEADER_ONLY);
     expect(buy('bank', 'Quill')).toBe(NOT_IN_A_GUILD);
-    expect(pm.buyGuildPerk('Testy', 'elsewhere', 'bank')).toBe(ANOTHER_GUILD);
+    expect(pm.buyGuildPerk('Testy', 'elsewhere', 'bank', 1)).toEqual({ refusal: ANOTHER_GUILD, progress: null });
     expect(buy('nothing')).toBe('That perk is gone.');
     expect(guild().perks).toBeUndefined();
     expect(progress().points).toBe(2);
@@ -179,6 +192,24 @@ describe('perks', () => {
     expect(view('bank')).not.toHaveProperty('needs');
     expect(view('dates')).not.toHaveProperty('needs');
     expect(guild().log!.at(-1)).toMatchObject({ kind: 'perk', actor: 'Testy', detail: 'Perk bank' });
+  });
+
+  it('are never bought at a cost the leader did not agree to', () => {
+    reach(5_000);
+    change({ perks: [perk('bank', { cost: 4 })] });
+    expect(pm.buyGuildPerk('Testy', guildId, 'bank', 1)).toMatchObject({ refusal: PERK_COST_CHANGED, progress: { points: 4, perks: [{ id: 'bank', cost: 4 }] } });
+    expect(guild().perks).toBeUndefined();
+    expect(buy('bank', 'Testy', 4)).toBeNull();
+    expect(progress().points).toBe(0);
+  });
+
+  it('answer a refusal within the limit of a request, and a purchase always', () => {
+    const answers = Array.from({ length: 80 }, () => pm.buyGuildPerk('Mira', guildId, 'bank', 1));
+    expect(answers.every(({ refusal }) => refusal === GUILD_LEADER_ONLY)).toBe(true);
+    expect(answers.filter(({ progress }) => progress)).toHaveLength(5);
+    for (let i = 0; i < 6; i++) pm.buyGuildPerk('Testy', guildId, 'bank', 1);
+    reach(100);
+    expect(pm.buyGuildPerk('Testy', guildId, 'bank', 1)).toMatchObject({ refusal: null, progress: { perks: [{ id: 'bank', owned: true }, {}, {}] } });
   });
 
   it('stay bought when they are gone or dearer, and work again when they are back', () => {
@@ -233,8 +264,8 @@ describe('asking for progress', () => {
 
   it('has messages the server reads', () => {
     expect(clientMessageProblem({ type: 'request_guild_progress', guildId })).toBeFalsy();
-    expect(clientMessageProblem({ type: 'buy_guild_perk', guildId, perkId: 'bank' })).toBeFalsy();
-    expect(clientMessageProblem({ type: 'buy_guild_perk', guildId })).toBeTruthy();
+    expect(clientMessageProblem({ type: 'buy_guild_perk', guildId, perkId: 'bank', cost: 1 })).toBeFalsy();
+    expect(clientMessageProblem({ type: 'buy_guild_perk', guildId, perkId: 'bank' })).toBeTruthy();
   });
 });
 

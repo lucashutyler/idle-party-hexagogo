@@ -233,6 +233,8 @@ export interface ClientBuyGuildPerkMessage {
   type: 'buy_guild_perk';
   guildId: string;
   perkId: string;
+  /** The cost the leader agreed to; another one now is refused. */
+  cost: number;
 }
 
 export type ClientGuildLevelMessage = ClientRequestGuildProgressMessage | ClientBuyGuildPerkMessage;

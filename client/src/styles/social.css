@@ -1416,10 +1416,6 @@ button.party-rule-chip:disabled {
   font-weight: 800;
   color: var(--green);
 }
-.guild-perk-news:empty,
-.guild-bank-problem:empty {
-  display: none;
-}
 .guild-manage-body {
   padding: 4px 0 var(--safe-bottom);
 }
