@@ -700,6 +700,9 @@ describe('CharItemsScreen', () => {
       at(50);
       t.openInventoryItem('crown');
       expect(q('.popup-action-sell')!.textContent).toBe('Sell (45g each)');
+      at(25);
+      expect(q('.popup-action-sell')!.textContent).toBe('Sell (22g each)');
+      at(50);
       q('.popup-action-sell')!.click();
       q('.items-modal-max')!.click();
       expect(q('.items-modal-total')!.textContent).toBe('Total: 90 gold');

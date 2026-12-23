@@ -3,7 +3,7 @@ import type { ShopDefinition } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { ShopsTab } from '../src/admin/tabs/ShopsTab';
 
-const ITEMS = Object.fromEntries(['lamp', 'rope', 'rock'].map(id => [id, { id, name: id, rarity: 'common', value: 3 }]));
+const ITEMS = Object.fromEntries(['lamp', 'rope', 'rock'].map(id => [id, { id, name: `Test ${id}`, rarity: 'common', value: 3 }]));
 
 describe('the shop form', () => {
   const put = vi.fn();
@@ -13,9 +13,13 @@ describe('the shop form', () => {
     field(selector).value = value;
     field(selector).dispatchEvent(new Event('input', { bubbles: true }));
   };
+  const mistype = (selector: string): void => {
+    Object.defineProperty(field(selector), 'validity', { value: { badInput: true } });
+    type(selector, '');
+  };
   const open = (shop: ShopDefinition): void => {
     const ctx = {
-      getDisplayContent: () => ({ items: ITEMS, shops: { store: shop }, henchmen: {}, recipes: {} }), isReadOnly: () => false,
+      getDisplayContent: () => ({ items: ITEMS, shops: { store: shop }, henchmen: {}, recipes: { hone: { id: 'hone', name: 'Hone', enhance: { action: 'upgrade', toLevel: 1 } } } }), isReadOnly: () => false,
       versionQueryParam: () => '', patchVersionContent: vi.fn(), rerenderTab: vi.fn(),
     } as unknown as AdminContext;
     new ShopsTab().openEntry('store', ctx);
@@ -52,6 +56,39 @@ describe('the shop form', () => {
     expect(price('rope').placeholder).toBe('3');
     field('#shf-save').click();
     await vi.waitFor(() => expect(put).toHaveBeenCalledWith({ id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 0 }, { itemId: 'rope', price: 3 }] }));
+  });
+
+  it('never takes a number it cannot read for an empty box', () => {
+    open({ id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 45 }, { itemId: 'rope' }], markupPercent: 400, buybackPercent: 40, services: [{ recipeId: 'hone', price: 30 }] });
+    mistype('#shf-markupPercent');
+    expect(price('rope').placeholder).toBe('');
+    mistype('#shf-buybackPercent');
+    mistype('.shf-item-price[data-item-id="lamp"]');
+    mistype('.shf-item-price[data-item-id="rock"]');
+    mistype('.shf-service-price[data-recipe-id="hone"]');
+    field('#shf-save').click();
+    expect(alert).toHaveBeenCalledWith([
+      '"Markup (percent)" must be a whole number from 100 to 10000, or left out.', '"Buyback (percent)" must be a whole number from 1 to 100, or left out.',
+      '"Test lamp" is sold at a price that isn\'t a number of 0 or more.', 'The price of "Hone" isn\'t a number.',
+    ].join('\n'));
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('says how many prices a markup leaves alone, and clears them', async () => {
+    open({ id: 'store', name: 'Store', inventory: [{ itemId: 'lamp', price: 45 }, { itemId: 'rope', price: 3 }] });
+    const own = document.querySelector<HTMLElement>('#shf-own-prices')!;
+    expect(own.style.display).toBe('none');
+    type('#shf-markupPercent', '400');
+    expect(own.style.display).toBe('');
+    expect(own.querySelector('span')!.textContent).toBe("Stocked items with a price of their own, which the markup doesn't change: 2 of 2.");
+    type('.shf-item-price[data-item-id="lamp"]', '');
+    expect(own.querySelector('span')!.textContent).toContain('1 of 2.');
+    type('.shf-item-price[data-item-id="rock"]', '9');
+    own.querySelector('button')!.click();
+    expect(own.style.display).toBe('none');
+    expect([price('rope').value, price('rope').placeholder, price('rock').value]).toEqual(['', '12', '9']);
+    field('#shf-save').click();
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith({ id: 'store', name: 'Store', inventory: [{ itemId: 'lamp' }, { itemId: 'rope' }], markupPercent: 400 }));
   });
 
   it('says what is wrong in the words of the form instead of sending it', () => {

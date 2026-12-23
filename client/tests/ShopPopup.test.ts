@@ -248,7 +248,7 @@ describe('ShopPopup', () => {
       expect(buy.disabled).toBe(false);
       expect(buy.textContent).toBe('Buy');
       buy.click();
-      expect(t.gameClient.sendShopBuy).toHaveBeenCalledWith('iron_battleaxe');
+      expect(t.gameClient.sendShopBuy).toHaveBeenCalledWith('iron_battleaxe', 50);
     });
 
     it('has no note or comparison for usable gear with nothing to replace', () => {
@@ -256,6 +256,34 @@ describe('ShopPopup', () => {
       t.square('iron_battleaxe').click();
       expect(t.q('.shop-unusable-note')).toBeNull();
       expect(t.q('.item-popup-compare')).toBeNull();
+    });
+
+    it('follows the price of the shop the party is in now, and closes the item when that one has none', () => {
+      const t = setup({ gold: 100 });
+      t.square('potion').click();
+      for (let i = 0; i < 9; i++) t.q('.shop-qty-plus')!.click();
+      expect(t.q('.shop-detail-total')!.textContent).toBe('Total: 50 gold');
+      t.push({ stock: [{ itemId: 'potion', price: 12 }] });
+      expect(t.q('.shop-detail-total')!.textContent).toBe('Total: 96 gold');
+      t.q('.shop-action-confirm')!.click();
+      expect(t.gameClient.sendShopBuy.mock.calls).toEqual(Array(8).fill(['potion', 12]));
+      t.push({ stock: [{ itemId: 'potion', price: 12 }], gold: 4, inventory: { potion: 8 } });
+      expect(t.q('.shop-notice')!.textContent).toBe('You bought 8 Red Potion for 96 gold.');
+
+      t.square('potion').click();
+      t.push({ stock: [{ itemId: 'gem', price: 1 }] });
+      expect(t.q('.shop-detail-view')).toBeNull();
+      expect(t.square('gem')).toBeTruthy();
+    });
+
+    it('says so when the price went up before the purchase arrived', () => {
+      const t = setup({ gold: 100, inventory: {} });
+      t.square('oak_staff').click();
+      t.q('.shop-qty-plus')!.click();
+      t.q('.shop-action-confirm')!.click();
+      t.push({ gold: 80, inventory: { oak_staff: 1 } });
+      t.serverError('The price has gone up since you looked');
+      expect(t.q('.shop-notice')!.textContent).toBe('The price has gone up since you looked. You bought Oak Staff for 20 gold.');
     });
 
     it('disables buying when the player cannot afford one', () => {
@@ -495,6 +523,15 @@ describe('ShopPopup', () => {
       expect(t.q('.shop-notice')).toBeNull();
     });
 
+    it('reports what a sale really paid when the rate rose before it landed', () => {
+      const t = setup({ inventory: { crown: 3 }, sellPercent: 25 });
+      t.q('.shop-toggle-btn[data-mode="sell"]')!.click();
+      t.square('crown').click();
+      t.q('.shop-action-confirm')!.click();
+      t.push({ inventory: { crown: 2 }, sellPercent: 50 });
+      expect(t.q('.shop-notice')!.textContent).toBe('You sold Crown for 45 gold.');
+    });
+
     it('stops waiting on a sale the server keeps for a quest, without a notice of its own', () => {
       const t = setup({ inventory: { gem: 3 } });
       sellGems(t, 1);
@@ -603,6 +640,8 @@ describe('ShopPopup', () => {
       t.push({ inventory: { crown: 2 }, sellPercent: 40 });
       await answer('.confirm-ok');
       expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'crown', quantity: 2 }], 50);
+      t.push({ inventory: {}, sellPercent: 100 });
+      expect(text('.shop-notice')).toBe('You sold 2 items for 180 gold.');
     });
 
     it('reports a sale when another of the item dropped just before it went through', async () => {

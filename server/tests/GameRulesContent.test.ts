@@ -217,6 +217,16 @@ describe('saving and deploying', () => {
     expect((await deps.versionStore().loadSnapshot(id)).gameRules).toEqual({ mentoring: { ...RULES, xpPercent: 20 } });
   });
 
+  it('price sales for the advice on a draft that says nothing of them', async () => {
+    const id = (await deps.versionStore().createDraft('Old', null, { ...(await deps.versionStore().loadSnapshot(await oldDraft())),
+      items: [{ id: 'vase', name: 'Vase', rarity: 'common', value: 100 }], shops: [{ id: 'stall', name: 'Stall', inventory: [{ itemId: 'vase', price: 50 }] }] } as never)).id;
+    const belowValue = async () => JSON.stringify(await call('validate_draft', { versionId: id })).includes('sells back for');
+    expect(await belowValue()).toBe(true);
+    await live().setGameRules({ economy: { bagSalePercent: 25 } });
+    expect((await deps.versionStore().loadSnapshot(id)).gameRules).toBeUndefined();
+    expect(await belowValue()).toBe(false);
+  });
+
   it('of a newer build stay on disk after a rollback, block no publish and can be cleared', async () => {
     const file = path.join(tmpDir, 'data', 'game-rules.json');
     const onDisk = async () => JSON.parse(await fs.readFile(file, 'utf8'));

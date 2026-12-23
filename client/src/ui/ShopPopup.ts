@@ -24,6 +24,7 @@ import { renderTrackedImg } from './assets';
 import { deferWhilePressed } from './render';
 import { itemCellName } from './runes';
 import { saleConfirm, saleCount, saleLines, saleTotal } from './bulkSale';
+import type { SaleLine } from './bulkSale';
 import { bringToFront, focusModal, release, wireFocusOnInteract } from './ModalStack';
 import { confirmDialog } from './ConfirmDialog';
 import { hireLeftBehindText, routeLeavesMap } from './travelWarnings';
@@ -35,15 +36,14 @@ const UNKNOWN_ITEM = 'Unknown item';
 
 type ShopView =
   | { kind: 'grid' }
-  | { kind: 'buy'; itemId: string; price: number; qty: number }
+  | { kind: 'buy'; itemId: string; qty: number }
   | { kind: 'sell'; itemId: string; qty: number }
   | { kind: 'replace'; henchmanId: string };
 
 /** A sale awaiting its answer. A success shows up as the item's stack shrinking; a refusal as an error. */
 interface PendingSell {
   itemId: string;
-  name: string;
-  value: number;
+  def: ItemDefinition;
   qty: number;
   startCount: number;
 }
@@ -61,8 +61,7 @@ interface PendingBuy {
 
 interface PendingBulkSale {
   startCounts: Record<string, number>;
-  count: number;
-  gold: number;
+  lines: SaleLine[];
 }
 
 export class ShopPopup {
@@ -224,6 +223,10 @@ export class ShopPopup {
     return `${(def.classRestriction ?? []).join(' / ')} only`;
   }
 
+  private static buyPrice(shop: PricedShop, itemId: string): number | undefined {
+    return shop.inventory.find(line => line.itemId === itemId)?.price;
+  }
+
   private static affordableCount(gold: number, price: number): number {
     return price > 0 ? Math.min(MAX_STACK, Math.floor(gold / price)) : MAX_STACK;
   }
@@ -255,7 +258,7 @@ export class ShopPopup {
     const offers = state.henchmanOffers ?? [];
     if (this.mode === 'hire' && offers.length === 0) this.mode = 'buy';
     if (this.mode === 'services' && !(shop.services?.length)) this.mode = 'buy';
-    this.dropStaleView(state, offers);
+    this.dropStaleView(state, shop, offers);
     this.dropStaleSelection(state);
 
     const key = this.renderKey(state, shop, offers);
@@ -301,11 +304,11 @@ export class ShopPopup {
   }
 
   /** Falls back to the grid when the open detail no longer applies to the latest state. */
-  private dropStaleView(state: ServerStateMessage, offers: HenchmanOffer[]): void {
+  private dropStaleView(state: ServerStateMessage, shop: PricedShop, offers: HenchmanOffer[]): void {
     const view = this.view;
     const itemDefs = state.itemDefinitions ?? {};
     const stale =
-      (view.kind === 'buy' && !itemDefs[view.itemId])
+      (view.kind === 'buy' && (!itemDefs[view.itemId] || ShopPopup.buyPrice(shop, view.itemId) === undefined))
       || (view.kind === 'sell' && (!itemDefs[view.itemId] || this.computeSellable(state, view.itemId) <= 0))
       || (view.kind === 'replace'
         && (ShopPopup.hiredHenchmen(state).length === 0 || !offers.some(o => o.henchmanId === view.henchmanId)));
@@ -327,9 +330,7 @@ export class ShopPopup {
     const char = state.character;
     const view = this.view;
     return JSON.stringify({
-      view: view.kind === 'buy' ? { kind: view.kind, itemId: view.itemId, price: view.price }
-        : view.kind === 'sell' ? { kind: view.kind, itemId: view.itemId }
-          : view,
+      view: view.kind === 'buy' || view.kind === 'sell' ? { kind: view.kind, itemId: view.itemId } : view,
       mode: this.mode,
       selected: this.selected ? [...this.selected] : null,
       loadouts: this.selected ? state.character?.loadouts ?? [] : null,
@@ -341,7 +342,7 @@ export class ShopPopup {
       hired: ShopPopup.hiredHenchmen(state).map(h => `${h.instanceId}:${h.name ?? ''}`),
       room: ShopPopup.hasRoomForHire(state),
       cls: char?.className ?? '',
-      afford: view.kind === 'buy' ? ShopPopup.affordableCount(char?.gold ?? 0, view.price) : null,
+      afford: view.kind === 'buy' ? ShopPopup.affordableCount(char?.gold ?? 0, ShopPopup.buyPrice(shop, view.itemId) ?? 0) : null,
       eq: view.kind === 'buy' ? char?.equipment ?? {} : null,
       inv: this.mode === 'sell' || view.kind === 'sell' ? char?.inventory ?? {} : null,
       kept: this.mode === 'sell' || view.kind === 'sell' ? char?.questKeptItemIds ?? [] : null,
@@ -442,18 +443,20 @@ export class ShopPopup {
 
   private settleSell(): void {
     const pending = this.pendingSell;
-    const char = this.gameClient.lastState?.character;
+    const state = this.gameClient.lastState;
+    const char = state?.character;
     if (!pending || !char) return;
     const sold = pending.startCount - getUnequippedCount(pending.itemId, char.inventory);
     if (sold < pending.qty) return;
     this.pendingSell = null;
-    const noun = pending.qty === 1 ? pending.name : `${pending.qty} ${pending.name}`;
-    this.setNotice(`You sold ${noun} for ${pending.qty * pending.value} gold.`);
+    const { def, qty } = pending;
+    this.setNotice(`You sold ${qty === 1 ? def.name : `${qty} ${def.name}`} for ${qty * itemSellValue(def, state.sellPercent)} gold.`);
   }
 
   private settleBulkSale(): void {
     const pending = this.pendingBulkSale;
-    const char = this.gameClient.lastState?.character;
+    const state = this.gameClient.lastState;
+    const char = state?.character;
     if (!pending || !char) return;
     let waiting = false;
     for (const [itemId, start] of Object.entries(pending.startCounts)) {
@@ -464,7 +467,9 @@ export class ShopPopup {
     }
     if (waiting) return;
     this.pendingBulkSale = null;
-    this.setNotice(`You sold ${pending.count === 1 ? '1 item' : `${pending.count.toLocaleString()} items`} for ${pending.gold.toLocaleString()} gold.`);
+    const count = saleCount(pending.lines);
+    const gold = pending.lines.reduce((sum, { def, quantity }) => sum + quantity * itemSellValue(def, state.sellPercent), 0);
+    this.setNotice(`You sold ${count === 1 ? '1 item' : `${count.toLocaleString()} items`} for ${gold.toLocaleString()} gold.`);
   }
 
   private toggleSelected(itemId: string): void {
@@ -499,8 +504,7 @@ export class ShopPopup {
     } else if (this.gameClient.sendShopSellMany(sale, seenPercent)) {
       this.pendingBulkSale = {
         startCounts: Object.fromEntries(lines.map(({ itemId }) => [itemId, getUnequippedCount(itemId, inventory)])),
-        count: saleCount(lines),
-        gold: saleTotal(lines),
+        lines,
       };
       this.selected = null;
     } else {
@@ -649,7 +653,7 @@ export class ShopPopup {
           return;
         }
         this.view = this.mode === 'buy'
-          ? { kind: 'buy', itemId, price: parseInt(el.dataset.price ?? '0', 10), qty: 1 }
+          ? { kind: 'buy', itemId, qty: 1 }
           : { kind: 'sell', itemId, qty: 1 };
         this.rerender();
       };
@@ -893,15 +897,16 @@ export class ShopPopup {
 
   /** Render a buy detail view inside the shop popup container. */
   private renderBuyDetail(
-    view: { itemId: string; price: number; qty: number },
+    view: { itemId: string; qty: number },
     state: ServerStateMessage,
     shop: PricedShop,
   ): void {
     const char = state.character;
     const itemDefs = state.itemDefinitions ?? {};
     const def = itemDefs[view.itemId];
-    if (!char || !def) return;
-    const { itemId, price } = view;
+    const { itemId } = view;
+    const price = ShopPopup.buyPrice(shop, itemId);
+    if (!char || !def || price === undefined) return;
 
     const affordable = ShopPopup.affordableCount(char.gold, price);
     const canAfford = affordable >= 1;
@@ -969,14 +974,14 @@ export class ShopPopup {
       if (!canAfford) return;
       const inventory = this.gameClient.lastState?.character?.inventory ?? char.inventory;
       const startCount = inventory[itemId] ?? 0;
-      if (!this.gameClient.sendShopBuy(itemId)) {
+      if (!this.gameClient.sendShopBuy(itemId, price)) {
         this.setNotice(OFFLINE_NOTICE);
         this.rerender();
         return;
       }
       this.pendingBuy = { itemId, name: def.name, price, qty, startCount, refused: 0, refusal: null };
       for (let i = 1; i < qty; i++) {
-        this.gameClient.sendShopBuy(itemId);
+        this.gameClient.sendShopBuy(itemId, price);
       }
       this.view = { kind: 'grid' };
       this.rerender();
@@ -1059,7 +1064,7 @@ export class ShopPopup {
     this.overlay.querySelector('.shop-action-confirm')?.addEventListener('click', () => {
       const startCount = this.computeSellable(this.gameClient.lastState ?? state, itemId);
       if (this.gameClient.sendShopSell(itemId, qty, seenPercent)) {
-        this.pendingSell = { itemId, name: def.name, value, qty, startCount };
+        this.pendingSell = { itemId, def, qty, startCount };
       } else {
         this.setNotice(OFFLINE_NOTICE);
       }

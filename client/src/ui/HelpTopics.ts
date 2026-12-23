@@ -73,7 +73,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'gold',
     title: 'Selling and shops',
     body: [
-      'Hero, then Gear: tap an item in your bag and choose Sell. It works in any room, and the button shows what you get.',
+      'Hero, then Gear: tap an item in your bag and choose Sell. It works in any room, and the button shows what you get, which can be less than the item\'s value.',
       'Some shops pay more than you get elsewhere. When one does, the Sell tab in its window says so.',
     ],
   },

@@ -84,6 +84,25 @@ describe('sale prices', () => {
   });
 });
 
+describe('a purchase', () => {
+  it('never costs more than the player was shown', () => {
+    session.handleSellItems('gem', 1);
+    shop = { ...AUTHORED, inventory: [{ itemId: 'fang' }], markupPercent: 800 };
+    const bags = { ...session.getInventory() };
+    expect(session.handleShopBuy('fang', 23)).toEqual({ type: 'error', message: 'The price has gone up since you looked' });
+    expect([session.getGold(), session.getInventory()]).toEqual([100, bags]);
+    expect(session.handleShopBuy('fang', 24)).toBeNull();
+    expect(session.handleShopBuy('fang', 50)).toBeNull();
+    expect(session.handleShopBuy('fang')).toBeNull();
+    expect(session.getGold()).toBe(100 - 3 * 24);
+  });
+
+  it('carries the price shown, which is optional', () => {
+    for (const extra of [{}, { seenPrice: 24 }, { seenPrice: 2.5 }]) expect(clientMessageProblem({ type: 'shop_buy', itemId: 'fang', ...extra })).toBeNull();
+    expect(clientMessageProblem({ type: 'shop_buy', itemId: 'fang', seenPrice: 'x' })).toContain('seenPrice');
+  });
+});
+
 describe('a markup', () => {
   it('prices the lines without a price, for the page and the purchase alike', () => {
     shop = { ...AUTHORED, inventory: [{ itemId: 'fang' }, { itemId: 'gem', price: 90 }, { itemId: 'gone' }], markupPercent: 150 };

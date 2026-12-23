@@ -879,7 +879,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        const refusal = session.handleShopBuy(msg.itemId);
+        const refusal = session.handleShopBuy(msg.itemId, msg.seenPrice);
         if (refusal) {
           ws.send(JSON.stringify(refusal));
           return;

@@ -632,6 +632,8 @@ export interface ClientSetAutoRunMessage {
 export interface ClientShopBuyMessage {
   type: 'shop_buy';
   itemId: string;
+  /** The price the player was shown. A purchase that would now cost more is refused. */
+  seenPrice?: number;
 }
 
 export interface ClientShopSellMessage {

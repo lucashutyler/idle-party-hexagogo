@@ -5,6 +5,7 @@ import { ARTISAN_MAX_UPGRADE, BUYBACK_PERCENT_RANGE, ENHANCE_ACTION_LABELS, MARK
 import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
+type FormContent = Pick<NonNullable<ReturnType<AdminContext['getDisplayContent']>>, 'items' | 'recipes'>;
 type ShopPercent = 'markupPercent' | 'buybackPercent';
 
 export const SHOP_PERCENT_FIELDS: Readonly<Record<ShopPercent, { label: string; hint: string; min: number; max: number }>> = {
@@ -18,9 +19,15 @@ function percentFieldHtml(key: ShopPercent, value: number | undefined): string {
   return `<label>${escapeHtml(label)}<input type="number" id="shf-${key}" min="${min}" max="${max}" step="1" value="${escapeValue(value)}"><span class="admin-form-hint">${escapeHtml(hint)} From ${min} to ${max}.</span></label>`;
 }
 
-function readPercent(root: ParentNode, key: ShopPercent): number | undefined {
-  const typed = root.querySelector<HTMLInputElement>(`#shf-${key}`)!.value.trim();
+/** NaN for text that isn't a number, which the input itself reports as empty. */
+function readNumber(input: HTMLInputElement): number | undefined {
+  const typed = input.value.trim();
+  if (input.validity.badInput) return NaN;
   return typed === '' ? undefined : Number(typed);
+}
+
+function readPercent(root: ParentNode, key: ShopPercent): number | undefined {
+  return readNumber(root.querySelector<HTMLInputElement>(`#shf-${key}`)!);
 }
 
 export class ShopsTab implements Tab {
@@ -131,6 +138,10 @@ export class ShopsTab implements Tab {
       <fieldset class="admin-form-fieldset">
         <legend>Inventory</legend>
         <div class="admin-form-hint">Leave a price empty to charge the one shown in grey.</div>
+        <div class="admin-checklist-toolbar" id="shf-own-prices">
+          <span class="admin-form-hint" role="status"></span>
+          <button class="admin-btn admin-btn-sm admin-btn-secondary" type="button">Clear these prices</button>
+        </div>
         <div class="admin-checklist-toolbar">
           <input type="search" id="shf-item-search" placeholder="Search items…" autocomplete="off">
           <label class="admin-checkbox">
@@ -180,19 +191,35 @@ export class ShopsTab implements Tab {
     this.wireComputedPrices(root, content.items);
 
     root.querySelector('#shf-cancel')?.addEventListener('click', modal.close);
-    root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, content.items, ctx, modal.close));
+    root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, content, ctx, modal.close));
   }
 
   private wireComputedPrices(root: HTMLElement, items: Record<string, ItemDefinition>): void {
     const { min, max } = MARKUP_PERCENT_RANGE;
+    const ownPrices = root.querySelector<HTMLElement>('#shf-own-prices')!;
+    const stocked = (): HTMLInputElement[] => [...root.querySelectorAll<HTMLElement>('#shf-item-list .admin-shop-row')]
+      .filter(row => row.querySelector<HTMLInputElement>('.shf-item-check')!.checked)
+      .map(row => row.querySelector<HTMLInputElement>('.shf-item-price')!);
+    const showOwnPrices = (): void => {
+      const lines = stocked();
+      const own = lines.filter(input => readNumber(input) !== undefined).length;
+      ownPrices.style.display = own > 0 && readPercent(root, 'markupPercent') !== undefined ? '' : 'none';
+      ownPrices.querySelector('span')!.textContent = `Stocked items with a price of their own, which the markup doesn't change: ${own} of ${lines.length}.`;
+    };
     const apply = (): void => {
       const markup = readPercent(root, 'markupPercent') ?? 100;
       const usable = markup >= min && markup <= max;
       for (const input of root.querySelectorAll<HTMLInputElement>('.shf-item-price')) {
         input.placeholder = usable ? String(markupPrice(items[input.dataset.itemId!], markup)) : '';
       }
+      showOwnPrices();
     };
     root.querySelector('#shf-markupPercent')!.addEventListener('input', apply);
+    root.querySelector('#shf-item-list')!.addEventListener('input', showOwnPrices);
+    ownPrices.querySelector('button')!.addEventListener('click', () => {
+      for (const input of stocked()) input.value = '';
+      showOwnPrices();
+    });
     apply();
   }
 
@@ -287,7 +314,7 @@ export class ShopsTab implements Tab {
     apply();
   }
 
-  private async saveForm(root: HTMLElement, items: Record<string, ItemDefinition>, ctx: AdminContext, close: () => void): Promise<void> {
+  private async saveForm(root: HTMLElement, { items, recipes = {} }: FormContent, ctx: AdminContext, close: () => void): Promise<void> {
     const existingId = (root.querySelector('#shf-id') as HTMLInputElement).value.trim();
     const name = (root.querySelector('#shf-name') as HTMLInputElement).value.trim();
     if (!name) { alert('Name is required.'); return; }
@@ -300,8 +327,8 @@ export class ShopsTab implements Tab {
       if (cb.checked) {
         const itemId = cb.value;
         const priceInput = root.querySelector(`.shf-item-price[data-item-id="${itemId}"]`) as HTMLInputElement;
-        const typed = priceInput.value.trim();
-        if (typed !== '') inventory.push({ itemId, price: Math.trunc(Number(typed)) });
+        const price = readNumber(priceInput);
+        if (price !== undefined) inventory.push({ itemId, price: Math.trunc(price) });
         else inventory.push(markupPercent === undefined ? { itemId, price: markupPrice(items[itemId], 100) } : { itemId });
       }
     });
@@ -312,9 +339,11 @@ export class ShopsTab implements Tab {
     });
 
     const services: ShopService[] = [];
+    const unreadServices: string[] = [];
     root.querySelectorAll<HTMLInputElement>('.shf-service-check').forEach(cb => {
       if (!cb.checked) return;
       const priceInput = root.querySelector(`.shf-service-price[data-recipe-id="${CSS.escape(cb.value)}"]`) as HTMLInputElement | null;
+      if (priceInput?.validity.badInput) unreadServices.push(`The price of "${recipes[cb.value]?.name ?? cb.value}" isn't a number.`);
       const price = Math.max(0, parseInt(priceInput?.value ?? '') || 0);
       services.push({ recipeId: cb.value, price });
     });
@@ -326,9 +355,10 @@ export class ShopsTab implements Tab {
       markupPercent, buybackPercent,
     };
     const problems = shopPriceProblems(shopDef);
-    if (problems.length > 0) {
-      const inLabels = (text: string): string => SHOP_PERCENTS.reduce((shown, key) => shown.replace(key, `"${SHOP_PERCENT_FIELDS[key].label}"`), text);
-      alert(problems.map(inLabels).join('\n'));
+    if (problems.length + unreadServices.length > 0) {
+      const inLabels = (text: string): string => SHOP_PERCENTS.reduce((shown, key) => shown.replace(key, `"${SHOP_PERCENT_FIELDS[key].label}"`), text)
+        .replace(/^sells '(.+)' at/, (_all, id: string) => `"${items[id]?.name ?? id}" is sold at`);
+      alert([...problems.map(inLabels), ...unreadServices].join('\n'));
       return;
     }
     try {

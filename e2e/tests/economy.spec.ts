@@ -85,6 +85,8 @@ test('a shop pays more than selling elsewhere, and a sale never pays less than w
 test('the World Manager sets the sale price and a shop\'s percents in a draft', async ({ page }) => {
   await signInByApi(page, ADMIN_EMAIL);
   await page.goto('/admin.html');
+  const dialogs: string[] = [];
+  page.on('dialog', dialog => dialogs.push(dialog.message()));
   page.on('dialog', dialog => dialog.accept(`economy ${test.info().project.name} ${test.info().retry}`));
   const version = page.getByRole('combobox', { name: 'Version' });
   await version.selectOption({ label: '⚡ Live (deployed)' });
@@ -115,7 +117,15 @@ test('the World Manager sets the sale price and a shop\'s percents in a draft', 
   const waterskin = page.locator('.shf-item-price[data-item-id="waterskin"]');
   await expect(waterskin).toHaveValue('');
   await expect(waterskin).toHaveAttribute('placeholder', '20');
+  await page.getByLabel('Markup (percent)').fill('');
+  await page.getByLabel('Markup (percent)').pressSequentially('4e');
+  await page.locator('#shf-save').click();
+  await expect.poll(() => dialogs.at(-1)).toContain('"Markup (percent)" must be a whole number');
+  await expect(page.locator('#shf-save')).toBeVisible();
   await page.getByLabel('Markup (percent)').fill('3000');
+  await expect(page.locator('#shf-own-prices')).toContainText('2 of 3.');
+  await page.locator('#shf-own-prices').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('shop-form-own-prices.png') });
   await expect(waterskin).toHaveAttribute('placeholder', '30');
   await page.getByLabel('Show only stocked').check();
   await expectNoSidewaysScroll(page);

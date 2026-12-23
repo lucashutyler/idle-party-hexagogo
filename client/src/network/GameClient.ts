@@ -974,8 +974,9 @@ export class GameClient {
 
   // --- Shop ---
 
-  sendShopBuy(itemId: string): boolean {
-    return this.sendRaw({ type: 'shop_buy', itemId });
+  /** `seenPrice` is the price the player was shown: a purchase that would now cost more is refused. */
+  sendShopBuy(itemId: string, seenPrice: number): boolean {
+    return this.sendRaw({ type: 'shop_buy', itemId, seenPrice });
   }
 
   /** `seenPercent` is the rate the player was shown: a sale that would now pay less is refused. */

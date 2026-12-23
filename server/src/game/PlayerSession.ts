@@ -3206,11 +3206,13 @@ export class PlayerSession {
     return null;
   }
 
-  handleShopBuy(itemId: string): ServerErrorMessage | null {
+  /** Null once bought. An older page sends no `seenPrice`. */
+  handleShopBuy(itemId: string, seenPrice?: unknown): ServerErrorMessage | null {
     const shop = this.getPricedShop();
     if (!shop) return plainError('No shop here');
     const shopItem = shop.inventory.find(si => si.itemId === itemId);
     if (!shopItem) return plainError('Item not available in this shop');
+    if (typeof seenPrice === 'number' && shopItem.price > seenPrice) return plainError('The price has gone up since you looked');
     if (this.getGold() < shopItem.price) return plainError('Not enough gold');
     if (!this.addOneToInventory(itemId)) return plainError('Inventory full');
 

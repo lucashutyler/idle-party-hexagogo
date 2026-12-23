@@ -637,6 +637,7 @@ export class CharItemsScreen implements Screen {
     if (!char) return;
 
     this.noteItemDefinitions(state.itemDefinitions ?? {});
+    this.patchSellLabel();
     this.setDefs = state.setDefinitions ?? {};
     this.lastEquipment = { ...char.equipment };
     this.lastInventory = { ...char.inventory };
@@ -1578,7 +1579,7 @@ export class CharItemsScreen implements Screen {
       if (this.questKeptItemIds.has(itemId)) {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
-        actionsHtml += `<button class="popup-action-sell">Sell (${this.sellPrice(def)}g each)</button>`;
+        actionsHtml += `<button class="popup-action-sell" data-item="${escapeHtml(itemId)}">${this.sellLabel(def)}</button>`;
         if (count > 0 && canSalvage(def, this.itemDefs)) actionsHtml += '<button class="popup-action-salvage">Salvage</button>';
         actionsHtml += `<button class="popup-action-destroy danger" data-item="${escapeHtml(itemId)}" data-max="${count}">Destroy</button>`;
       }
@@ -1732,6 +1733,17 @@ export class CharItemsScreen implements Screen {
       confirmLabel: 'Go',
     });
     if (go) this.gameClient.sendUsePortal(itemId);
+  }
+
+  private sellLabel(def: ItemDefinition): string {
+    return `Sell (${this.sellPrice(def)}g each)`;
+  }
+
+  /** The rate moves with the party while an item's window is open. */
+  private patchSellLabel(): void {
+    const button = this.modalOverlay.querySelector<HTMLElement>('.popup-action-sell');
+    const def = this.itemDefs[button?.dataset.item ?? ''];
+    if (button && def && button.textContent !== this.sellLabel(def)) button.textContent = this.sellLabel(def);
   }
 
   private sellPrice(def: ItemDefinition): number {

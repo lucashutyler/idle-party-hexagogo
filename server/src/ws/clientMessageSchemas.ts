@@ -85,7 +85,7 @@ const SCHEMAS = {
   delete_loadout: withId,
   apply_loadout: withId,
 
-  shop_buy: withItem,
+  shop_buy: message({ itemId: id, seenPrice: z.number().optional() }),
   shop_sell: message({ itemId: id, quantity: whole, seenPercent: whole.optional() }),
   shop_sell_many: message({ lines: z.array(z.looseObject({ itemId: id, quantity: whole })).max(MAX_SELL_LINES * 2), seenPercent: whole.optional() }),
   salvage_items: message({ itemId: id, quantity: whole }),
