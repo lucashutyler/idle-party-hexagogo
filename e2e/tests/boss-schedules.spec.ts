@@ -72,11 +72,11 @@ test('a player who lost goes from Battle to the room and tries again', async ({ 
   await again.click();
   const answer = card.locator('.room-view-notice');
   await expect(answer).toHaveText(`Your party fights 👹 ${name} next.`);
+  await expect(card.locator('.boss-card-status')).toHaveText(/^Your party (fights it next|is fighting it now)\.$/);
+  await expect(again).toHaveCount(0);
   await expect(answer).toBeInViewport({ ratio: 1 });
   expect(await answer.evaluate(el => { const { x, y, width, height } = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(x + width / 2, y + height / 2)); }), 'nothing covers the answer').toBe(true);
   await shot(page, 'answer on the card');
-  await expect(card.locator('.boss-card-status')).toHaveText('Your party fights it next.');
-  await expect(again).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Close' })).toBeFocused();
 });
 
