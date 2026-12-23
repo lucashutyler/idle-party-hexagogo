@@ -9,7 +9,7 @@ const SWIPE_MIN_PX = 28;
 const CLICK_AFTER_SWIPE_MS = 350;
 const PEEK_MS = 6000;
 /** These pop up in full over the strip when they arrive, since one line hides most of a message. */
-const PEEK_CHANNELS = new Set(['dm', 'party', 'guild']);
+const PEEK_CHANNELS = new Set(['dm', 'party', 'guild', 'alliance']);
 
 export interface SwipeHandlers {
   onSwipeUp?: () => void;
@@ -94,7 +94,7 @@ function settleArrival(line: Element | null): void {
 
 /**
  * The phone's chat preview, painted inside the strip's existing button: two lines, plus a bubble with the whole
- * message when a DM, a party or guild line, or a mention arrives. See docs/architecture/client.md → Chat.
+ * message when a DM, a party, guild or alliance line, or a mention arrives. See docs/architecture/client.md → Chat.
  */
 export class ChatStrip {
   private labelEl: HTMLElement | null;

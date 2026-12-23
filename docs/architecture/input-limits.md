@@ -23,7 +23,7 @@ Analytics counts an action only after these.
 | `shop_buy` (the client sends one per item, so one tap can be 99) | 500 | 20 |
 | `request_state`, `request_codex`, `request_cutscene`, `request_lore`, `request_bestiary`, `sync_chat`, `view_player`, `submit_theme`, `withdraw_theme`, `request_theme_submissions`, `request_guild_war`, `request_guild_war_history`, `request_market` | 60 | 2 |
 | `send_gift` (one per kind of item picked) | 300 | 5 |
-| Trades offered, commissions, listing, buying and taking down on the Market, party invites, asking to join and the dungeon finder | 40 | 1 |
+| Trades offered, commissions, listing, buying and taking down on the Market, party invites, asking to join, the dungeon finder and offering an alliance | 40 | 1 |
 | `combat_view`, `presence`, `set_chat_focus` | overall limit only | |
 
 Handlers' own limits (chat, guild invites, friend requests, invite links, the guild list, the dungeon finder) still apply after these.

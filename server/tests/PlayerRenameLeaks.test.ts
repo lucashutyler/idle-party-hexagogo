@@ -177,6 +177,7 @@ async function busyWorld(): Promise<World> {
   refusal(pm.sendPlayerChat(OLD, 'dm', 'Eve', 'we have not met'));
   const heard = w.session('Bo').getChatHistory().find(line => line.senderUsername === OLD)!;
   refusal(pm.reactToChat(OLD, heard.id, '👍', true));
+  refusal(pm.handleGuildAlliance(OLD, { type: 'offer_guild_alliance', target: 'Owls' }));
   w.session('Dee').blockUser(OLD, 'all');
   w.session('Bo').setChatFocus({ channelType: 'dm', channelId: OLD });
   w.session('Bo').setPartyAutoAccept({ invites: { users: [OLD] }, requests: { users: [OLD] } });

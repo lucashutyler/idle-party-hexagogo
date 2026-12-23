@@ -1,5 +1,6 @@
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'fs/promises';
 import path from 'path';
+import { setTimeout as sleep } from 'timers/promises';
 
 export interface AtomicWriteOptions {
   /** Flush the file to disk before it replaces the old one. */
@@ -32,6 +33,8 @@ export function isDamagedDataFileError(err: unknown): err is UnreadableDataFileE
 }
 
 const UTF8_BOM = '\uFEFF';
+const REPLACE_TRIES = 10;
+const REPLACE_WAIT_MS = 20;
 let tempFileSeq = 0;
 
 /** Write to a temp file beside `file`, then rename it over `file`, so a reader or a crash never sees half a file. */
@@ -50,10 +53,23 @@ export async function writeFileAtomic(file: string, text: string, options: Atomi
     } else {
       await writeFile(tmp, text, 'utf-8');
     }
-    await rename(tmp, file);
+    await replaceFile(tmp, file);
   } catch (err) {
     await unlink(tmp).catch(() => {});
     throw err;
+  }
+}
+
+/** Windows refuses to replace a file that something has open for a moment, such as a virus scanner or a backup. */
+async function replaceFile(from: string, to: string): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await rename(from, to);
+    } catch (err) {
+      const busy = process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '');
+      if (!busy || tries === REPLACE_TRIES) throw err;
+      await sleep(REPLACE_WAIT_MS);
+    }
   }
 }
 

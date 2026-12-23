@@ -1073,6 +1073,11 @@ export type {
 } from './systems/GuildLevels.js';
 
 // Guild types
+export { GUILD_ALLIANCE_OFFER_TTL_MS, MAX_GUILD_ALLIANCE_OFFERS_IN, MAX_GUILD_ALLIANCE_OFFERS_OUT } from './systems/GuildAllianceTypes.js';
+export type {
+  AlliedGuildInfo, ClientAnswerGuildAllianceMessage, ClientEndGuildAllianceMessage, ClientGuildAllianceMessage, ClientOfferGuildAllianceMessage,
+  ClientWithdrawGuildAllianceMessage, GuildAllianceInfo, GuildAllianceOfferInfo,
+} from './systems/GuildAllianceTypes.js';
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';
 export {
   ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GRANTABLE_GUILD_PERMISSIONS, GUILD_INVITE_TTL_MS, GUILD_LOG_KINDS, GUILD_LOG_KIND_CAP,

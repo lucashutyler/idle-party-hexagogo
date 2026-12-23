@@ -37,10 +37,12 @@ describe('guild mutes', () => {
   });
 
   it('say how long is left', () => {
-    expect(guildMuteText({ until: 1 }, 0)).toBe('You can post in guild chat again in 1 min.');
-    expect(guildMuteText({ until: 90 * 60_000 }, 0)).toBe('You can post in guild chat again in 1 h 30 min.');
-    expect(guildMuteText({ until: 24 * 60 * 60_000 }, 0)).toBe('You can post in guild chat again in 24 h.');
-    expect(guildMuteText({ until: null }, 0)).toContain('until your mute is lifted');
+    expect(guildMuteText({ until: 1 }, 0, false)).toBe('You can post in guild chat again in 1 min.');
+    expect(guildMuteText({ until: 90 * 60_000 }, 0, false)).toBe('You can post in guild chat again in 1 h 30 min.');
+    expect(guildMuteText({ until: 24 * 60 * 60_000 }, 0, false)).toBe('You can post in guild chat again in 24 h.');
+    expect(guildMuteText({ until: null }, 0, false)).toBe('You can\'t post in guild chat until your mute is lifted.');
+    expect(guildMuteText({ until: 1 }, 0, true)).toBe('You can post in guild or alliance chat again in 1 min.');
+    expect(guildMuteText({ until: null }, 0, true)).toBe('You can\'t post in guild or alliance chat until your mute is lifted.');
   });
 });
 

@@ -1416,6 +1416,40 @@ button.party-rule-chip:disabled {
   font-weight: 800;
   color: var(--green);
 }
+.guild-ally-name {
+  font-size: var(--fs-md);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.guild-ally-note {
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.guild-alliance-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+.guild-alliance-form[hidden] {
+  display: none;
+}
+.guild-alliance-form .social-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  font-size: calc(16px * var(--text-scale, 1));
+}
+.guild-alliance-form button,
+.guild-alliance-end {
+  width: 100%;
+  min-height: 44px;
+}
+.guild-alliance-end {
+  margin-top: 12px;
+}
 .guild-manage-body {
   padding: 4px 0 var(--safe-bottom);
 }

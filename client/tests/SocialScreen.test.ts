@@ -907,6 +907,38 @@ describe('SocialScreen guild creation', () => {
   });
 });
 
+describe('SocialScreen guild alliance', () => {
+  const guildWith = (role: string, over: object) => ({ guild: { id: 'g1', name: 'Lanterns', leaderUsername: role === 'leader' ? 'alice' : 'bob', createdAt: 1 }, guildMembers: [{ username: 'alice', role }], ...over });
+  const owls = { guildId: 'g2', name: 'Owls', tag: 'OWL', leaderUsername: 'olga', memberCount: 1 };
+
+  it('shows every member the ally, and says it changes nothing for guild rooms where there are any', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], guildWith('member', {}));
+    t.screen.setSubTab('guild');
+    expect(document.querySelector('.guild-ally')).toBeNull();
+    t.push([], guildWith('member', { guildAlliance: { ...owls, id: 'a1', since: 1 } }));
+    const card = document.querySelector('.guild-ally')!.textContent!;
+    expect(card).toContain('Owls [OWL]');
+    expect(card).toContain('Leader: olga');
+    expect(card).toContain('1 member, allied since');
+    expect(card).not.toContain('guild rooms');
+    t.push([], guildWith('member', { guildAlliance: { ...owls, id: 'a1', since: 1 }, guildWarRev: 0 }));
+    expect(document.querySelector('.guild-ally')!.textContent).toContain('an alliance has no effect on guild rooms');
+  });
+
+  it('counts the offers waiting on the leader and opens the window', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], guildWith('leader', { guildAllianceOffers: [{ ...owls, createdAt: Date.now() }] }));
+    t.screen.setSubTab('guild');
+    expect(t.badge('guild')).toBe('1');
+    expect(document.querySelector('.guild-ally')!.textContent).toContain('Owls offers your guild an alliance.');
+    document.querySelector<HTMLElement>('[data-guild-tool="alliance"]')!.click();
+    expect(document.querySelector('.guild-alliance-form')).not.toBeNull();
+  });
+});
+
 describe('SocialScreen guild applications', () => {
   afterEach(() => {
     while (dismissTop());

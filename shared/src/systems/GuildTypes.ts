@@ -1,4 +1,5 @@
 import type { ClientRequestGuildAchievementsMessage } from './GuildAchievementTypes.js';
+import type { ClientGuildAllianceMessage } from './GuildAllianceTypes.js';
 import type { ClientGuildBankMessage, GuildBankLimits } from './GuildBankTypes.js';
 import type { ClientGuildEventMessage } from './GuildEventTypes.js';
 import type { ClientRequestGuildListMessage, ClientSetGuildListingMessage, GuildFocus } from './GuildFinderTypes.js';
@@ -152,11 +153,12 @@ export function waitText(ms: number): string {
   return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
 }
 
-/** What a muted member is told about their mute. */
-export function guildMuteText(mute: Pick<GuildMuteInfo, 'until'>, now: number): string {
+/** What a muted member is told about their mute, which covers alliance chat too. */
+export function guildMuteText(mute: Pick<GuildMuteInfo, 'until'>, now: number, allied: boolean): string {
+  const where = allied ? 'guild or alliance chat' : 'guild chat';
   return mute.until === null
-    ? 'You can\'t post in guild chat until your mute is lifted.'
-    : `You can post in guild chat again in ${waitText(mute.until - now)}.`;
+    ? `You can't post in ${where} until your mute is lifted.`
+    : `You can post in ${where} again in ${waitText(mute.until - now)}.`;
 }
 
 export const GUILD_LOG_KINDS = [
@@ -165,6 +167,7 @@ export const GUILD_LOG_KINDS = [
   'bank_limits', 'event_planned', 'event_cancelled', 'achievement',
   'war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed',
   'level', 'perk',
+  'ally_joined', 'ally_ended',
 ] as const;
 export type GuildLogKind = typeof GUILD_LOG_KINDS[number];
 
@@ -182,7 +185,7 @@ export interface GuildLogEntry {
   field?: 'motd' | 'description' | 'tag' | 'finder' | 'event';
   /** With `muted`: how long for; null is until someone lifts it. */
   minutes?: GuildMuteMinutes;
-  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. With `level`: the level reached. With `perk`: the perk's name. With the `war_` kinds: the room's name, absent when the reader hasn't found it. */
+  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. With `level`: the level reached. With `perk`: the perk's name. With the `ally_` kinds: the other guild's name. With the `war_` kinds: the room's name, absent when the reader hasn't found it. */
   detail?: string;
   /** With the `war_` kinds, in the saved log only. */
   roomId?: string;
@@ -357,6 +360,7 @@ export interface ClientDeleteGuildMessageMessage {
 }
 
 export type ClientGuildMessage =
+  | ClientGuildAllianceMessage
   | ClientGuildBankMessage
   | ClientGuildEventMessage
   | ClientGuildWarMessage

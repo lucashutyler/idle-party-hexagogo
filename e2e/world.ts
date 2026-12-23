@@ -8,10 +8,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'vendor', 'shopper'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'envoy', 'clerk', 'herald', 'vendor', 'shopper'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'vendor', 'shopper'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'envoy', 'clerk', 'herald', 'vendor', 'shopper'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -155,7 +155,7 @@ export function writePlayers(dataDir: string): void {
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
             : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'vendor' ? { [MARKET_VEST]: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
-        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : {}),
+        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : role === 'envoy' || role === 'clerk' || role === 'herald' ? { guildId: allianceGuild(role === 'herald' ? 'Heralds' : 'Envoys', project, retry).id } : {}),
         ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
       }));
     }
@@ -180,6 +180,25 @@ function patronGuilds(now: number): unknown[] {
   }));
 }
 
+/** Two guilds that can ally: a leader and a member in one, a leader in the other. */
+export function allianceGuild(name: 'Envoys' | 'Heralds', project: string, retry: number): { id: string; name: string; tag: string } {
+  const place = PROJECTS.findIndex(p => p === project);
+  return { id: `e2e_${name.toLowerCase()}_${place}_${retry}`, name: `${name} ${place} ${retry}`, tag: `${name[0]}${place}${retry}` };
+}
+
+function allianceGuilds(now: number): unknown[] {
+  return PROJECTS.flatMap(project => [0, 1].flatMap((retry) => {
+    const guild = (name: 'Envoys' | 'Heralds', roles: HeroRole[]) => {
+      const [leader, ...others] = roles.map(role => heroName(role, project, retry));
+      return {
+        info: { ...allianceGuild(name, project, retry), leaderUsername: leader, createdAt: now },
+        members: [{ username: leader, joinedAt: now, role: 'leader' }, ...others.map(username => ({ username, joinedAt: now, role: 'member' }))],
+      };
+    };
+    return [guild('Envoys', ['envoy', 'clerk']), guild('Heralds', ['herald'])];
+  }));
+}
+
 /** The veterans' guild won a battle for a guild room today, against a guild that is gone. */
 function writeOldBattle(dataDir: string): void {
   const now = Date.now();
@@ -193,7 +212,7 @@ function writeOldBattle(dataDir: string): void {
   mkdirSync(path.join(dataDir, 'guild-war', 'battles'), { recursive: true });
   writeFileSync(path.join(dataDir, 'guilds.json'), JSON.stringify([{
     info: { id: veterans.guildId, name: veterans.name, tag: veterans.tag, leaderUsername: hero, createdAt: now }, members,
-  }, ...patronGuilds(now)]));
+  }, ...patronGuilds(now), ...allianceGuilds(now)]));
   writeFileSync(path.join(dataDir, 'guild-war', 'state.json'), JSON.stringify({
     nextAt: null, lastDay: day, seed: 'e2e', owners: [], nextId: 2,
     standings: [{ guild: veterans, daysHeld: 3, mostRooms: 1 }, { guild: rivals, daysHeld: 2, mostRooms: 1 }],

@@ -1516,6 +1516,22 @@ export class GameClient {
     return this.sendRaw({ type: 'unmute_guild_member', username });
   }
 
+  sendOfferGuildAlliance(target: string): boolean {
+    return this.sendRaw({ type: 'offer_guild_alliance', target });
+  }
+
+  sendAnswerGuildAlliance(guildId: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'answer_guild_alliance', guildId, accept });
+  }
+
+  sendWithdrawGuildAlliance(guildId: string): boolean {
+    return this.sendRaw({ type: 'withdraw_guild_alliance', guildId });
+  }
+
+  sendEndGuildAlliance(allianceId: string): boolean {
+    return this.sendRaw({ type: 'end_guild_alliance', allianceId });
+  }
+
   sendDeleteGuildMessage(messageId: string): boolean {
     return this.sendRaw({ type: 'delete_guild_message', messageId });
   }

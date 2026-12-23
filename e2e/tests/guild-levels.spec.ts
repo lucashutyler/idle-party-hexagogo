@@ -26,7 +26,7 @@ test('a leader spends points on perks, and a member only looks', async ({ page, 
   const manageButton = social.getByRole('button', { name: 'Manage guild' });
   await expectModalKeyboard(page, manageButton, manage);
   await manageButton.click();
-  await expect(manage.locator('[data-manage]')).toHaveCount(5);
+  await expect(manage.locator('[data-manage]')).toHaveCount(6);
   await check(page, 'manage guild');
   await manage.getByRole('button', { name: /Set a tag/ }).click();
   const tagForm = page.getByRole('dialog', { name: 'Set a tag' });

@@ -326,8 +326,11 @@ describe('simulate_battle over HTTP', () => {
   it('runs one, lets two wait, turns the next away, and forgets those who hang up', async () => {
     const versionId = await toughDraft();
     const clients = await Promise.all([connect(), connect(), connect()]);
+    const queued = vi.spyOn(runnerModule.SimulationRunner.prototype, 'run');
     const long = clients.map(client => ask(client, { party: knight(), fight: { encounterId: 'duel' }, runs: 500, versionId }).catch(() => 'gone'));
-    await vi.waitFor(async () => expect((await simulate({ runs: 1 })).error).toMatch(/running or waiting/), 5000);
+    await vi.waitFor(() => expect(queued).toHaveBeenCalledTimes(3), 10_000);
+    queued.mockRestore();
+    expect((await simulate({ runs: 1 })).error).toMatch(/running or waiting/);
     await Promise.all(clients.map(client => client.close()));
     expect(await Promise.all(long)).toEqual(['gone', 'gone', 'gone']);
     await vi.waitFor(async () => expect(await simulate({ runs: 1 })).toHaveProperty('report'), 5000);

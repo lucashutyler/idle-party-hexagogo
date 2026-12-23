@@ -87,6 +87,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendApplyGuild('g1'), c => c.sendWithdrawGuildApplication('g1'), c => c.sendAnswerGuildApplication('Mira', true),
   c => c.sendSetGuildListing(true, null), c => c.sendMuteGuildMember('Mira', 60), c => c.sendMuteGuildMember('Mira', null),
   c => c.sendUnmuteGuildMember('Mira'), c => c.sendDeleteGuildMessage('m1'), c => c.sendLeaveGuild(), c => c.sendInviteGuild('Mira'),
+  c => c.sendOfferGuildAlliance('[OWL]'), c => c.sendAnswerGuildAlliance('g1', true), c => c.sendWithdrawGuildAlliance('g1'), c => c.sendEndGuildAlliance('a1'),
   c => c.sendAcceptGuildInvite('g1'), c => c.sendDeclineGuildInvite('g1'), c => c.sendKickGuildMember('Mira'),
   c => c.sendCreateParty(), c => c.sendInviteParty('Mira'), c => c.sendLeaveParty(), c => c.sendKickPartyMember('Mira'),
   c => c.sendSetPartyGridPosition(4), c => c.sendSetPartyGridPosition(4, 'h1'),

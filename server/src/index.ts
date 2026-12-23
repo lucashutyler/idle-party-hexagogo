@@ -1736,6 +1736,13 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'offer_guild_alliance' || msg.type === 'answer_guild_alliance' || msg.type === 'withdraw_guild_alliance' || msg.type === 'end_guild_alliance') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.handleGuildAlliance(username, msg);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
       if (msg.type === 'request_guild_war') {
         const reply = playerManager.buildGuildWar(username);
         ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));

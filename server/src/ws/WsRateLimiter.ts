@@ -50,6 +50,7 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   market_cancel: REACHES_ANOTHER_PLAYER,
   invite_party: REACHES_ANOTHER_PLAYER,
   request_party_join: REACHES_ANOTHER_PLAYER,
+  offer_guild_alliance: REACHES_ANOTHER_PLAYER,
   join_dungeon_finder: REACHES_ANOTHER_PLAYER,
 };
 

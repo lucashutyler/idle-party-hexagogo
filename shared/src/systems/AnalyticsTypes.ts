@@ -32,6 +32,7 @@ export const ANALYTICS_VIEWS = {
   gift: 'Send a gift',
   gift_code: 'Redeem a code',
   guild_achievements: 'Guild achievements',
+  guild_alliance: 'Guild alliance',
   guild_bank: 'Guild bank',
   guild_finder: 'Guild finder',
   guild_log: 'Guild log',
