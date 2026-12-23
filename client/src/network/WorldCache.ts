@@ -1,5 +1,5 @@
-import { DEFAULT_MAP_ID, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, buildRouteIndex, getSlotSchedule, isTileTraversable } from '@idle-party-rpg/shared';
-import type { WorldTileDefinition, WorldMapMeta, TileTypeDefinition, NpcDefinition, DungeonDefinition, ShopSummary, SkillDefinition, SkillSlot, SkillContent, ClassName, TileType, RouteIndex } from '@idle-party-rpg/shared';
+import { DEFAULT_MAP_ID, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, buildRouteIndex, emotesFor, getSlotSchedule, isTileTraversable } from '@idle-party-rpg/shared';
+import type { WorldTileDefinition, WorldMapMeta, TileTypeDefinition, NpcDefinition, DungeonDefinition, ShopSummary, SkillDefinition, SkillSlot, SkillContent, ClassName, TileType, RouteIndex, EmoteDefinition, EmoteUse } from '@idle-party-rpg/shared';
 import type { LevelBand } from '../ui/roomLevels';
 
 export interface MapRoomsFound {
@@ -29,6 +29,7 @@ export class WorldCache {
   private npcs = new Map<string, NpcDefinition>();
   private dungeons = new Map<string, DungeonDefinition>();
   private shops = new Map<string, ShopSummary>();
+  private emotes = new Map<string, EmoteDefinition>();
   private roomsByNpc = new Map<string, WorldTileDefinition[]>();
   private startTile: { col: number; row: number } = { col: 0, row: 0 };
   private zoneLevels: Record<string, LevelBand> = {};
@@ -60,11 +61,12 @@ export class WorldCache {
 
   /** Load initial world data + NPC + dungeon + skill catalogs from the server. */
   async loadWorld(): Promise<void> {
-    const [worldRes, npcsRes, dungeonsRes, skillsRes] = await Promise.all([
+    const [worldRes, npcsRes, dungeonsRes, skillsRes, emotes] = await Promise.all([
       fetch('/api/world', { credentials: 'include' }),
       fetch('/api/npcs', { credentials: 'include' }),
       fetch('/api/dungeons', { credentials: 'include' }),
       fetch('/api/skills', { credentials: 'include' }),
+      fetchEmotes(),
     ]);
     if (!worldRes.ok) throw new Error(`Failed to load world: ${worldRes.status}`);
 
@@ -147,6 +149,8 @@ export class WorldCache {
     } else {
       console.warn(`[WorldCache] Failed to load skills: ${skillsRes.status} — using built-in skill catalog`);
     }
+
+    if (emotes) this.emotes = new Map(emotes.map(emote => [emote.id, emote]));
 
     this.contentGen++;
   }
@@ -341,6 +345,15 @@ export class WorldCache {
     return this.shops.get(id);
   }
 
+  getEmote(id: string): EmoteDefinition | undefined {
+    return this.emotes.get(id);
+  }
+
+  /** What players can do in a room, or after a win, in the order they see it. */
+  getEmotes(use: EmoteUse): EmoteDefinition[] {
+    return emotesFor(this.emotes.values(), use);
+  }
+
   /** Get a skill definition by ID (cross-class catalog). */
   getSkill(id: string): SkillDefinition | undefined {
     return this.skillContent.skills[id];
@@ -380,5 +393,18 @@ export class WorldCache {
     if (tile.type === 'void') return false;
     const def = this.tileTypeDefs.get(tile.type);
     return def ? def.traversable : TILE_CONFIGS[tile.type as TileType]?.traversable ?? true;
+  }
+}
+
+/** Null when they can't be read, which keeps those there are and never stops the game from loading. */
+async function fetchEmotes(): Promise<EmoteDefinition[] | null> {
+  try {
+    const res = await fetch('/api/emotes', { credentials: 'include' });
+    if (!res.ok) throw new Error(String(res.status));
+    const { emotes } = await res.json() as { emotes?: Record<string, EmoteDefinition> };
+    return Object.values(emotes ?? {});
+  } catch (err) {
+    console.warn('[WorldCache] Failed to load emotes', err);
+    return null;
   }
 }

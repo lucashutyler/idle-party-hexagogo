@@ -36,6 +36,9 @@ import { previewRoomLock, previewTravelLock, roomLockLines, roomRequirements } f
 import { ShopPopup } from '../ui/ShopPopup';
 import { roomEffectLines } from '../ui/worldEffects';
 import { stationNote, stationOf } from '../ui/craftStation';
+import { EmotePanel } from '../ui/EmotePanel';
+import { onLiveEmote } from '../ui/emoteMotion';
+import { viewIdFromAddress } from '../ui/viewOnly';
 import { RoomSheet } from '../ui/RoomSheet';
 import type { RoomSheetModel } from '../ui/RoomSheet';
 import { lockCardKey, lockCardTitle, showLockDialog } from '../ui/LockCard';
@@ -208,6 +211,11 @@ export class MapScreen implements Screen {
       void this.confirmRoute(msg);
     });
     this.gameClient.onLockInfo((msg) => { this.onLockInfo(msg); });
+    onLiveEmote(this.gameClient, this.worldCache, (username, emote) => {
+      const own = username === this.gameClient.lastState?.username;
+      this.map?.showEmote(username, emote, own);
+      this.roomView?.showEmote(username, emote, own);
+    });
     this.gameClient.onConnection((connected) => {
       if (connected) this.map?.retryScenery();
       if (!connected && this.takePendingGo()) this.roomSheet?.setNotice(OFFLINE_NOTICE);
@@ -828,6 +836,12 @@ export class MapScreen implements Screen {
       (action) => { this.runAction(action); },
       (tileId) => this.roomForecastState(tileId),
     );
+    this.roomView.emotePanel = new EmotePanel({
+      gameClient: this.gameClient,
+      emotes: () => (viewIdFromAddress() ? [] : this.worldCache.getEmotes('emote')),
+      notify: text => this.showMoveToast(text),
+      buttonClass: 'room-view-emote',
+    });
     this.roomView.onStop = () => this.stopTravel();
     this.roomView.onGuildRoom = (roomId) => { this.openGuildRoom(roomId); };
     this.roomView.onChallengeBoss = () => { this.challengeBoss(); };

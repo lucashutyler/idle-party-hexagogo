@@ -546,7 +546,7 @@ One list, because both are a fighter's portrait making a short move. `EmoteDefin
 | `uses` | one or both of `emote` (in a room) and `victory` (after a win) |
 | `line` | up to 80 characters of plain text, needed for `emote` and refused without it: "waves hello." |
 | `defaultFor` | poses only: classes that do it when the player picked nothing. A class can be on one entry |
-| `classArt` | poses only: classes with a `class-pose` picture. Coverage asks for exactly these, and the client should request no others |
+| `classArt` | poses only: classes with a `class-pose` picture. Coverage asks for exactly these, and the client requests no others |
 
 - **Limits**: 60 entries, 24 of them for rooms.
 - **Checks.** `emoteProblems` checks one entry and `emoteFitProblem` one among others. `server/src/game/EmoteContent.ts` adds the word filter to the name and the line, because everyone in the room reads them. Admin routes, the draft editor, imports, publishing and `validate_draft` all go through that file.

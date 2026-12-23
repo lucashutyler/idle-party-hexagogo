@@ -1,7 +1,9 @@
-import { CLASS_GLYPHS, COSMETIC_KINDS, COSMETIC_KIND_INFO } from '@idle-party-rpg/shared';
-import type { CosmeticDefinition, CosmeticKind, OwnCosmetics, ServerStateMessage } from '@idle-party-rpg/shared';
+import { CLASS_GLYPHS, COSMETIC_KINDS, COSMETIC_KIND_INFO, classPose } from '@idle-party-rpg/shared';
+import type { CosmeticDefinition, CosmeticKind, EmoteDefinition, OwnCosmetics, ServerStateMessage } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE, isUnreadRefusal, type GameClient } from '../network/GameClient';
+import type { WorldCache } from '../network/WorldCache';
 import { artworkUrl, renderTrackedImg } from './assets';
+import { EMOTE_MOTION_MS, playEmoteMotion, posePictureUrl } from './emoteMotion';
 import { escapeHtml } from './ItemIcon';
 import { companionHtml, cosmeticSwatchHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, ownLook } from './look';
 import { bringToFront, release } from './ModalStack';
@@ -10,11 +12,16 @@ import { deferWhilePressed, setHtml } from './render';
 /** `shop` is set while the player doesn't own it. */
 interface Choice { cosmetic: CosmeticDefinition; shop?: string }
 
+const CLASS_POSE_ICON = '🎉';
 const MARKS = { worn: '✓', locked: '🔒' } as const;
 
-export function lookButtonHtml(cosmetics: OwnCosmetics): string {
-  const names = COSMETIC_KINDS.flatMap(kind => cosmetics.owned.find(c => c.id === cosmetics.worn[kind])?.name ?? []);
-  const detail = names.length > 0 ? names.join(', ') : 'Dyes, companions, titles and badges';
+export function lookButtonHtml(cosmetics: OwnCosmetics | undefined, poses: readonly EmoteDefinition[] = [], poseId?: string): string {
+  const names = [
+    ...COSMETIC_KINDS.flatMap(kind => cosmetics?.owned.find(c => c.id === cosmetics.worn[kind])?.name ?? []),
+    ...poses.flatMap(({ id, name }) => (id === poseId ? [name] : [])),
+  ];
+  const kinds = [...(cosmetics ? ['Dyes', 'companions', 'titles', 'badges'] : []), ...(poses.length > 0 ? [cosmetics ? 'victory poses' : 'Victory poses'] : [])];
+  const detail = names.length > 0 ? names.join(', ') : kinds.join(', ').replace(/, ([^,]+)$/, ' and $1');
   return `<span class="hero-loadouts-label">Look</span><span class="hero-loadouts-detail">${escapeHtml(detail)}</span>`;
 }
 
@@ -25,8 +32,9 @@ export class LookWindow {
   /** The last one tapped of each kind, which the line under its tiles describes. */
   private picked: Partial<Record<CosmeticKind, string>> = {};
   private notice = '';
+  private poseTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly gameClient: GameClient) {}
+  constructor(private readonly gameClient: GameClient, private readonly worldCache: Pick<WorldCache, 'getEmotes'>) {}
 
   open(): void {
     this.close();
@@ -46,6 +54,8 @@ export class LookWindow {
     overlay.addEventListener('click', event => {
       const target = event.target as HTMLElement;
       if (target === overlay || target.closest('.loadouts-close')) return this.close();
+      const pose = target.closest<HTMLElement>('[data-pose]');
+      if (pose) return this.choosePose(pose.dataset.pose || null);
       const button = target.closest<HTMLElement>('[data-cosmetic-kind]');
       if (button) this.choose(button.dataset.cosmeticKind as CosmeticKind, button.dataset.cosmeticId ?? '');
     });
@@ -66,6 +76,7 @@ export class LookWindow {
     if (!this.overlay) return;
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.unsubscribers = [];
+    clearTimeout(this.poseTimer);
     release(this.overlay);
     this.overlay.remove();
     this.overlay = null;
@@ -84,18 +95,47 @@ export class LookWindow {
     this.render();
   }
 
+  private choosePose(id: string | null): void {
+    const state = this.gameClient.lastState;
+    if (!state) return;
+    this.notice = '';
+    if ((state.victoryPose ?? null) !== id && !this.gameClient.sendSetVictoryPose(id)) this.notice = OFFLINE_NOTICE;
+    this.render();
+    this.previewPose(id, state.character?.className ?? '');
+  }
+
+  /** On the player's own portrait, whatever the setting for others' moves: they asked to see it. */
+  private previewPose(id: string | null, className: string): void {
+    const portrait = this.overlay?.querySelector('.look-portrait');
+    if (!portrait) return;
+    const poses = this.worldCache.getEmotes('victory');
+    const pose = id === null ? classPose(poses, className) : poses.find(p => p.id === id);
+    for (const running of portrait.getAnimations?.() ?? []) running.cancel();
+    playEmoteMotion(portrait, pose?.motion ?? 'hop');
+    clearTimeout(this.poseTimer);
+    portrait.querySelector('.look-pose-img')?.remove();
+    const picture = posePictureUrl(pose, className);
+    if (!picture) return;
+    const art = portrait.querySelector('.look-portrait-art')!;
+    art.insertAdjacentHTML('beforeend', renderTrackedImg(picture, { className: 'look-pose-img' }));
+    this.poseTimer = setTimeout(() => portrait.querySelector('.look-pose-img')?.remove(), 2 * EMOTE_MOTION_MS);
+  }
+
   private render(): void {
     const state = this.gameClient.lastState;
     if (!this.overlay || !state) return;
-    if (!state.cosmetics) return this.close();
+    const poses = this.worldCache.getEmotes('victory');
+    if (!state.cosmetics && poses.length === 0) return this.close();
     const kindsEl = this.overlay.querySelector('.look-kinds')!;
     const focused = kindsEl.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : null;
     setHtml(this.overlay.querySelector('.loadouts-notice')!, escapeHtml(this.notice));
     setHtml(this.overlay.querySelector('.look-preview')!, previewHtml(state));
-    const wrote = setHtml(kindsEl, COSMETIC_KINDS.map(kind => this.kindHtml(kind, state.cosmetics!)).join(''));
+    const cosmetics = state.cosmetics;
+    const kinds = cosmetics ? COSMETIC_KINDS.map(kind => this.kindHtml(kind, cosmetics)) : [];
+    const wrote = setHtml(kindsEl, kinds.join('') + posesHtml(poses, state));
     if (wrote && focused) {
-      const button = [...kindsEl.querySelectorAll<HTMLElement>('[data-cosmetic-kind]')]
-        .find(b => b.dataset.cosmeticKind === focused.cosmeticKind && b.dataset.cosmeticId === focused.cosmeticId);
+      const button = [...kindsEl.querySelectorAll<HTMLElement>('[data-cosmetic-kind], [data-pose]')]
+        .find(({ dataset: { cosmeticKind, cosmeticId, pose } }) => cosmeticKind === focused.cosmeticKind && cosmeticId === focused.cosmeticId && pose === focused.pose);
       (button ?? this.overlay).focus({ preventScroll: true });
     }
   }
@@ -125,6 +165,26 @@ function tileHtml({ cosmetic, shop }: Choice, wornId: string, pickedId: string):
   const label = shop === undefined ? name : `${name}, not yours yet, sold at ${shop}`;
   const mark = shop !== undefined ? 'locked' : id === wornId ? 'worn' : null;
   return `<button type="button" class="look-tile" data-cosmetic-kind="${kind}" data-cosmetic-id="${escapeHtml(id)}"${state}${id === pickedId ? ' data-picked' : ''} aria-label="${escapeHtml(label)}">${swatch}${mark ? `<span class="look-mark" aria-hidden="true">${MARKS[mark]}</span>` : ''}</button>`;
+}
+
+/** The class's own comes first, and picking it means following the class. */
+function posesHtml(poses: readonly EmoteDefinition[], { victoryPose, character }: ServerStateMessage): string {
+  if (poses.length === 0) return '';
+  const own = classPose(poses, character?.className ?? '');
+  const followsClass = victoryPose === undefined || victoryPose === own?.id;
+  const tiles = [
+    poseTileHtml('', own?.icon ?? CLASS_POSE_ICON, own ? `${own.name} (your class)` : 'Your class', followsClass),
+    ...poses.filter(({ id }) => id !== own?.id).map(({ id, icon, name }) => poseTileHtml(id, icon, name, id === victoryPose)),
+  ];
+  return `<section class="look-kind" data-kind="pose">
+      <h2>Victory pose</h2>
+      <div class="look-tiles">${tiles.join('')}</div>
+      <p class="look-about">What you do after a win. A change shows from your next fight.</p>
+    </section>`;
+}
+
+function poseTileHtml(id: string, icon: string, name: string, chosen: boolean): string {
+  return `<button type="button" class="look-tile" data-pose="${escapeHtml(id)}" aria-pressed="${chosen}"><span class="emote-choice-icon" aria-hidden="true">${escapeHtml(icon)}</span><span class="emote-choice-name">${escapeHtml(name)}</span>${chosen ? `<span class="look-mark" aria-hidden="true">${MARKS.worn}</span>` : ''}</button>`;
 }
 
 function aboutHtml({ cosmetic, shop }: Choice): string {

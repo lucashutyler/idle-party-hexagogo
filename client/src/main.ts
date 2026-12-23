@@ -12,6 +12,7 @@ import './styles/hero.css';
 import './styles/cosmetics.css';
 import './styles/look.css';
 import './styles/set-look.css';
+import './styles/emotes.css';
 import './styles/social.css';
 import './styles/codex.css';
 import './styles/popups.css';

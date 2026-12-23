@@ -1,9 +1,10 @@
-import type { MonsterTier, PlayerLook, SetLook } from '@idle-party-rpg/shared';
+import type { EmoteMotion, MonsterTier, PlayerLook, SetLook } from '@idle-party-rpg/shared';
 import type { PlaybackUnit } from './CombatPlayback';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { taggedNameHtml } from '../ui/guildTag';
 import { companionHtml, paintDye } from '../ui/look';
 import { setLookHtml } from '../ui/setLook';
+import { playEmoteMotion } from '../ui/emoteMotion';
 import { escapeHtml, formatAmount, hpTier, initials, MAX_VISIBLE_PIPS, pipsKey, statusPips, TIER_INFO } from './CombatFormat';
 import type { MonsterLevelBadge } from './CombatFormat';
 
@@ -41,6 +42,7 @@ export class UnitCard {
   readonly flashEl: HTMLElement;
   readonly glowEl: HTMLElement;
   private readonly img: HTMLImageElement;
+  private readonly poseImg: HTMLImageElement;
   private readonly classIcon: HTMLImageElement;
   private readonly iconEl: HTMLElement;
   private readonly artEl: HTMLElement;
@@ -57,6 +59,8 @@ export class UnitCard {
   private readonly hpNow: HTMLElement;
   private readonly hpMax: HTMLElement;
   private identityKey = '';
+  private posePicture: string | undefined;
+  private poseAnim: Animation | null = null;
   private shownName = '';
   private setLookKey = '';
   private lastHpText = '';
@@ -89,6 +93,7 @@ export class UnitCard {
             <span class="combat-card-icon"></span>
             <img class="combat-card-classicon" alt="" draggable="false" />
             <img class="combat-card-img" alt="" draggable="false" />
+            <img class="combat-card-pose" alt="" draggable="false" />
           </div>
           <div class="combat-card-flash"></div>
           <div class="combat-card-glow"></div>
@@ -116,6 +121,7 @@ export class UnitCard {
     this.flashEl = this.el.querySelector('.combat-card-flash')!;
     this.glowEl = this.el.querySelector('.combat-card-glow')!;
     this.img = this.el.querySelector('.combat-card-img')!;
+    this.poseImg = this.el.querySelector('.combat-card-pose')!;
     this.classIcon = this.el.querySelector('.combat-card-classicon')!;
     this.iconEl = this.el.querySelector('.combat-card-icon')!;
     this.artEl = this.el.querySelector('.combat-card-art')!;
@@ -168,6 +174,34 @@ export class UnitCard {
     this.setLookKey = key;
     this.portraitEl.querySelector(':scope > .set-look')?.remove();
     this.portraitEl.insertAdjacentHTML('afterbegin', setLookHtml(look, moves));
+  }
+
+  /** The player whose card this is; null on a monster's or a hire's. */
+  get player(): string | null {
+    return this.el.dataset.side === 'player' && !this.el.classList.contains('henchman') ? this.shownName : null;
+  }
+
+  /** Loaded ahead, because a pose is over before a picture could arrive. */
+  setPosePicture(url: string | undefined): void {
+    if (url === this.posePicture) return;
+    this.posePicture = url;
+    loadImage(this.poseImg, url, undefined);
+  }
+
+  playPose(motion: EmoteMotion): void {
+    this.endPose();
+    const anim = playEmoteMotion(this.portraitEl, motion);
+    if (!anim) return;
+    this.poseAnim = anim;
+    this.artEl.classList.add('posing');
+    anim.onfinish = () => { if (this.poseAnim === anim) this.endPose(); };
+  }
+
+  endPose(): void {
+    if (!this.poseAnim) return;
+    this.poseAnim.cancel();
+    this.poseAnim = null;
+    this.artEl.classList.remove('posing');
   }
 
   /** A hire has nothing to open, so its card is not a button. Its name is its own text, with health as the description so that a change isn't a new name. */

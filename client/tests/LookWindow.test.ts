@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CosmeticDefinition, OwnCosmetics, PlayerListEntry, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { CosmeticDefinition, EmoteDefinition, OwnCosmetics, PlayerListEntry, ServerStateMessage } from '@idle-party-rpg/shared';
 import { LookWindow, lookButtonHtml } from '../src/ui/LookWindow';
 import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, ownLook, rosterLookOf, wornNamesHtml } from '../src/ui/look';
 import { dismissTop } from '../src/ui/ModalStack';
@@ -12,18 +12,23 @@ const FOX: CosmeticDefinition = { id: 'fox', kind: 'companion', name: 'Fox', emo
 const EARLY: CosmeticDefinition = { id: 'early', kind: 'title', name: 'the Early' };
 const FULL: OwnCosmetics = { owned: [MOSS, EARLY], worn: { dye: 'moss' }, sold: [{ cosmetic: SAND, shop: 'Test & Stall' }, { cosmetic: FOX, shop: 'Test & Stall' }], unfound: ['dye', 'badge'] };
 
-function setup(cosmetics: OwnCosmetics | undefined = FULL) {
-  const makeState = (own: OwnCosmetics | undefined) => ({ username: 'hero', character: { className: 'Knight' }, cosmetics: own }) as unknown as ServerStateMessage;
-  let lastState = makeState(cosmetics);
+const FLEX: EmoteDefinition = { id: 'flex', name: 'Flex <b>', icon: '💪', motion: 'flex', uses: ['victory'], defaultFor: ['Knight'], classArt: ['Knight'] };
+const BOW: EmoteDefinition = { id: 'bow', name: 'Bow', icon: '🙇', motion: 'bow', uses: ['victory'] };
+
+function setup(cosmetics: OwnCosmetics | undefined = FULL, poses: EmoteDefinition[] = [], victoryPose?: string) {
+  const makeState = (own: OwnCosmetics | undefined, victoryPose?: string) => ({ username: 'hero', character: { className: 'Knight' }, cosmetics: own, ...(victoryPose ? { victoryPose } : {}) }) as unknown as ServerStateMessage;
+  let lastState = makeState(cosmetics, victoryPose);
   const states = new Set<() => void>();
   const errors = new Set<(message: string, code?: string) => void>();
   const on = <T>(set: Set<T>) => (l: T) => { set.add(l); return () => { set.delete(l); }; };
   const sendSetCosmetics = vi.fn(() => true);
-  const look = new LookWindow({ get lastState() { return lastState; }, subscribe: on(states), onServerError: on(errors), sendSetCosmetics } as unknown as GameClient);
+  const sendSetVictoryPose = vi.fn(() => true);
+  const look = new LookWindow({ get lastState() { return lastState; }, subscribe: on(states), onServerError: on(errors), sendSetCosmetics, sendSetVictoryPose } as unknown as GameClient, { getEmotes: () => poses });
   look.open();
   return {
-    look, sendSetCosmetics, states,
-    push: (next: OwnCosmetics | undefined) => { lastState = makeState(next); for (const l of states) l(); },
+    look, sendSetCosmetics, sendSetVictoryPose, states,
+    pose: (id: string) => document.querySelector<HTMLButtonElement>(`[data-pose="${id}"]`)!,
+    push: (next: OwnCosmetics | undefined, pose?: string) => { lastState = makeState(next, pose); for (const l of states) l(); },
     fail: (message: string) => { for (const l of errors) l(message); },
     tile: (kind: string, id: string) => document.querySelector<HTMLButtonElement>(`[data-cosmetic-kind="${kind}"][data-cosmetic-id="${id}"]`)!,
     section: (kind: string) => document.querySelector(`.look-kind[data-kind="${kind}"]`),
@@ -91,6 +96,60 @@ describe('LookWindow', () => {
     const t = setup();
     t.push(undefined);
     expect(document.querySelector('.look-dialog')).toBeNull();
+  });
+});
+
+describe('victory poses in the Look window', () => {
+  it('has them alone in a world without cosmetics, the class\'s own first', () => {
+    const t = setup(undefined, [BOW, FLEX]);
+    t.push(undefined);
+    const section = t.section('pose')!;
+    expect(document.querySelectorAll('.look-kind')).toHaveLength(1);
+    expect([...section.querySelectorAll<HTMLElement>('.look-tile')].map(el => [el.dataset.pose, el.querySelector('.emote-choice-name')!.textContent, el.getAttribute('aria-pressed')]))
+      .toEqual([['', 'Flex <b> (your class)', 'true'], ['bow', 'Bow', 'false']]);
+    expect(unnamedControls(document.body)).toEqual([]);
+  });
+
+  it('picks one, keeps focus on it, and goes back to the class\'s own', () => {
+    const t = setup(FULL, [BOW, FLEX]);
+    t.pose('bow').focus();
+    t.pose('bow').click();
+    expect(t.sendSetVictoryPose).toHaveBeenLastCalledWith('bow');
+    expect(t.pose('bow').getAttribute('aria-pressed'), 'not before the server says so').toBe('false');
+    t.push(FULL, 'bow');
+    expect(t.pose('bow').getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(t.pose('bow'));
+    t.pose('bow').click();
+    expect(t.sendSetVictoryPose).toHaveBeenCalledTimes(1);
+    t.pose('').click();
+    expect(t.sendSetVictoryPose).toHaveBeenLastCalledWith(null);
+  });
+
+  it('says when a pick could not be sent or was refused', () => {
+    const t = setup(FULL, [BOW]);
+    expect(t.pose('').textContent).toContain('Your class');
+    t.sendSetVictoryPose.mockReturnValueOnce(false);
+    t.pose('bow').click();
+    expect(t.notice()).toBe(OFFLINE_NOTICE);
+    t.fail('That isn\'t a victory pose.');
+    expect(t.notice()).toBe('That isn\'t a victory pose.');
+  });
+
+  it('shows the class\'s picture for a moment, and names the pick on the button', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup(FULL, [BOW, FLEX], 'bow');
+      t.pose('').click();
+      expect(document.querySelector('.look-portrait .look-pose-img')!.getAttribute('src')).toContain('/class-pose-artwork/knight-flex.png');
+      vi.advanceTimersByTime(2000);
+      expect(document.querySelector('.look-pose-img')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(lookButtonHtml(FULL, [BOW], 'bow')).toContain('Moss &lt;b&gt;, Bow');
+    expect(lookButtonHtml(undefined, [BOW])).toContain('Victory poses');
+    expect(lookButtonHtml({ owned: [], worn: {} }, [BOW])).toContain('Dyes, companions, titles, badges and victory poses');
+    expect(lookButtonHtml({ owned: [], worn: {} })).toContain('Dyes, companions, titles and badges');
   });
 });
 

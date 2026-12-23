@@ -21,7 +21,7 @@ import type {
   PixelCoord,
 } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
-import type { ClientBoss, PlayerLook } from '@idle-party-rpg/shared';
+import type { ClientBoss, EmoteDefinition, PlayerLook } from '@idle-party-rpg/shared';
 import { SceneryCache } from '../network/SceneryCache';
 import type { WorldCache } from '../network/WorldCache';
 import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
@@ -30,6 +30,7 @@ import { bakeRoomsOf } from './bakeRooms';
 import { lodForZoom, outsideFollowFrame, pickZoneLabels, zoneLabelAnchors } from './mapTerrain';
 import type { LabelObstacle, ZoneLabelAnchor } from './mapTerrain';
 import { textScale } from './textSize';
+import { playEmoteMotion, showEmoteBubble } from './emoteMotion';
 import { reducedMotion } from './motion';
 import { escapeHtml } from './ItemIcon';
 import { setHtml } from './render';
@@ -132,6 +133,7 @@ const GUILD_TAG_HALF_H = 8;
 /** From the middle of the hex up to the middle of the tag; `.three-map-guild-tag` in map.css sets it. */
 const GUILD_TAG_RISE = 26;
 const TOOLTIP_MARGIN = 4;
+const MAX_EMOTE_BUBBLES = 4;
 const QUEST_TARGET_ICON = '📜';
 const MAIN_STORY_ICON = '★';
 /** Keeps the 44px arrow whole inside the map. */
@@ -198,6 +200,7 @@ export class ThreeWorldMap {
   private overlay: HTMLDivElement;
   private partyEl: HTMLDivElement;
   private partyInnerEl: HTMLDivElement;
+  private emotesEl: HTMLDivElement;
   private partyFogEl: HTMLDivElement;
   private guildRoomsEl: HTMLDivElement;
   private bossesEl: HTMLDivElement;
@@ -419,6 +422,9 @@ export class ThreeWorldMap {
     this.partyInnerEl = document.createElement('div');
     this.partyInnerEl.className = 'three-map-party-inner';
     this.partyEl.appendChild(this.partyInnerEl);
+    this.emotesEl = document.createElement('div');
+    this.emotesEl.className = 'three-map-emotes';
+    this.partyEl.appendChild(this.emotesEl);
     this.partyEl.style.display = 'none';
 
     this.edgeEl = document.createElement('div');
@@ -848,6 +854,13 @@ export class ThreeWorldMap {
       ...(mainStory ? { mainStory } : {}),
       ...(partyFog ? { partyFog } : {}),
     };
+  }
+
+  /** Over the party's marker: emotes only come from the room the party is in. */
+  showEmote(username: string, emote: EmoteDefinition, own: boolean): void {
+    if (this.paused) return;
+    showEmoteBubble(this.emotesEl, username, emote, { named: true, most: MAX_EMOTE_BUBBLES });
+    if (own) playEmoteMotion(this.partyInnerEl, emote.motion);
   }
 
   /** Players outside the viewer's party in this room, by the same rules as the map flags. */
@@ -1821,7 +1834,7 @@ export class ThreeWorldMap {
     const ch = this.canvasCssHeight();
     this.overlay.style.transform =
       `translate(${cw / 2}px, ${ch / 2}px) scale(${this.zoom}) translate(${-this.camWorldX}px, ${-this.camWorldY}px)`;
-    this.partyInnerEl.style.setProperty('--party-scale', String(1 / this.zoom));
+    this.partyEl.style.setProperty('--party-scale', String(1 / this.zoom));
     const lod = lodForZoom(this.zoom);
     if (lod !== this.lod) {
       this.lod = lod;

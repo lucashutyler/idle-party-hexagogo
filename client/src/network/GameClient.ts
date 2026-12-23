@@ -1019,6 +1019,11 @@ export class GameClient {
     return this.sendRaw({ type: 'set_cosmetics', ...change });
   }
 
+  /** Null goes back to the class's own. */
+  sendSetVictoryPose(emoteId: string | null): boolean {
+    return this.sendRaw({ type: 'set_victory_pose', emoteId });
+  }
+
   /** `seenPercent` is the rate the player was shown: a sale that would now pay less is refused. */
   sendShopSell(itemId: string, quantity: number, seenPercent: number): boolean {
     return this.sendRaw({ type: 'shop_sell', itemId, quantity, seenPercent });
@@ -1696,6 +1701,11 @@ export class GameClient {
   /** False when the socket isn't open and nothing was sent. */
   sendReactChat(messageId: string, emoji: ChatReactionEmoji, on: boolean): boolean {
     return this.sendRaw({ type: 'react_chat', messageId, emoji, on });
+  }
+
+  /** False when the socket isn't open and nothing was sent. */
+  sendUseEmote(emoteId: string): boolean {
+    return this.sendRaw({ type: 'use_emote', emoteId });
   }
 
   /** False when the socket isn't open and nothing was sent. */

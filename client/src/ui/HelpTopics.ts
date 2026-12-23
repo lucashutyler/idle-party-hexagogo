@@ -95,6 +95,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'emotes',
+    title: 'Emotes and victory poses',
+    body: [
+      'Where there are emotes, a waving hand opens them: in chat, while the message box is set to Room, and on the card of the room you are in. Everyone in the room gets a line in chat and sees a bubble by your name.',
+      'Everyone in the party still standing does a victory pose after a win. Where there are poses to pick from, Hero, then Stats, then Look has them. A change shows from your next fight.',
+      'Settings, then Player Options, then Emotes and poses turns the bubbles and moves off on your device. The lines in chat stay.',
+    ],
+  },
+  {
     id: 'market',
     title: 'The Market',
     body: [
