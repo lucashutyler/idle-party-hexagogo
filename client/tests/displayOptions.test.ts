@@ -5,6 +5,7 @@ import { CombatFx } from '../src/combat/CombatFx';
 import type { GameClient } from '../src/network/GameClient';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 import { savedDamageNumbers, setDamageNumbers } from '../src/ui/damageNumbers';
+import { applyGearEffects, savedGearEffects, setGearEffects } from '../src/ui/gearEffects';
 import { setReducedMotionOverride } from '../src/ui/motion';
 
 const AT = { x: 10, y: 10, w: 20, h: 20 };
@@ -48,6 +49,24 @@ describe('damage numbers', () => {
     choose('numbers', 'on');
     fx.number('c', AT, 5, 'shield');
     expect(fx.liveFloaters).toBe(3);
+  });
+});
+
+describe('gear effects', () => {
+  const root = () => document.documentElement.dataset.gearEffects;
+  beforeEach(() => localStorage.clear());
+  afterEach(() => setGearEffects('on'));
+
+  it('are on unless turned off in Player Options, which is remembered', () => {
+    expect(savedGearEffects()).toBe('on');
+    openOptions();
+    choose('gear-effects', 'off');
+    expect([savedGearEffects(), root()]).toEqual(['off', 'off']);
+    delete document.documentElement.dataset.gearEffects;
+    applyGearEffects();
+    expect(root()).toBe('off');
+    choose('gear-effects', 'on');
+    expect([savedGearEffects(), root()]).toEqual(['on', undefined]);
   });
 });
 

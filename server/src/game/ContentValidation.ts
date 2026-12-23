@@ -36,6 +36,7 @@ import {
   isWaypointCost,
   suggestTierFromHp,
   migrateLegacySet,
+  setLooksProblems,
   migrateLegacySkill,
   objectiveStage,
   questStageCount,
@@ -738,7 +739,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`Set '${set.id}' itemIds references unknown item '${itemId}' (index ${index}).`);
       }
     });
-    problems.push(...setElementResistProblems(set));
+    problems.push(...setElementResistProblems(set), ...setLooksProblems(set));
     set.breakpoints.forEach((bp, bpIndex) => {
       for (const problem of statusResistProblems(bp.bonuses)) problems.push(`Set '${set.id}' breakpoint ${bpIndex} ${problem}`);
       (bp.bonuses.grantedSkillIds ?? []).forEach((skillId, skillIndex) => {

@@ -19,13 +19,15 @@ import {
   THEME_COLORS,
   activeGuildLevels,
   guildPointsAt,
+  isFaintSetLook,
+  isSetLook,
   isSoldCosmetic,
   themeProblems,
   activeEconomy,
   itemSellValue,
   salePercent,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -46,10 +48,16 @@ const MAX_SCENES_PER_MOMENT = 2;
 /** Of 255, on every channel of every colour. */
 const LOOKALIKE_STEP = 10;
 
-/** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. `liveTypes` shows which looks a deploy would lose. */
-export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Readonly<Record<string, TileTypeDefinition>> = {}): Promise<ContentAdvice[]> {
+/** The live entries that show which looks a deploy would lose. */
+export interface LiveLooks {
+  getAllTileTypes(): Readonly<Record<string, TileTypeDefinition>>;
+  getAllSets(): Readonly<Record<string, SetDefinition>>;
+}
+
+/** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
+export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLooks): Promise<ContentAdvice[]> {
   const { monsters, items, zones, world } = snapshot;
-  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [], skills = [] } = snapshot;
+  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [], skills = [], sets = [] } = snapshot;
   const cutscenes = (snapshot.cutscenes ?? []).filter(c => cutsceneProblems(c).length === 0);
   const advice: ContentAdvice[] = [];
   const add = (rule: string, type: ContentSection, title: string, entries: readonly { id: string }[]): void => {
@@ -124,12 +132,18 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
   add('cutscene-crowded', 'cutscenes', `More than ${MAX_SCENES_PER_MOMENT} cutscenes on one moment, so they play one after another`, crowdedCutscenes(cutscenes));
 
   const { tileTypes = [] } = snapshot;
+  const liveTypes = live?.getAllTileTypes();
   add('tile-look-ground', 'tileTypes', 'Tile types whose map look has a ground that isn\'t a field, or takes a field that has a ground of its own', withOddGround(tileTypes));
   add('tile-type-look-lost', 'tileTypes', 'Tile types that have a map look live and none in this version, so deploying it takes the look away',
-    tileTypes.filter(type => type.look === undefined && liveTypes[type.id]?.look !== undefined));
+    tileTypes.filter(type => type.look === undefined && liveTypes?.[type.id]?.look !== undefined));
 
   const sold = new Set(shops.filter(s => placedShops.has(s.id)).flatMap(s => (s.cosmetics ?? []).map(line => line.cosmeticId)));
   add('cosmetic-unsold', 'cosmetics', 'Dyes and companions no shop in a room sells', (snapshot.cosmetics ?? []).filter(c => isSoldCosmetic(c) && !sold.has(c.id)));
+
+  const liveSets = live?.getAllSets();
+  add('set-look-faint', 'sets', 'Sets with a look whose colour is too dark to show on a card', sets.filter(s => looksOf(s).some(isFaintSetLook)));
+  add('set-look-lost', 'sets', 'Sets that have a look live and none in this version, so deploying it takes the look away',
+    sets.filter(s => looksOf(s).length === 0 && looksOf(liveSets?.[s.id]).length > 0));
 
   add('theme-lookalike', 'themes', 'Themes whose colours are nearly the same as another\'s', lookalikeThemes(snapshot.themes ?? []));
 
@@ -165,6 +179,11 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
   add('lore-unreachable', 'lore', 'Lore pages no player can find: nothing they hang on can happen', lore.filter(page => !page.triggers.some(canHappen)));
   add('lore-same-order', 'lore', 'Lore pages with the same place in the same series', sharedPlaces(lore));
   return advice;
+}
+
+/** Tolerates a set from before tiers, which has no looks. */
+function looksOf(set: SetDefinition | undefined): SetLook[] {
+  return (set?.breakpoints ?? []).flatMap(({ look }) => (isSetLook(look) ? [look] : []));
 }
 
 function lookalikeThemes(themes: readonly ThemeDefinition[]): ThemeDefinition[] {

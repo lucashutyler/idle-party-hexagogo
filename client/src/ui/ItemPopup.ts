@@ -1,5 +1,5 @@
 import type { ItemDefinition, SetDefinition, SkillDefinition } from '@idle-party-rpg/shared';
-import { getItemEffectText, getSetsForItem, getSetBonusText, getSetDisplayName, getActiveBreakpoint, canClassEquipItem, baseItemId, describeSalvage, describeVariant } from '@idle-party-rpg/shared';
+import { getItemEffectText, getSetsForItem, getSetTierText, getSetDisplayName, getActiveBreakpoint, canClassEquipItem, baseItemId, describeSalvage, describeVariant } from '@idle-party-rpg/shared';
 import { RARITY_COLORS, SLOT_LABELS, SHINY_RARITIES, getItemInitials, escapeHtml } from './ItemIcon';
 import { artworkUrl, renderTrackedImg } from './assets';
 import { bringToFront, release } from './ModalStack';
@@ -148,7 +148,7 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
       const isUnlocked = bp.piecesRequired <= equippedCount;
       const className = isActive ? 'active' : isUnlocked ? 'unlocked' : '';
       const prefix = isActive ? '&#9656; ' : isUnlocked ? '&#10003; ' : '&#9744; ';
-      return `<div class="item-popup-set-bp ${className}">${prefix}${bp.piecesRequired}pc: ${escapeHtml(getSetBonusText(bp.bonuses, options?.skills))}</div>`;
+      return `<div class="item-popup-set-bp ${className}">${prefix}${bp.piecesRequired}pc: ${escapeHtml(getSetTierText(bp, options?.skills))}</div>`;
     }).join('');
 
     const headerName = escapeHtml(getSetDisplayName(set));

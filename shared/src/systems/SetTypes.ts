@@ -7,6 +7,7 @@ import { ELEMENT_RESIST_FIELDS, elementResistTexts } from './Elements.js';
 import type { ElementResistBonuses } from './Elements.js';
 import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
 import type { StatusResistBonuses } from './StatusResist.js';
+import type { SetLook } from './SetLooks.js';
 
 // --- Types ---
 
@@ -45,6 +46,8 @@ export interface SetBonuses extends StatusResistBonuses, ElementResistBonuses {
 export interface SetBreakpoint {
   piecesRequired: number;
   bonuses: SetBonuses;
+  /** Shown on the wearer's portrait. No part of a fight reads it. */
+  look?: SetLook;
 }
 
 export interface SetDefinition {
@@ -95,7 +98,7 @@ export function normalizeBreakpoints(breakpoints: SetBreakpoint[], itemCount: nu
     const pieces = Math.max(1, Math.min(itemCount || 1, Math.floor(bp.piecesRequired)));
     if (seen.has(pieces)) continue;
     seen.add(pieces);
-    result.push({ piecesRequired: pieces, bonuses: { ...bp.bonuses } });
+    result.push({ piecesRequired: pieces, bonuses: { ...bp.bonuses }, ...(bp.look != null && { look: { ...bp.look } }) });
   }
   result.sort((a, b) => a.piecesRequired - b.piecesRequired);
   return result;
@@ -152,6 +155,19 @@ export function findSetConflicts(
   return errors;
 }
 
+/** The sets this class can activate that it wears pieces of, with how many. Enhanced copies count as their base item. */
+export function wornSets(
+  equipment: Record<string, string | null>,
+  sets: Record<string, SetDefinition>,
+  className?: string | null,
+): { set: SetDefinition; count: number }[] {
+  const worn = new Set(Object.values(equipment).flatMap(itemId => (itemId ? [baseItemId(itemId)] : [])));
+  return Object.values(sets)
+    .filter(set => setAppliesToClass(set, className))
+    .map(set => ({ set, count: set.itemIds.filter(id => worn.has(id)).length }))
+    .filter(({ count }) => count > 0);
+}
+
 // --- Set bonus computation ---
 
 /**
@@ -168,11 +184,6 @@ export function computeActiveSetBonuses(
   sets: Record<string, SetDefinition>,
   className?: string | null,
 ): { activeSetIds: string[]; bonuses: SetBonuses } {
-  const equippedItemIds = new Set<string>();
-  for (const itemId of Object.values(equipment)) {
-    if (itemId) equippedItemIds.add(baseItemId(itemId));
-  }
-
   const activeSetIds: string[] = [];
   const combined: Required<Omit<SetBonuses, keyof ElementResistBonuses>> & ElementResistBonuses = {
     cooldownReduction: 0,
@@ -191,16 +202,7 @@ export function computeActiveSetBonuses(
     grantedSkillIds: [],
   };
 
-  for (const set of Object.values(sets)) {
-    if (set.itemIds.length === 0) continue;
-    if (!setAppliesToClass(set, className)) continue;
-
-    let count = 0;
-    for (const id of set.itemIds) {
-      if (equippedItemIds.has(id)) count++;
-    }
-    if (count === 0) continue;
-
+  for (const { set, count } of wornSets(equipment, sets, className)) {
     const bp = getActiveBreakpoint(set, count);
     if (!bp) continue;
 
@@ -354,6 +356,8 @@ function cooldownReductionText(reduction: number, skills: Record<string, SkillDe
   return `-${Math.round(reduction * COMBAT_PACE.clock * 10) / 10}s skill charge`;
 }
 
+export const NO_SET_BONUS = 'No bonus';
+
 /**
  * Get a human-readable description of set bonuses.
  * Pass a `skills` record to render 'Grants skill: <name>' parts for
@@ -381,7 +385,7 @@ export function getSetBonusText(bonuses: SetBonuses, skills?: Record<string, Ski
       parts.push(`Grants skill: ${skills?.[skillId]?.name ?? skillId}`);
     }
   }
-  return parts.join(', ') || 'No bonus';
+  return parts.join(', ') || NO_SET_BONUS;
 }
 
 /**

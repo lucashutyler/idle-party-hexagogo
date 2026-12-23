@@ -24,7 +24,7 @@ const WOLF = {
 const RAT = { id: 'rat', name: 'Rat', hp: 1, damage: 1, damageType: 'physical', xp: 1, goldMin: 1, goldMax: 1 };
 const RING = { id: 'ring', name: 'Ember Ring', rarity: 'common', equipSlot: 'ring', ...RESISTS };
 const DRAUGHT = { id: 'draught', name: 'Draught', rarity: 'common', consumable: true, elixir: { durationMinutes: 5, bonuses: RESISTS } };
-const SET = { id: 'set', name: 'Ember Set', itemIds: ['ring'], breakpoints: [{ piecesRequired: 1, bonuses: RESISTS }] };
+const SET = { id: 'set', name: 'Ember Set', itemIds: ['ring'], breakpoints: [{ piecesRequired: 1, bonuses: RESISTS, look: { effect: 'embers', color: '#ff8a3d', color2: '#ffd27a', name: 'Ember Aura' } }] };
 const HIRE = { id: 'hire', name: 'Ash', className: 'Mage', level: 3, maxHp: 9, baseDamage: 2, damageType: 'fire', skillIds: [], emoji: '🔥' };
 const BOLT = {
   id: 'bolt', name: 'Frostbolt', description: '', className: 'Mage', type: 'active', unlockLevel: 1, sortOrder: 0, charge: 2, recovery: 1,
@@ -110,6 +110,25 @@ describe('opening an entry with elements and saving it changes nothing', () => {
     ['skill', () => new SkillsTab(), 'bolt', '#skf-save', BOLT],
   ])('%s', async (_, tab, id, button, entry) => {
     expect(await save(open(tab(), id), button)).toEqual(entry);
+  });
+});
+
+describe('the look of a set tier', () => {
+  const tiers = (entry: Record<string, unknown>) => entry.breakpoints as { look?: object }[];
+
+  it('is shown while it is picked, and saved', async () => {
+    const modal = open(new SetsTab(), 'set');
+    set(modal, '.sf-look-effect', 'frost');
+    set(modal, '.sf-look-color', '#8fd8ff');
+    expect(modal.querySelector('.set-look')!.getAttribute('data-effect')).toBe('frost');
+    expect(modal.querySelector('.sf-look-about')!.textContent).toContain('crystals');
+    expect(tiers(await save(modal, '#sf-save'))[0].look).toEqual({ effect: 'frost', color: '#8fd8ff', color2: '#ffd27a', name: 'Ember Aura' });
+  });
+
+  it('is gone from the tier when None is picked', async () => {
+    const modal = open(new SetsTab(), 'set');
+    set(modal, '.sf-look-effect', '');
+    expect(tiers(await save(modal, '#sf-save'))[0]).not.toHaveProperty('look');
   });
 });
 

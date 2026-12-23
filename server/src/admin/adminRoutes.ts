@@ -13,7 +13,7 @@ import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
-  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
+  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
@@ -1020,9 +1020,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     const set = migrateLegacySet(raw);
-    const resistProblems = setElementResistProblems(set);
-    if (resistProblems.length > 0) {
-      res.status(400).json({ error: resistProblems.join(' ') });
+    const setProblems = [...setElementResistProblems(set), ...setLooksProblems(set)];
+    if (setProblems.length > 0) {
+      res.status(400).json({ error: setProblems.join(' ') });
       return;
     }
     // Collect every skill this set's breakpoints grant (validated against the target store below)

@@ -416,7 +416,7 @@ export type {
 
 // Cosmetics
 export {
-  COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,
+  COSMETIC_KINDS, COSMETIC_KIND_INFO, isHexColor, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,
   cosmeticProblems, cosmeticCountProblem, isCosmeticKind, isSoldCosmetic, lookOf, wornNames,
 } from './systems/CosmeticTypes.js';
 export type {
@@ -790,6 +790,10 @@ export type {
   SetBreakpoint,
   SetDefinition,
 } from './systems/SetTypes.js';
+export {
+  MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO, activeSetLook, getSetTierText, isFaintSetLook, isSetLook, setLookName, setLookProblems, setLooksProblems,
+} from './systems/SetLooks.js';
+export type { SetEffect, SetEffectInfo, SetLook } from './systems/SetLooks.js';
 
 // Shop types
 export type {

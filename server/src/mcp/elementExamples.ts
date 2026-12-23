@@ -43,7 +43,11 @@ export const SET_EXAMPLE: SetDefinition = {
   id: 'example_winter_set',
   name: 'Example Winter Set',
   itemIds: ['example_furred_cloak'],
-  breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 5, coldResistPercent: 4 } }],
+  breakpoints: [{
+    piecesRequired: 1,
+    bonuses: { flatHp: 5, coldResistPercent: 4 },
+    look: { effect: 'frost', color: '#8fd8ff', color2: '#ffffff', name: 'Example Rime' },
+  }],
 };
 
 export const HENCHMAN_EXAMPLE: HenchmanDefinition = {

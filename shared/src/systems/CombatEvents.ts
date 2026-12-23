@@ -1,6 +1,7 @@
 import type { DamageType } from './CharacterStats.js';
 import type { MonsterLevelSource, MonsterTier } from './MonsterTypes.js';
 import type { GridShape } from './GridShape.js';
+import type { SetLook } from './SetLooks.js';
 import type { SkillCardType, SkillTrigger } from './SkillTypes.js';
 
 export type CombatSide = 'player' | 'monster';
@@ -132,6 +133,8 @@ export interface ClientCombatUnit {
   tier?: MonsterTier;
   /** Monsters with an enrage clock; present in every snapshot. */
   enrage?: ClientCombatEnrage;
+  /** Real players only, on full snapshots. The engine never sets it: the server adds it afterwards. */
+  setLook?: SetLook;
 }
 
 /** Static unit fields (name, id, className, …, skill names/types) are present only when `full`. */

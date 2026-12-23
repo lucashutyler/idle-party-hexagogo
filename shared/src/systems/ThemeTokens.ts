@@ -57,6 +57,11 @@ function contrast(a: Rgb, b: Rgb): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/** Of two `#rrggbb` colours, as WCAG measures it. */
+export function hexContrast(a: string, b: string): number {
+  return contrast(parse(a), parse(b));
+}
+
 /** The colour, lightened within its own hue by at most `lift` of luminance. */
 function lighten(color: Rgb, lift: number): Rgb {
   const target = luminance(color) + lift;

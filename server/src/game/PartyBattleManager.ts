@@ -129,6 +129,8 @@ import type { FullClear } from './DungeonRecords.js';
 import type { CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
+import { gatherLooks, withLooks } from './CombatLooks.js';
+import type { CombatLooks } from './CombatLooks.js';
 import { renameFields, renameInSet, renameMapKey } from './UsernameKeyed.js';
 
 export type { DungeonRunState } from '@idle-party-rpg/shared';
@@ -295,6 +297,8 @@ interface PartyBattleEntry {
   battle?: OverworldBattle;
   /** What the current fight pays by, in a dungeon too. */
   fightConditions?: FightConditions;
+  /** Taken when the current fight began, as its stats were. */
+  looks?: CombatLooks;
   /** No auto-retreat while the party stays in this room. */
   retreatHold?: { tileId: string };
   pendingRetreat?: PendingRetreat;
@@ -506,7 +510,7 @@ export class PartyBattleManager {
           }
         },
         onCombatFlush: (flush) => {
-          this.deliverCombat(members, flush);
+          this.deliverCombat(members, flush, this.entries.get(partyId)?.looks);
           this.noteRunDamage(partyId, flush);
           this.watchLiveForecastTriggers(partyId, flush);
         },
@@ -786,14 +790,15 @@ export class PartyBattleManager {
 
   /** A full-snapshot combat message for a (re)connecting socket, or null when no fight is live. A viewer passes `flush: false`: flushing sends to the players. */
   buildCombatResync(partyId: string, { flush = true }: { flush?: boolean } = {}): ServerCombatMessage | null {
-    const timer = this.entries.get(partyId)?.battleTimer;
+    const entry = this.entries.get(partyId);
+    const timer = entry?.battleTimer;
     const combat = timer?.currentCombat;
     if (!timer || !combat || !timer.isLive) return null;
     if (flush) timer.flushPending();
     return {
       type: 'combat',
       battleId: timer.battleId,
-      snapshot: buildClientCombatSnapshot(combat, timer.battleId, true),
+      snapshot: withLooks(buildClientCombatSnapshot(combat, timer.battleId, true), entry.looks),
       events: [],
       log: timer.recentLog,
       logKinds: timer.recentLogKinds,
@@ -1445,7 +1450,7 @@ export class PartyBattleManager {
       ...(timer.autoRunWalking ? { autoRunWalking: true } : {}),
       ...(autoRunLeaveMs !== undefined ? { autoRunLeaveMs } : {}),
       ...(timer.isRecovering ? { recovering: true } : {}),
-      combat: combat ? buildClientCombatSnapshot(combat, timer.battleId, true) : undefined,
+      combat: combat ? withLooks(buildClientCombatSnapshot(combat, timer.battleId, true), entry.looks) : undefined,
     };
   }
 
@@ -1659,6 +1664,7 @@ export class PartyBattleManager {
     const floor = this.currentDungeonFloor(entry);
     const roster = this.buildPartyCombatants(partyId);
     const players = entry.dungeonRun ? roster.filter(p => !p.isHenchman) : roster;
+    entry.looks = gatherLooks(players, username => this.getSession(username)?.getSetLook());
     const zone = entry.serverParty.tile.zone;
     entry.battle = undefined;
     const conditions = this.conditions();
@@ -1936,7 +1942,7 @@ export class PartyBattleManager {
     noteDamage(run.damage, events, ref => (ref.side === 'player' ? seats.get(ref.pos) : undefined));
   }
 
-  private deliverCombat(members: ReadonlySet<string>, flush: CombatFlush): void {
+  private deliverCombat(members: ReadonlySet<string>, flush: CombatFlush, looks: CombatLooks | undefined): void {
     const recipients: string[] = [];
     for (const m of members) {
       if (this.delivery.isWatching(m)) recipients.push(m);
@@ -1951,7 +1957,7 @@ export class PartyBattleManager {
       logKinds: flush.logKinds,
     };
     if (flush.snapshot) {
-      message.snapshot = buildClientCombatSnapshot(flush.combat, flush.battleId, flush.snapshot === 'full');
+      message.snapshot = withLooks(buildClientCombatSnapshot(flush.combat, flush.battleId, flush.snapshot === 'full'), looks);
     }
     const payload = JSON.stringify(message);
     const opts: CombatSendOptions = { droppable: flush.snapshot !== 'full' };
