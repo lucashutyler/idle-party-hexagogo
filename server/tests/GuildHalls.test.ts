@@ -318,6 +318,22 @@ describe('losing the right to a hall', () => {
     expectMovedOut(w, 'ann', 'bea');
   });
 
+  it('takes the party to its owner\'s town only once every member has found it', async () => {
+    const w = await hallWorld({ gates: { ridge: { minLevel: 50 } } });
+    party(w, 'ann', 'abe');
+    vi.spyOn(w.sessions.ann, 'getPortalRoomId').mockReturnValue(ROOM.summit);
+    w.sessions.ann.forceUnlockTileArea(tileAt(w.grids, 'summit'));
+    w.placeParty('ann', 'camp');
+    expect(w.pm.kickGuildMember('ann', 'abe')).toBeNull();
+    expectMovedOut(w, 'ann', 'abe');
+    expect(w.sessions.abe.isTileIdUnlocked(ROOM.summit)).toBe(false);
+
+    w.sessions.abe.forceUnlockTileArea(tileAt(w.grids, 'summit'));
+    w.placeParty('ann', 'camp');
+    w.pm.settleGuildHalls();
+    expect(w.roomOf('abe')).toBe(ROOM.summit);
+  });
+
   it('puts an ally who leaves the party in their own guild\'s copy', async () => {
     const w = await hallWorld();
     ally(w);

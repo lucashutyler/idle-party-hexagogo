@@ -56,7 +56,6 @@ import type { WorldView } from '../ui/WorldView';
 import type { InnWindow } from '../ui/InnWindow';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
 import { metMonsterNames } from '../ui/metMonsters';
-import type { MonsterRoom } from '../ui/metMonsters';
 import { showMapToast } from '../ui/MapToast';
 import { CURSOR_KEYS, nextRoom } from '../ui/mapCursor';
 import type { CursorDirection } from '../ui/mapCursor';
@@ -879,7 +878,7 @@ export class MapScreen implements Screen {
     this.unsubscribeCodex?.();
     this.unsubscribeCodex = this.gameClient.onCodex((codex) => {
       const shown = this.roomView?.roomId ? this.worldCache.getTileByGuid(this.roomView.roomId) : undefined;
-      if (shown) this.roomView!.updateMetMonsters(shown.id, metMonsterNames(shown, codex));
+      if (shown) this.roomView!.updateMetMonsters(shown.id, metMonsterNames(shown, codex, this.isHall(shown)));
     });
     this.roomStatus = new RoomStatusPanel(
       this.container,
@@ -1196,13 +1195,13 @@ export class MapScreen implements Screen {
   }
 
   /** Asks for the Codex when there is none yet or it may have aged; what is cached answers meanwhile. */
-  private monstersMetIn(room: MonsterRoom): string[] | null {
+  private monstersMetIn(room: WorldTileDefinition): string[] | null {
     const now = Date.now();
     if (!this.gameClient.lastCodex || this.codexAskedAt === null || now - this.codexAskedAt >= CODEX_REFRESH_MS) {
       this.codexAskedAt = now;
       this.gameClient.requestCodex();
     }
-    return metMonsterNames(room, this.gameClient.lastCodex);
+    return metMonsterNames(room, this.gameClient.lastCodex, this.isHall(room));
   }
 
   private openCurrentRoom(): void {

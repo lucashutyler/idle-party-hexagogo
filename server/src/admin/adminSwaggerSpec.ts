@@ -2208,7 +2208,7 @@ export const adminSwaggerSpec = {
         },
         responses: {
           200: { description: 'Start tile updated' },
-          400: { description: 'Tile not found or not traversable' },
+          400: { description: 'Tile not found, not traversable or, in live content, a guild hall' },
         },
       },
     },

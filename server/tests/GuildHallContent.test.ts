@@ -91,10 +91,15 @@ describe('through the MCP server', () => {
     const broken = await snapshot();
     const hall = broken.world.tiles.find(t => t.col === SPOT.col && t.row === SPOT.row)!;
     expect((await problems()).filter(p => p.includes('guild hall'))).toEqual([]);
-    Object.assign(hall, { shopId: 's', npcId: 'n', dungeonId: 'd', waypoint: { name: 'W' }, inn: { open: true }, defendable: true });
+    Object.assign(hall, { shopId: 's', npcId: 'n', dungeonId: 'd', waypoint: { name: 'W' }, inn: { open: true }, defendable: true, harvest: { loot: [] } });
+    const { id: _id, ...second } = hall;
+    broken.world.maps.push({ id: 'annex', name: 'Annex', startTile: { col: 0, row: 0 } });
+    broken.world.tiles.push({ ...second, id: 'annex-hall', mapId: 'annex', col: 0, row: 0 });
+    broken.bossSchedules = [{ id: 'warden', name: 'Warden', description: 'A test.', tileId: hall.id, encounterId: 'none', schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 } }] as never;
     await server.loop.versionStore.saveSnapshot(versionId, broken);
     const found = (await problems()).filter(p => p.includes('is a guild hall')).join('\n');
-    for (const what of ['have a shop', 'have an NPC', 'be a dungeon entrance', 'be a waypoint', 'be an inn', 'guilds fight over']) expect(found).toContain(what);
+    expect((await problems()).join('\n')).toMatch(/Warden.*which is a guild hall/i);
+    for (const what of ['have a harvest node', "be its map's start room", 'have a shop', 'have an NPC', 'be a dungeon entrance', 'be a waypoint', 'be an inn', 'guilds fight over']) expect(found).toContain(what);
   });
 
   it('validate_draft refuses a hall where players start', async () => {
@@ -124,6 +129,48 @@ describe('over REST', () => {
     const { id: _id, guildHall: _hall, ...plain } = HALL;
     expect(await put(plain)).toBe(200);
     expect(server.loop.contentStore.getTileType(HALL.id)?.guildHall).toBeUndefined();
+  });
+});
+
+describe('live edits that would put a hall where none may be', () => {
+  const live = () => server.loop.contentStore;
+  const typeOfStart = () => {
+    const { startTile, defaultMapId, tiles } = live().getWorld();
+    return live().getTileType(tiles.find(t => t.mapId === defaultMapId && t.col === startTile.col && t.row === startTile.row)!.type)!;
+  };
+  const TYPE = { ...HALL, id: 'live_hall', guildHall: undefined };
+  const at = (row: number) => ({ mapId: room.mapId, col: 95, row, type: TYPE.id, zone: room.zone, name: `Annex ${row}` });
+
+  const rows = [90, 91, 92, 93, 94, 95, 96];
+
+  afterAll(async () => {
+    for (const row of rows) await live().deleteTile(room.mapId, 95, row);
+    await live().deleteTileType(TYPE.id);
+    expect(live().getTileType(TYPE.id)).toBeUndefined();
+  });
+
+  it('refuses to turn a type into halls while its rooms hold what a hall may not', async () => {
+    const put = (body: object) => server.call('PUT', `/tile-types/${TYPE.id}`, body);
+    expect((await put(TYPE)).status).toBe(200);
+    for (const row of rows) expect((await server.call('PUT', '/world/tile', { ...at(row), waypoint: { cost: 0 } })).status).toBe(200);
+    const refused = await put({ ...TYPE, guildHall: true });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toContain("Room 'Annex 90' is a guild hall, so it can't be a waypoint.");
+    expect(refused.body.error).toContain('And 2 more like this.');
+    expect(live().getTileType(TYPE.id)?.guildHall).toBeUndefined();
+    for (const row of rows) await server.call('PUT', '/world/tile', at(row));
+    expect((await put({ ...TYPE, guildHall: true })).status).toBe(200);
+  });
+
+  it('refuses a hall as a start room, from either side', async () => {
+    const start = typeOfStart();
+    const refused = await server.call('PUT', `/tile-types/${start.id}`, { ...start, guildHall: true });
+    expect(refused.status).toBe(400);
+    expect(live().getTileType(start.id)?.guildHall).toBeUndefined();
+    const before = { ...live().getWorld().startTile };
+    const moved = await server.call('PUT', '/world/start-tile', { col: 95, row: 90 });
+    expect(moved).toMatchObject({ status: 400, body: { error: "Start tile can't be a guild hall." } });
+    expect(live().getWorld().startTile).toEqual(before);
   });
 });
 
@@ -186,6 +233,34 @@ describe('in versions', () => {
     const advice = await findContentAdvice(await snapshot());
     const { id } = await readRoom();
     expect(advice.find(a => a.rule === 'hall-cut-off')?.ids).toEqual([id]);
-    expect(advice.find(a => a.rule === 'guild-gate-no-levels')?.ids).toEqual([id]);
+    expect(advice.find(a => a.rule === 'guild-gate-too-high')?.ids).toEqual([id]);
+  });
+
+  it('points out a guild level above the last one, and not one a guild can reach', async () => {
+    await upsertType();
+    const levels = { killXp: { trash: 1 }, clearXp: 1, memberDailyCap: 100, levels: [{ xp: 100 }], perks: [] };
+    await use('set_game_rules', { versionId, patch: { guildLevels: levels } });
+    const tooHigh = async (minGuildLevel: number) => {
+      await upsertRoom({ entryRequirements: { minGuildLevel } });
+      return (await findContentAdvice(await snapshot())).find(a => a.rule === 'guild-gate-too-high');
+    };
+    expect(await tooHigh(2)).toBeUndefined();
+    expect(await tooHigh(3)).toMatchObject({ ids: [(await readRoom()).id], title: expect.stringContaining('above 2') });
+  });
+
+  it('advises on dummies: no drops is right in a hall, passive ones alone are not', async () => {
+    await upsertType();
+    await upsertRoom({ encounterTable: [{ encounterId: 'e_dummy', weight: 1 }, { encounterId: 'e_posts', weight: 1 }] });
+    const content = await snapshot();
+    const [some] = content.monsters;
+    const dummy = { ...some, damage: 0, xp: 0, goldMin: 0, goldMax: 0, drops: [], passive: undefined };
+    content.monsters.push({ ...dummy, id: 'dummy' }, { ...dummy, id: 'post', passive: true });
+    const encounter = (id: string, ...ids: string[]) => ({ id, name: id, type: 'random', monsterPool: ids.map(monsterId => ({ monsterId, min: 1, max: 1 })), roomMax: 1 });
+    content.encounters!.push(encounter('e_dummy', 'dummy', 'post') as never, encounter('e_posts', 'post') as never);
+    const idsOf = async (rule: string) => (await findContentAdvice(content)).find(a => a.rule === rule)?.ids ?? [];
+    expect(await idsOf('hall-encounter-passive')).toEqual(['e_posts']);
+    for (const rule of ['monster-no-drops', 'hall-monster-pays', 'hall-monster-fights']) expect(await idsOf(rule)).not.toContain('dummy');
+    content.zones.find(z => z.id !== room.zone && content.world.tiles.some(t => t.zone === z.id && !t.encounterTable?.length))!.encounterTable.push({ encounterId: 'e_dummy', weight: 1 });
+    expect(await idsOf('monster-no-drops')).toContain('dummy');
   });
 });

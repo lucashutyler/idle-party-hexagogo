@@ -1211,6 +1211,11 @@ export class PartyBattleManager {
     return byMember;
   }
 
+  hasPartyFound(partyId: string, tileId: string): boolean {
+    const members = this.getMembers(partyId);
+    return !!members && this.foundByAll(members, tileId);
+  }
+
   /** Whether every member, offline ones included, has found the room: a party walks into fog only by winning first. */
   private foundByAll(members: ReadonlySet<string>, tileId: string): boolean {
     for (const m of members) {

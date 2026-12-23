@@ -2500,7 +2500,7 @@ export class PlayerManager {
     const fromMapId = this.partyBattles.getMapId(partyId);
     const owner = this.parties.getParty(partyId)?.members.find(m => m.role === 'owner')?.username;
     const townId = owner ? this.sessions.get(owner)?.getPortalRoomId() : undefined;
-    const town = this.enterableRoom(partyId, townId);
+    const town = this.knownEnterableRoom(partyId, townId);
     const { defaultMapId } = this.content.getWorld();
     const to = town ?? { tile: this.defaultGrid().getTile(offsetToCube(this.content.getStartTile())), mapId: defaultMapId };
     if (!from || !fromMapId || !to.tile || to.tile.id === from.id) return;
@@ -2511,10 +2511,11 @@ export class PlayerManager {
     this.rosters.invalidate();
   }
 
-  private enterableRoom(partyId: string, roomId: string | undefined): { tile: HexTile; mapId: string } | null {
+  private knownEnterableRoom(partyId: string, roomId: string | undefined): { tile: HexTile; mapId: string } | null {
     const mapId = roomId ? this.content.getTileById(roomId)?.mapId : undefined;
     const tile = roomId && mapId ? this.grids.get(mapId)?.getTileById(roomId) : undefined;
-    return tile && mapId && !this.partyBattles.checkPartyRoomEntry(partyId, tile) ? { tile, mapId } : null;
+    if (!tile || !mapId || !this.partyBattles.hasPartyFound(partyId, tile.id)) return null;
+    return this.partyBattles.checkPartyRoomEntry(partyId, tile) ? null : { tile, mapId };
   }
 
   private rosterSnapshot(): RosterSnapshot {

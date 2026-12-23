@@ -28,7 +28,7 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
-import { isGuildHall } from '../game/GuildHalls.js';
+import { hallTypeRoomProblems, isGuildHall } from '../game/GuildHalls.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
 import { arenaProblemsIn } from '../game/ArenaContent.js';
@@ -2116,6 +2116,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const content = getContentStore();
       const locked = lockedByStandingProblem({ tileTypes: [def] }, Object.values(content.getAllQuests()));
       if (locked) { res.status(400).json({ error: locked }); return; }
+      const roomProblems = def.guildHall ? hallTypeRoomProblems(content, tileTypeId) : [];
+      if (roomProblems.length > 0) { res.status(400).json({ error: roomProblems.join(' ') }); return; }
       const wasHall = isGuildHall(content, { type: tileTypeId });
       await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
       if (wasHall !== isGuildHall(content, { type: tileTypeId })) rebuildGrid();

@@ -8,8 +8,8 @@ export type MonsterRoom = Pick<WorldTileDefinition, 'id' | 'zone' | 'encounterTa
 
 let indexed: { codex: ServerCodexMessage; byTable: Map<string, string[]> } | null = null;
 
-/** Names of the monsters this player has met where the room's fights are rolled; null until the Codex has arrived. */
-export function metMonsterNames(room: MonsterRoom, codex: ServerCodexMessage | null): string[] | null {
+/** Names of the monsters this player has met where the room's fights are rolled; null until the Codex has arrived, and for a guild hall with none, since training is never recorded. */
+export function metMonsterNames(room: MonsterRoom, codex: ServerCodexMessage | null, isGuildHall = false): string[] | null {
   if (!codex) return null;
   if (indexed?.codex !== codex) {
     const names = new Map(codex.monsters.map(m => [m.id, m.name]));
@@ -19,7 +19,8 @@ export function metMonsterNames(room: MonsterRoom, codex: ServerCodexMessage | n
     ]));
     indexed = { codex, byTable };
   }
-  return indexed.byTable.get(codexTableKey(room)) ?? [];
+  const names = indexed.byTable.get(codexTableKey(room)) ?? [];
+  return isGuildHall && names.length === 0 ? null : names;
 }
 
 /** "Rat, Bat, Wolf +2 more". The count covers met monsters only: how many are still unmet stays secret. */

@@ -67,6 +67,7 @@ test('a leader picks a look for the hall and walks in', async ({ page, browser }
   await expect(card.locator('.room-view-hall')).toContainText('Guild level 3');
   await expect(card.locator(`[data-username="${heroName('steward', project.name, retry)}"]`)).toHaveCount(1);
   await expect(card.locator('.room-view-bg')).toHaveAttribute('style', /guild-hall-artwork\/e2e_moonlit/);
+  await expect(card).not.toContainText('Monsters unknown');
   await check(page, 'in the hall', ['.room-view-info']);
   await page.keyboard.press('Escape');
 
