@@ -893,8 +893,9 @@ The 🛏️ chip of the party's room, or its button in RoomView, opens `InnWindo
 `openHomes` (`client/src/ui/openHomes.ts`) loads `HomeWindow` (its own chunk, analytics view `home`) from the 🏠 chip of a room, Hero › Stats › Home (shown once the player has one) and a profile's Visit button. The markup is in `homeView.ts`; the rules are in [`social.md`](social.md) → Homes.
 
 - **The floor** is a CSS grid at the window's full width, so 8 columns are about 36 px each at 320 px. Squares are too small to be the only way: a piece is picked from the list or the floor, then goes where a square is tapped, or one square at a time with the 44 px arrows and **Put it here**. A ghost shows the place, dashed when it doesn't fit. Dragging (`ItemDrag`) is an extra.
-- **In words.** Each piece on the player's own floor is a button with its name and place. A visited floor is hidden from screen readers and followed by a list of what is in it.
-- The window is told of changes by `homes` and `home_view`, and asks again when the party changes rooms or the connection returns. Visitor settings aren't repainted while one of their lists has the focus.
+- **In words.** Each piece on the player's own floor is a button with its name and place. A visited floor is hidden from screen readers and followed by a list of what is in it. While a piece is held, the tools and a hidden status line say its place and whether it fits, and the status line says what was done once the floor shows it.
+- **Focus.** `FloorEditor.paint` repaints both windows. When the control with the focus goes, the focus moves to the piece or its **Place** button, else to the window's body.
+- The window is told of changes by `homes` and `home_view`, and asks again when the party changes rooms or the connection returns. Of the visitor settings, the list with the focus isn't repainted until the focus leaves.
 
 The floor itself is `FloorEditor` (`client/src/ui/FloorEditor.ts`): picking, ghost, arrows and dragging. `HallFloorWindow` (its own chunk, analytics view `guild_hall_floor`) uses it for a guild hall, with the guild bank in place of the bags and the guild's look as the floor's picture; rules in [`social.md`](social.md) → Furnishing the guild hall. It opens from the 🪑 chip of a hall and **Furnish the hall** in the Guild panel.
 

@@ -304,7 +304,7 @@ export class SeasonPanel {
     if (past && pastLadder) return pastSeasonHtml(past, pastLadder);
     const ladder = current?.ladders.find(({ id }) => id === ladderId);
     if (current && ladder) return runningSeasonHtml(current, ladder);
-    if (next) return `${titleHtml(next)}<p class="season-time"></p><p>Its ladders start at zero for everyone. Your character keeps everything it has.</p>`;
+    if (next) return `${titleHtml(next)}<p class="season-time"></p><p>Its ladders start afresh for everyone. Your character keeps everything it has.</p>`;
     return '<div class="ui-empty">There is no season now.</div>';
   }
 }

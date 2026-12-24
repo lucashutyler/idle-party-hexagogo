@@ -14,7 +14,7 @@ Code: `shared/src/systems/ArenaTypes.ts` (types, limits, validation, ratings, pa
 - `tournaments` (at most 5): a schedule as for world events, which is how long teams can enter, `maxTeams` (4, 8, 16 or 32), `roundMinutes` (5 to 60), and `rewards` of titles and badges by `toPlace` (1, 2 or 4).
 - `closed` keeps teams and ratings, and stops rounds, sign-ups and new tournaments.
 
-**Checks.** `arenaProblems` checks an entry by itself, everywhere. `ArenaContent.ts` checks prizes against the cosmetics. An unknown prize is a broken link that can be removed; a dye or companion is refused. A cosmetic that a tournament gives can't be deleted or change into a dye or companion, and an arena with a season ladder can't be deleted. Advice, which blocks nothing: a tournament whose dates have passed, and prizes of tournaments under way that a version lacks. A version without the key keeps the live arenas; `[]` clears them.
+**Checks.** `arenaProblems` checks an entry by itself, everywhere. `ArenaContent.ts` checks prizes against the cosmetics. An unknown prize is a broken link that can be removed; a dye or companion is refused. A cosmetic that a tournament gives can't be deleted or change into a dye or companion, and an arena with a season ladder can't be deleted. Advice, which blocks nothing: a tournament whose dates have passed, and prizes of tournaments under way that a version lacks. A deploy that takes such a prize away says so in its `warnings`. A version without the key keeps the live arenas; `[]` clears them.
 
 **A deleted arena** disappears for players at once. Its teams and ratings stay saved and come back with an arena of the same id. A round that was under way is dropped.
 
@@ -22,7 +22,7 @@ Code: `shared/src/systems/ArenaTypes.ts` (types, limits, validation, ratings, pa
 
 - A team is a fixed set of players in one arena. It holds the rating, so a stranger can't lose anyone theirs. A player is in at most one team of each arena.
 - The party's owner or a leader proposes it (`arena_propose`), with exactly `teamSize` players in the party; hired helpers don't count. Everyone else has to agree (`arena_answer`). One no takes the proposal back, and it lapses after 24 hours. A captain has one proposal in each arena. When another leader proposes the same players meanwhile, that counts as their yes.
-- Two players of whom one has blocked the other can't sign up together. The refusal doesn't say who.
+- Two players of whom one has blocked the other can't sign up together, also when the block comes while the proposal waits. The refusal doesn't say who.
 - Any player in it can withdraw the team. The same players get their old rating back when they sign up again, for 90 days.
 - The captain can copy the party's places in the grid to the team (`arena_use_positions`), only while the party is exactly the team.
 - A team sits out, and its card says why, while a player is suspended, on the staff, without a character, outside the levels or away for more than 7 days, or while it breaks `teamSize` or `maxSameClass`. Being away counts from when they last signed in or left (`lastActiveAt`), or from now for someone who is connected.

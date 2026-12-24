@@ -184,6 +184,7 @@ export class PlayerWatch {
       if (type === 'request_codex') return this.reply(ws, this.sessionOf(username)?.buildCodex());
       if (type === 'request_lore') return this.reply(ws, this.deps.playerManager().buildLorePage(username, msg.loreId));
       if (type === 'request_market') return this.reply(ws, this.deps.playerManager().market.page(username, msg.view === 'mine' ? 'mine' : 'browse', msg.query));
+      if (type === 'request_inn_board') return this.replyOrSay(ws, this.deps.playerManager().buildInnBoard(username), 'party_refused');
       if (type === 'request_season') return this.replyOrSay(ws, this.deps.playerManager().buildSeason(username, { watching: true }), 'season_refused');
       if (type === 'request_arenas') return this.replyOrSay(ws, this.deps.playerManager().buildArenas(username, { watching: true }), 'arena_refused');
       if (type === 'request_arena_match') {
@@ -204,7 +205,7 @@ export class PlayerWatch {
     this.reply(view.ws, { type: 'error', message: VIEW_ONLY_REFUSAL, code: 'view_only' } satisfies ServerErrorMessage);
   }
 
-  private replyOrSay(ws: ViewSocket, answer: object | string, code: 'guild_refused' | 'season_refused' | 'arena_refused' = 'guild_refused'): void {
+  private replyOrSay(ws: ViewSocket, answer: object | string, code: 'guild_refused' | 'season_refused' | 'arena_refused' | 'party_refused' = 'guild_refused'): void {
     this.reply(ws, typeof answer === 'string' ? { type: 'error', message: answer, code } satisfies ServerErrorMessage : answer);
   }
 

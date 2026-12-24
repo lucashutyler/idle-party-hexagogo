@@ -115,6 +115,8 @@ export function mergeZonesInSnapshot(
   const involved = target ? [target, ...absorbed] : absorbed;
   const involvedIds = new Set(involved.map(z => z.id));
 
+  const bare = involved.find(z => !Array.isArray(z.encounterTable));
+  if (bare) return `Zone "${bare.id}" has no encounterTable. Give it one first.`;
   const badMap = mapProblem(snapshot, involvedIds);
   if (badMap) return badMap;
   const badStarter = starterProblem(involved, input.into.starterZone);

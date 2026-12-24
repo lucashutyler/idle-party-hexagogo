@@ -37,6 +37,14 @@ describe('RoomStatusPanel', () => {
     return [...panel.querySelectorAll<HTMLElement>('.room-status-chip')];
   }
 
+  it('keeps focus on a chip when the room changes around it', () => {
+    const status = mount();
+    status.update(makeStatus());
+    chips()[1].focus();
+    status.update(makeStatus({ othersHere: 2 }));
+    expect(document.activeElement).toBe(chips().find(chip => chip.textContent?.includes('General Store')));
+  });
+
   it('starts hidden', () => {
     mount();
     expect(panel.style.display).toBe('none');

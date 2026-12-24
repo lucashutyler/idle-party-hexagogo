@@ -47,6 +47,10 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => document
 const press = (name: string, more = '') => $(`[data-home="${name}"]${more}`).click();
 const text = () => $('.home-modal').textContent!;
 const ghost = () => $('.home-ghost');
+const status = () => $('.home-status').textContent!.trim();
+/** As from the keyboard: the control has the focus when it is pressed. */
+const use = (selector: string) => { $(selector).focus(); $(selector).click(); };
+const focused = () => document.activeElement as HTMLElement;
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => {
@@ -144,15 +148,110 @@ describe('the homes window', () => {
     w.answer(page({ mine: own() }));
     expect(names()).toEqual(['Bo']);
     const select = $<HTMLSelectElement>('#home-visitors');
+    select.focus();
     select.value = 'known';
     select.dispatchEvent(new Event('change', { bubbles: true }));
     expect(w.last()).toEqual({ type: 'set_home_visitors', visitors: 'known' });
     w.answer(page({ mine: own({ visitors: 'known' }) }));
     expect(names()).toEqual(['Bo', 'Cy']);
+    expect(focused()).toBe(select);
+    const invite = $<HTMLSelectElement>('#home-invite');
+    invite.focus();
+    invite.value = 'Cy';
+    w.answer(page({ mine: own({ visitors: 'friends' }) }));
+    expect(focused()).toBe(invite);
+    expect(invite.isConnected).toBe(true);
+    $('.home-body').focus();
+    vi.advanceTimersByTime(1);
+    expect(names()).toEqual(['Bo']);
+    expect($<HTMLSelectElement>('#home-visitors').value).toBe('friends');
+    w.answer(page({ mine: own({ visitors: 'known' }) }));
     press('invite');
     expect(w.last()).toEqual({ type: 'invite_to_home', username: 'Bo' });
     w.answer(page({ mine: own({ visitors: 'nobody' }) }));
     expect(names()).toEqual([]);
+  });
+
+  it('says why nobody can visit a home that no room has', () => {
+    const w = open();
+    w.answer(page({ mine: own({ here: undefined, roomId: undefined, nowhere: true }) }));
+    expect(text()).toContain('No room has this home right now, so nobody can visit.');
+    expect($('[data-home="invite"]')).toBeNull();
+    expect($('#home-visitors')).not.toBeNull();
+    w.answer(page({ mine: own({ here: undefined }) }));
+    expect(text()).not.toContain('No room has this home');
+    expect($('[data-home="invite"]')).not.toBeNull();
+  });
+
+  it('says where a held piece is, whether it fits, and what was done with it', () => {
+    const w = open(stateWith({ stool: 1 }));
+    const [stool, table] = [{ itemId: 'stool', col: 2, row: 0 }, { itemId: 'table', col: 2, row: 1 }];
+    w.answer(page({ mine: own({ placed: [table] }) }));
+    press('pick');
+    expect(status()).toBe('Stool, column 2, row 1. It fits.');
+    expect($('.home-tools').textContent).toContain('It is at column 2, row 1.');
+    press('nudge', '[data-way="left"]');
+    expect(status()).toBe("Stool, column 1, row 1. It doesn't fit there.");
+    expect($('.home-tools').textContent).toContain("It is at column 1, row 1, where it doesn't fit.");
+    const before = $('.home-status').textContent;
+    $('[data-square="0,0"]').click();
+    expect(status()).toBe("Stool, column 1, row 1. It doesn't fit there.");
+    expect($('.home-status').textContent).not.toBe(before);
+    $('[data-square="2,0"]').click();
+    expect(status()).not.toContain('Placed');
+    w.push(stateWith({ stool: 1 }));
+    expect(status()).not.toContain('Placed');
+    w.answer(page({ mine: own({ placed: [table, stool] }) }));
+    expect(status()).toBe('Placed Stool, column 3, row 1.');
+    $('[data-piece="2,0"]').click();
+    $('[data-square="1,0"]').click();
+    w.answer(page({ mine: own({ placed: [table, { ...stool, col: 1 }] }) }));
+    expect(status()).toBe('Moved Stool, column 2, row 1.');
+    $('[data-piece="1,0"]').click();
+    press('take');
+    w.answer(page({ mine: own({ placed: [table], stored: [{ itemId: 'stool', quantity: 1 }] }) }));
+    expect(status()).toBe('Put Stool in your bags.');
+    $('[data-piece="2,1"]').click();
+    press('take');
+    w.refuse('Your bags have no room for another Oak Table.');
+    w.answer(page({ mine: own() }));
+    expect(status()).not.toContain('Put Oak Table');
+  });
+
+  it('keeps the keyboard where the player was when a control goes', async () => {
+    const w = open(stateWith({ stool: 2 }));
+    w.answer(page({ plans: [PLAN] }));
+    use('[data-plan="loft"]');
+    [...document.querySelectorAll<HTMLElement>('.confirm-overlay button')].find(b => b.textContent === 'Move in')!.click();
+    await vi.advanceTimersByTimeAsync(500);
+    $('[data-plan="loft"]').focus();
+    w.answer(page({ mine: own() }));
+    expect(focused().className).toBe('home-body');
+
+    use('[data-home="pick"]');
+    use('[data-home="cancel"]');
+    expect(focused().dataset).toMatchObject({ home: 'pick', item: 'stool' });
+    use('[data-home="pick"]');
+    use('[data-home="put"]');
+    expect(focused().dataset).toMatchObject({ home: 'pick', item: 'stool' });
+    w.push(stateWith({}));
+    expect(focused().className).toBe('home-body');
+    w.answer(page({ mine: own({ placed: [{ itemId: 'stool', col: 1, row: 0 }] }) }));
+    expect(focused().dataset.piece).toBe('1,0');
+
+    use('[data-piece="1,0"]');
+    use('[data-way="right"]');
+    expect(focused().dataset.way).toBe('right');
+    use('[data-home="put"]');
+    expect(focused().dataset.piece).toBe('1,0');
+    w.answer(page({ mine: own({ placed: [{ itemId: 'stool', col: 2, row: 0 }] }) }));
+    expect(focused().dataset.piece).toBe('2,0');
+
+    use('[data-piece="2,0"]');
+    use('[data-home="take"]');
+    w.push(stateWith({ stool: 1 }));
+    w.answer(page({ mine: own() }));
+    expect(focused().dataset).toMatchObject({ home: 'pick', item: 'stool' });
   });
 
   it('visits a home, reads out what is in it, and says when it is over', () => {

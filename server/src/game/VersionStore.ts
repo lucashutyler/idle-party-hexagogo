@@ -301,7 +301,7 @@ function migrateSnapshotEncounterTables(snapshot: ContentSnapshot): boolean {
   };
 
   for (const zone of snapshot.zones) {
-    if (zone.encounterTable.length > 0 && isOldFormat(zone.encounterTable[0] as unknown as Record<string, unknown>)) {
+    if (zone.encounterTable?.length > 0 && isOldFormat(zone.encounterTable[0] as unknown as Record<string, unknown>)) {
       const oldTable = zone.encounterTable as unknown as { monsterId: string; weight: number; minCount: number; maxCount: number }[];
       const newTable: EncounterTableEntry[] = oldTable.map(entry => ({
         encounterId: getOrCreateEncounter(entry),

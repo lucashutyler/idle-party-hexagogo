@@ -134,6 +134,7 @@ describe('SeasonPanel', () => {
     expect(root.querySelector('.season-title')!.textContent).toBe('Bloom');
     expect(root.querySelector('.season-time')!.textContent).toMatch(/^Starts in 1 h/);
     expect(root.querySelector('[data-part="now"]')!.textContent).toBe('Next season');
+    expect(root.textContent).toContain('Its ladders start afresh');
     reply(message({ current: undefined }));
     expect(root.querySelector('.season-title')!.textContent).toBe('Thaw');
     reply({ type: 'season', past: [] });

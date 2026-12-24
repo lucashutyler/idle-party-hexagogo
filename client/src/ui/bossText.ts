@@ -85,7 +85,10 @@ export function bossCard(boss: ClientBoss, place: BossPlace, now = Date.now()): 
 }
 
 function statusText(boss: ClientBoss, { here, travelling, leads, inDungeon }: BossPlace, now: number): string {
-  if (!isBossUp(boss, now)) return here ? 'Stay in this room and your party fights it when it rises.' : 'Be in this room when it rises to fight it.';
+  if (!isBossUp(boss, now)) {
+    if (!here) return 'Be in this room when it rises to fight it.';
+    return inDungeon ? 'Your party can fight it once it is up and the dungeon is over.' : 'Stay in this room and your party fights it when it rises.';
+  }
   const next = boss.nextAt ? ` It rises again ${riseTimeText(boss.nextAt)}.` : '';
   if (boss.paid) {
     return boss.fighting

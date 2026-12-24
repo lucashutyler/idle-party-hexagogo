@@ -167,6 +167,8 @@ export interface OwnHome {
   roomId?: string;
   /** The party stands there. */
   here?: true;
+  /** No room has the plan right now, so nobody can visit. */
+  nowhere?: true;
 }
 
 export interface HomeHereRow {

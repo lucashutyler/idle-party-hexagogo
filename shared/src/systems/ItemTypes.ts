@@ -62,7 +62,7 @@ export interface ItemDefinition extends StatusResistBonuses, ElementResistBonuse
   rune?: boolean;
   /** Used by hand during a hard fight, on yourself or an ally. */
   combatScroll?: CombatScrollEffect;
-  /** Furniture: how much floor it takes in a player's home. */
+  /** Furniture: how much floor it takes in a home or a guild hall. */
   furnishing?: Furnishing;
 }
 
@@ -750,7 +750,7 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
   if (def.rune) return 'Takes your party to the room it was made for';
   if (def.teachesRecipeId) return 'Teaches a recipe';
   if (def.combatScroll) return `${describeCombatScroll(def.combatScroll)}${classTag(def)}`;
-  if (def.furnishing) return `Takes ${def.furnishing.width} by ${def.furnishing.height} in a home`;
+  if (def.furnishing) return `Takes ${def.furnishing.width} by ${def.furnishing.height} squares of floor`;
   if (def.elixir) return `Drink: ${describeElixirBonuses(def.elixir.bonuses)} for ${def.elixir.durationMinutes} min${classTag(def)}`;
   if (def.socketable || def.enchantment) {
     const prefix = def.socketable ? 'In a socket' : 'As an enchant';

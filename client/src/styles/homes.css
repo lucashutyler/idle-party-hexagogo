@@ -20,12 +20,15 @@
 }
 .home-main,
 .home-settings,
+.home-visitors,
 .home-places {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-:is(.home-settings, .home-places):empty {
+.home-settings:not(:has(.home-field)),
+.home-invite:empty,
+.home-places:empty {
   display: none;
 }
 .home-heading {
