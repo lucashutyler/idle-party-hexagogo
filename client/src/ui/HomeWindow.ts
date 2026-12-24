@@ -13,6 +13,7 @@ import { deferWhilePressed, setHtml } from './render';
 const ANSWER_TIMEOUT_MS = 8000;
 const NO_ANSWER = "The homes didn't answer. Close this and try again.";
 const PLAN_GONE = "This home isn't there any more. Your furniture is safe: put it in your bags, or move into another home and place it there.";
+const NO_ROOM_HAS_IT = 'No room has this home right now, so nobody can visit. You can still arrange it, or move into another home.';
 
 const partyRoom = (state: ServerStateMessage | null): string => (state ? [state.currentMapId, state.party.col, state.party.row, !!state.dungeon].join('|') : '');
 
@@ -51,7 +52,7 @@ export class HomeWindow {
         <div class="home-body" tabindex="-1">
           <p class="home-status visually-hidden" role="status"></p>
           <div class="home-main"></div>
-          <div class="home-settings"></div>
+          <div class="home-settings"><div class="home-visitors"></div><div class="home-invite"></div></div>
           <div class="home-places"></div>
         </div>
       </div>`;
@@ -62,6 +63,8 @@ export class HomeWindow {
       const select = target as HTMLSelectElement;
       if (select.dataset.home === 'visitors') this.send({ type: 'set_home_visitors', visitors: select.value as HomeVisitors });
     });
+    // After the focus has moved: a repaint now would take away what it moves to.
+    overlay.querySelector('.home-settings')!.addEventListener('focusout', () => setTimeout(() => this.render()));
     this.editor = new FloorEditor(overlay, {
       source: YOUR_BAGS,
       floor: () => {
@@ -84,6 +87,7 @@ export class HomeWindow {
       this.gameClient.onServerError((message, code) => {
         if (code !== 'home_refused') return;
         this.tell(message);
+        this.editor?.refused();
         if (!this.page) this.ask();
       }),
       this.gameClient.onConnection((connected) => {
@@ -127,7 +131,7 @@ export class HomeWindow {
     this.problem = '';
     this.page = message;
     Object.assign(this.defs, message.itemDefinitions);
-    this.editor?.checkHeld();
+    this.editor?.update();
     this.render();
   }
 
@@ -141,7 +145,7 @@ export class HomeWindow {
       this.tell('Your visit is over.');
       this.ask();
     } else if (before?.owner !== view.owner) {
-      this.say(`You are in ${view.owner}'s home`);
+      this.editor?.say(`You are in ${view.owner}'s home`);
     }
     this.render();
     if (!!view !== !!before) this.overlay?.querySelector<HTMLElement>('.home-body')?.focus({ preventScroll: true });
@@ -153,7 +157,7 @@ export class HomeWindow {
       this.room = room;
       this.ask();
     }
-    this.editor?.checkHeld();
+    this.editor?.update();
     this.render();
   }
 
@@ -201,7 +205,7 @@ export class HomeWindow {
     const price = plan.price > 0 ? `${plan.price.toLocaleString()} gold` : 'Free';
     const ok = await confirmDialog({
       title: `Move into ${plan.name}?`,
-      body: mine ? `${price}. You leave your home of now, and get nothing back for it. Your furniture comes along: what doesn't fit is stored.` : `${price}. You can have one home at a time.`,
+      body: mine ? `${price}. You leave your current home and get no gold back. Your furniture comes along. Anything that doesn't fit is stored.` : `${price}. You can have one home at a time.`,
       confirmLabel: 'Move in',
     });
     if (ok && this.overlay) this.send({ type: 'claim_home', planId, seenPrice: plan.price });
@@ -223,11 +227,6 @@ export class HomeWindow {
     showMapToast(document.body, text);
   }
 
-  private say(text: string): void {
-    const status = this.overlay?.querySelector('.home-status');
-    if (status) status.textContent = text;
-  }
-
   private render(): void {
     const { overlay } = this;
     if (!overlay) return;
@@ -236,23 +235,28 @@ export class HomeWindow {
     overlay.querySelector('.home-modal')!.setAttribute('aria-label', title);
     const part = (selector: string, html: () => string): void => {
       const el = overlay.querySelector<HTMLElement>(selector)!;
-      deferWhilePressed(el, () => { setHtml(el, html()); });
+      deferWhilePressed(el, () => { this.editor?.paint(el, html()); });
     };
     part('.home-main', () => (this.view ? this.visitHtml(this.view) : this.ownHtml()));
     this.renderSettings();
     part('.home-places', () => (this.view ? '' : this.placesHtml()));
   }
 
-  /** Not redrawn while one of its lists has the focus: that would close it. */
+  /** A list that has the focus isn't redrawn, since that would close it. It is once the focus leaves. */
   private renderSettings(): void {
-    const el = this.overlay!.querySelector<HTMLElement>('.home-settings')!;
-    if (el.contains(document.activeElement) && document.activeElement instanceof HTMLSelectElement && !this.view) return;
-    const picked = el.querySelector<HTMLSelectElement>('.home-invite-name')?.value;
-    deferWhilePressed(el, () => {
-      setHtml(el, this.view ? '' : this.settingsHtml());
-      const names = el.querySelector<HTMLSelectElement>('.home-invite-name');
-      if (names && picked && [...names.options].some(({ value }) => value === picked)) names.value = picked;
-    });
+    const part = (selector: string, html: () => string, valueFor: (select: HTMLSelectElement) => string | undefined): void => {
+      const el = this.overlay!.querySelector<HTMLElement>(selector)!;
+      deferWhilePressed(el, () => {
+        const select = el.querySelector('select');
+        if (select && select === document.activeElement && !this.view) return;
+        const value = select && valueFor(select);
+        setHtml(el, this.view ? '' : html());
+        const next = el.querySelector('select');
+        if (next && value && [...next.options].some(option => option.value === value)) next.value = value;
+      });
+    };
+    part('.home-visitors', () => this.visitorsHtml(), () => this.page?.mine?.visitors);
+    part('.home-invite', () => this.inviteHtml(), ({ value }) => value);
   }
 
   private visitHtml(view: HomeView): string {
@@ -272,7 +276,7 @@ export class HomeWindow {
     if (!mine) return '<p class="home-note">You have no home yet. Move into one and put your furniture in it. Friends can come and look.</p>';
     const where = mine.here ? '' : mine.roomId
       ? '<div class="home-tool-row"><button type="button" class="social-action-btn" data-home="room">Show it on the map</button></div>'
-      : '';
+      : mine.nowhere ? `<p class="home-note">${NO_ROOM_HAS_IT}</p>` : '';
     const floor = mine.plan
       ? `<h3 class="home-heading">${escapeHtml(mine.plan.name)}</h3>
         ${this.editor!.floorHtml()}
@@ -283,21 +287,25 @@ export class HomeWindow {
       ${this.editor!.rowsHtml() || '<p class="home-note">Nothing left to place. Furniture you find, craft or buy shows up here.</p>'}`;
   }
 
-  private settingsHtml(): string {
+  private visitorsHtml(): string {
     const mine = this.page?.mine;
     if (!mine?.plan) return '';
+    return `<h3 class="home-heading">Visitors</h3>
+      <div class="home-field"><label for="home-visitors">Who may come in</label><select id="home-visitors" data-home="visitors">${visitorOptionsHtml(mine.visitors)}</select></div>`;
+  }
+
+  private inviteHtml(): string {
+    const mine = this.page?.mine;
+    if (!mine?.plan || mine.nowhere) return '';
     const social = this.gameClient.lastState?.social;
     const own = this.gameClient.lastState?.username;
     const guild = mine.visitors === 'known' || mine.visitors === 'everyone' ? (social?.guildMembers ?? []).map(({ username }) => username) : [];
     const names = mine.visitors === 'nobody' ? [] : [...new Set([...social?.friends ?? [], ...guild])].filter(name => name !== own).sort((a, b) => a.localeCompare(b));
-    const invite = names.length > 0
+    return names.length > 0
       ? `<div class="home-field"><label for="home-invite">Invite someone to come and look</label>
           <div class="home-tool-row"><select id="home-invite" class="home-invite-name">${names.map(name => `<option>${escapeHtml(name)}</option>`).join('')}</select>
           <button type="button" class="social-action-btn" data-home="invite">Invite</button></div></div>`
       : '';
-    return `<h3 class="home-heading">Visitors</h3>
-      <div class="home-field"><label for="home-visitors">Who may come in</label><select id="home-visitors" data-home="visitors">${visitorOptionsHtml(mine.visitors)}</select></div>
-      ${invite}`;
   }
 
   private placesHtml(): string {

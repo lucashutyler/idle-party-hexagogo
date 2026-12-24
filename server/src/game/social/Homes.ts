@@ -52,8 +52,8 @@ export interface HomeWorld {
 
 /** Player homes and who is looking around in them. See docs/architecture/social.md → Homes. */
 export class Homes implements UsernameKeyed {
-  /** Visitor to owner. In memory only. */
-  private readonly visits = new Map<string, string>();
+  /** Visitor to the owner, and who they were last shown inside. In memory only. */
+  private readonly visits = new Map<string, { owner: string; inside: string }>();
   /** Players with the homes window open, who hear of each change to their own home. */
   private readonly watching = new Set<string>();
   private readonly settled = new WeakMap<HomeState, number>();
@@ -68,7 +68,7 @@ export class Homes implements UsernameKeyed {
 
   rename(oldUsername: string, newUsername: string): void {
     renameMapKey(this.visits, oldUsername, newUsername);
-    for (const [visitor, owner] of this.visits) this.visits.set(visitor, renamed(owner, oldUsername, newUsername));
+    for (const [visitor, { owner }] of this.visits) this.visits.set(visitor, { owner: renamed(owner, oldUsername, newUsername), inside: '' });
     renameInSet(this.watching, oldUsername, newUsername);
     for (const limits of [this.editLimits, this.visitLimits, this.inviteLimits]) limits.rename(oldUsername, newUsername);
   }
@@ -84,6 +84,7 @@ export class Homes implements UsernameKeyed {
   /** Opens the window: what is here, and the player's own home. */
   open(username: string): ServerHomesMessage {
     this.watching.add(username);
+    this.showWhoIsInside();
     return this.page(username);
   }
 
@@ -91,6 +92,7 @@ export class Homes implements UsernameKeyed {
   leave(username: string): void {
     this.watching.delete(username);
     this.endVisit(username, false);
+    this.showWhoIsInside();
   }
 
   /** Returns why it was refused, or null. */
@@ -132,6 +134,7 @@ export class Homes implements UsernameKeyed {
   setVisitors(username: string, visitors: HomeVisitors): string | null {
     const home = this.homeOf(username);
     if (!home) return NO_HOME;
+    if (home.visitors === visitors) return null;
     home.visitors = visitors;
     this.checkVisits();
     this.repaint(username);
@@ -141,10 +144,11 @@ export class Homes implements UsernameKeyed {
   visit(username: string, owner: string): string | null {
     if (!tryTake(this.visitLimits, username)) return TOO_MANY_HOME_VISITS;
     if (!this.canVisit(username, owner)) return CANT_VISIT;
-    const before = this.visits.get(username);
-    this.visits.set(username, owner);
+    const before = this.visits.get(username)?.owner;
+    this.visits.set(username, { owner, inside: '' });
     if (before !== undefined && before !== owner) this.repaint(before);
     this.repaint(owner);
+    this.showWhoIsInside();
     return null;
   }
 
@@ -175,16 +179,17 @@ export class Homes implements UsernameKeyed {
     this.checkVisits();
   }
 
-  /** Ends every visit that wouldn't be let in now. */
+  /** Ends every visit that wouldn't be let in now, and tells the others who came or went. */
   checkVisits(): void {
-    for (const [visitor, owner] of [...this.visits]) if (!this.canVisit(visitor, owner)) this.endVisit(visitor, true);
+    for (const [visitor, { owner }] of [...this.visits]) if (!this.canVisit(visitor, owner)) this.endVisit(visitor, true);
+    this.showWhoIsInside();
   }
 
   tick(): void {
     this.checkVisits();
     if (this.seenEpoch === this.world.content.contentEpoch) return;
     this.seenEpoch = this.world.content.contentEpoch;
-    for (const owner of new Set([...this.visits.values(), ...this.watching])) this.repaint(owner);
+    for (const owner of new Set([...[...this.visits.values()].map(({ owner }) => owner), ...this.watching])) this.repaint(owner);
   }
 
   private bagsOf(session: HomeSession): PieceSource {
@@ -251,14 +256,14 @@ export class Homes implements UsernameKeyed {
 
   /** Who `reader` can see in the home, the owner included when they are in its window and at its room. */
   private inside(owner: string, reader: string): string[] {
-    const people = [...this.visits].flatMap(([visitor, visited]) => (visited === owner ? [visitor] : []));
+    const people = [...this.visits].flatMap(([visitor, visit]) => (visit.owner === owner ? [visitor] : []));
     const planId = this.world.session(owner)?.getHome()?.planId;
     if (this.watching.has(owner) && !this.visits.has(owner) && this.plansAt(owner).some(({ id }) => id === planId)) people.unshift(owner);
     return people.filter(name => name !== reader && !this.world.isBlocked(name, reader));
   }
 
   private endVisit(username: string, tell: boolean): void {
-    const owner = this.visits.get(username);
+    const owner = this.visits.get(username)?.owner;
     if (owner === undefined) return;
     this.visits.delete(username);
     if (tell) this.world.push(username, { type: 'home_view', view: null });
@@ -275,16 +280,24 @@ export class Homes implements UsernameKeyed {
     this.repaintVisitors(owner);
   }
 
+  /** An owner comes and goes without a visit: repaints the visitors whose list of people is out of date. */
+  private showWhoIsInside(): void {
+    const outdated = [...this.visits].filter(([visitor, { owner, inside }]) => inside !== this.inside(owner, visitor).join());
+    for (const owner of new Set(outdated.map(([, visit]) => visit.owner))) this.repaintVisitors(owner);
+  }
+
   private repaintVisitors(owner: string): void {
     const home = this.homeOf(owner);
     const plan = home && this.planOf(home);
     if (!home || !plan) return;
     const { id, name, cols, rows, blocked } = plan;
-    for (const [visitor, visited] of this.visits) {
-      if (visited !== owner) continue;
+    for (const [visitor, visit] of this.visits) {
+      if (visit.owner !== owner) continue;
+      const inside = this.inside(owner, visitor);
+      visit.inside = inside.join();
       this.world.push(visitor, {
         type: 'home_view',
-        view: { owner, plan: { id, name, cols, rows, ...(blocked ? { blocked } : {}) }, placed: home.placed, inside: this.inside(owner, visitor) },
+        view: { owner, plan: { id, name, cols, rows, ...(blocked ? { blocked } : {}) }, placed: home.placed, inside },
         itemDefinitions: this.definitions(home.placed.map(({ itemId }) => itemId)),
       });
     }
@@ -310,6 +323,7 @@ export class Homes implements UsernameKeyed {
       stored: home.stored,
       visitors: home.visitors,
       inside: this.inside(username, username),
+      ...(plan && !homeRooms(this.world.content).roomsOf.has(plan.id) ? { nowhere: true } : {}),
       ...(room ? { roomId: room.id } : {}),
       ...(room && room.id === this.world.roomOf(username) ? { here: true } : {}),
     };

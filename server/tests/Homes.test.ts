@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DungeonDefinition, HomeEdit, HomePlanDefinition, HomeState, ItemDefinition, ServerHomeViewMessage, ServerHomesMessage } from '@idle-party-rpg/shared';
 import { MAX_HOME_PIECES, MAX_STACK } from '@idle-party-rpg/shared';
+import type { GameStateStore, PlayerSaveData } from '../src/game/GameStateStore.js';
 import { piecesIn, readHome } from '../src/game/HomeKeeping.js';
 import { PlayerSession } from '../src/game/PlayerSession.js';
 import { CANT_INVITE, CANT_VISIT, HOME_EDIT_LIMIT, HOME_INVITE_LIMIT, HOME_VISIT_LIMIT, TOO_MANY_HOME_EDITS, TOO_MANY_HOME_INVITES, TOO_MANY_HOME_VISITS } from '../src/game/social/Homes.js';
@@ -262,6 +263,41 @@ describe('visits', () => {
     expect(lastView(w, 'cy')!.inside).toEqual([]);
   });
 
+  it.each<[string, (w: HomeTestWorld) => void, (w: HomeTestWorld) => void]>([
+    ['closes the window', w => w.pm.homes.leave('ada'), w => { w.pm.homes.open('ada'); }],
+    ['goes offline', w => w.pm.homes.gone('ada'), w => { w.pm.homes.open('ada'); }],
+    ['walks on', w => { w.placeParty('ada', 'camp'); w.pm.homes.tick(); }, w => { w.placeParty('ada', 'home'); w.pm.homes.tick(); }],
+  ])('show when the owner %s and comes back', async (_why, goes, comes) => {
+    const w = await neighbours();
+    w.pm.homes.open('ada');
+    w.pm.homes.visit('bo', 'ada');
+    expect(lastView(w, 'bo')!.inside).toEqual(['ada']);
+    goes(w);
+    expect(lastView(w, 'bo')!.inside).toEqual([]);
+    comes(w);
+    expect(lastView(w, 'bo')!.inside).toEqual(['ada']);
+  });
+
+  it('are not sent again when nothing changed', async () => {
+    const w = await neighbours();
+    w.pm.homes.open('ada');
+    w.pm.homes.visit('bo', 'ada');
+    w.pm.homes.tick();
+    const sent = w.sent('bo').length;
+    w.pm.homes.setVisitors('ada', w.home('ada').visitors);
+    w.pm.homes.open('ada');
+    for (let i = 0; i < 5; i++) w.pm.homes.tick();
+    expect(w.sent('bo')).toHaveLength(sent);
+  });
+
+  it('are off while no room has the home, and the owner is told', async () => {
+    const w = await neighbours();
+    expect(w.pm.homes.open('ada').mine).not.toHaveProperty('nowhere');
+    w.setRooms({});
+    expect(w.pm.homes.open('ada').mine).toMatchObject({ plan: { id: 'loft' }, nowhere: true });
+    expect(w.pm.homes.invite('ada', 'bo')).toBe(CANT_INVITE);
+  });
+
   it('are limited', async () => {
     const w = await neighbours();
     for (let i = 0; i < HOME_VISIT_LIMIT.limit; i++) w.pm.homes.visit('bo', 'ada');
@@ -322,6 +358,24 @@ describe('saving', () => {
     expect(saved.home).toEqual({ planId: 'loft', placed: [{ itemId: 'table', col: 0, row: 2 }], stored: [], visitors: 'known' });
     const restored = PlayerSession.fromSaveData(saved, w.grids, w.content);
     expect(restored.getHome()).toEqual(saved.home);
+  });
+
+  it.each<HomeEdit>([{ op: 'place', itemId: 'stool', col: 1, row: 0 }, { op: 'take', col: 0, row: 0 }])('writes the home and the bags of one moment when an edit comes during a save: %j', async (edit) => {
+    const w = await homeWorld(['ada']);
+    w.sessions.ada.addToInventory('stool', 2);
+    w.pm.homes.claim('ada', 'loft', 0);
+    w.pm.homes.edit('ada', { op: 'place', itemId: 'stool', col: 0, row: 0 });
+    const files: PlayerSaveData[] = [];
+    const store = {
+      saveAll: async (players: PlayerSaveData[]) => {
+        expect(w.pm.homes.edit('ada', edit)).toBeNull();
+        files.push(...structuredClone(players));
+      },
+    } as unknown as GameStateStore;
+    await w.pm.saveAll(store);
+    const saved = files.find(({ username }) => username === 'ada')!;
+    expect(saved.character!.inventory.stool).toBe(1);
+    expect(piecesIn(saved.home!)).toBe(1);
   });
 
   it('reads a damaged home without losing what it can still name', () => {

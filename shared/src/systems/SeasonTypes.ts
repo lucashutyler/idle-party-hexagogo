@@ -36,7 +36,7 @@ export interface SeasonLadder {
   rewards: SeasonReward[];
 }
 
-/** Ladders that start at zero, run for a while and pay their top places. See docs/architecture/content.md → Seasons. */
+/** Ladders that start afresh, run for a while and pay their top places. See docs/architecture/content.md → Seasons. */
 export interface SeasonDefinition {
   id: string;
   name: string;

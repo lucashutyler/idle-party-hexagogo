@@ -4,7 +4,7 @@ import type { SeasonDefinition } from '@idle-party-rpg/shared';
 export const SEASON_EXAMPLE: SeasonDefinition = {
   id: 'example_season',
   name: 'Example Season',
-  description: 'Three months to climb. Ladders start at zero, and nothing else changes.',
+  description: 'Three months to climb. Ladders start afresh, and nothing else changes.',
   icon: '\u{1F342}',
   schedule: { kind: 'quarterly' },
   ladders: [

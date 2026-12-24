@@ -1,9 +1,10 @@
 import { firstFreeSpot } from '@idle-party-rpg/shared';
 import type { FloorPlan, HomeEdit, HomeSpot, PlacedPiece } from '@idle-party-rpg/shared';
-import { clampSpot, fitsHeld, floorHtml, heldToolsHtml, pieceRowHtml, sizedPieces } from './homeView';
+import { clampSpot, fitsHeld, floorHtml, heldText, heldToolsHtml, pieceName, pieceRowHtml, placeText, sizedPieces } from './homeView';
 import type { FurnitureSource, Held, ItemDefs, PieceRow } from './homeView';
 import { ItemDrag } from './ItemDrag';
 import { showMapToast } from './MapToast';
+import { setHtml } from './render';
 
 const STEPS: Readonly<Record<string, HomeSpot>> = { left: { col: -1, row: 0 }, right: { col: 1, row: 0 }, up: { col: 0, row: -1 }, down: { col: 0, row: 1 } };
 
@@ -11,6 +12,11 @@ function spotOf(value: string | undefined): HomeSpot {
   const [col, row] = (value ?? '').split(',').map(Number);
   return { col, row };
 }
+
+const pieceAt = ({ col, row }: HomeSpot): string => `[data-piece="${col},${row}"]`;
+const placeButton = (itemId: string): string => `[data-home="pick"][data-item="${CSS.escape(itemId)}"]`;
+const standsAt = ({ placed }: FloorNow, itemId: string, { col, row }: HomeSpot): boolean =>
+  placed.some(piece => piece.itemId === itemId && piece.col === col && piece.row === row);
 
 export interface FloorNow {
   /** Absent when the floor isn't in the game any more. */
@@ -34,6 +40,12 @@ export interface FloorEditorHost {
 /** Arranging furniture in a window with a `.home-main`, a `.home-body` that scrolls and a `.home-status`: by tap, arrows or drag. */
 export class FloorEditor {
   private held: Held | undefined;
+  /** What the server was asked, to be said once the floor shows it. */
+  private asked: { isDone: (floor: FloorNow) => boolean; text: string } | undefined;
+  /** Where the focus goes when the control that has it is gone: the first of these that is there. */
+  private focusNext: string[] = [];
+  /** Set while the window's body has the focus because the answer, with the place for it, is still to come. */
+  private owed: { isShown: boolean } | undefined;
   private readonly drag: ItemDrag<HomeSpot>;
 
   constructor(private readonly overlay: HTMLElement, private readonly host: FloorEditorHost) {
@@ -55,21 +67,55 @@ export class FloorEditor {
   }
 
   close(): void {
-    this.held = undefined;
+    this.letGo();
     this.drag.cancel();
   }
 
   letGo(): void {
     this.held = undefined;
+    this.asked = undefined;
+    this.focusNext = [];
+    this.owed = undefined;
   }
 
-  /** Lets go of a piece that is no longer there to place or move. */
-  checkHeld(): void {
-    const { held } = this;
+  /** The server said no to an edit. */
+  refused(): void {
+    this.asked = undefined;
+  }
+
+  /** To a screen reader. The same words again are read again. */
+  say(text: string): void {
+    const status = this.overlay.querySelector('.home-status');
+    if (status) status.textContent = status.textContent === text ? `${text}\u00a0` : text;
+  }
+
+  /** Repaints a part of the window. A focus that has nothing to go back to stays in the window. */
+  paint(part: HTMLElement, html: string): void {
+    const active = document.activeElement;
+    const body = this.overlay.querySelector<HTMLElement>('.home-body')!;
+    if (active !== body) this.owed = undefined;
+    const hadFocus = active !== null && part.contains(active);
+    const isShown = this.owed?.isShown ?? (hadFocus && active.matches(':focus-visible'));
+    setHtml(part, html);
+    const isLost = hadFocus && !active.isConnected && !part.contains(document.activeElement);
+    if (!isLost && !this.owed) return;
+    const next = this.focusNext.map(selector => part.querySelector<HTMLElement>(selector)).find(el => el !== null);
+    this.owed = !next && this.asked ? { isShown } : undefined;
+    (next ?? body).focus({ preventScroll: !next || !isShown });
+  }
+
+  /** The floor may have changed: says what was done, and lets go of a piece that is no longer there to place or move. */
+  update(): void {
+    const { held, asked } = this;
     const floor = this.host.floor();
-    if (!held || !floor) return;
+    if (!floor) return;
+    if (asked?.isDone(floor)) {
+      this.asked = undefined;
+      this.say(asked.text);
+    }
+    if (!held) return;
     const isThere = held.from
-      ? floor.placed.some(({ itemId, col, row }) => itemId === held.itemId && col === held.from!.col && row === held.from!.row)
+      ? standsAt(floor, held.itemId, held.from)
       : floor.rows.some(({ itemId }) => itemId === held.itemId);
     if (!isThere) this.held = undefined;
   }
@@ -89,10 +135,10 @@ export class FloorEditor {
     const { home = '', item = '', way = '' } = target.closest<HTMLElement>('[data-home]')?.dataset ?? {};
     switch (home) {
       case 'pick': this.pick(item); return true;
-      case 'unstore': this.host.send({ op: 'unstore', itemId: item }); return true;
+      case 'unstore': this.unstore(item); return true;
       case 'nudge': this.nudge(STEPS[way]); return true;
       case 'put': if (this.held) this.putAt(this.held.at); return true;
-      case 'take': if (this.held?.from) this.host.send({ op: 'take', ...this.held.from }); return true;
+      case 'take': this.take(); return true;
       case 'cancel': this.hold(undefined); return true;
       default: return false;
     }
@@ -139,7 +185,31 @@ export class FloorEditor {
 
   private hold(held: Held | undefined): void {
     this.held = held;
+    const floor = this.host.floor();
+    if (held && floor?.plan) {
+      this.focusNext = [held.from ? pieceAt(held.from) : placeButton(held.itemId)];
+      this.say(heldText(floor.plan, floor.placed, held, this.host.defs()));
+    }
     this.host.render();
+  }
+
+  private take(): void {
+    const { itemId, from } = this.held ?? {};
+    if (!itemId || !from || !this.host.send({ op: 'take', ...from })) return;
+    this.focusNext = [placeButton(itemId)];
+    this.asked = { isDone: floor => !standsAt(floor, itemId, from), text: this.putBackText(itemId) };
+  }
+
+  private unstore(itemId: string): void {
+    const storedIn = (floor: FloorNow | undefined): number => floor?.rows.find(row => row.itemId === itemId)?.stored ?? 0;
+    const before = storedIn(this.host.floor());
+    if (!this.host.send({ op: 'unstore', itemId })) return;
+    this.focusNext = [placeButton(itemId)];
+    this.asked = { isDone: floor => storedIn(floor) < before, text: this.putBackText(itemId) };
+  }
+
+  private putBackText(itemId: string): string {
+    return `Put ${pieceName(itemId, this.host.defs())} in ${this.host.source.name}.`;
   }
 
   private nudge({ col, row }: HomeSpot): void {
@@ -158,12 +228,13 @@ export class FloorEditor {
     const held = { ...this.held, at };
     if (!fitsHeld(floor.plan, floor.placed, held, defs)) {
       this.hold(held);
-      const status = this.overlay.querySelector('.home-status');
-      if (status) status.textContent = "It doesn't fit there.";
       return;
     }
     const { itemId, from } = held;
     const isSent = this.host.send(from ? { op: 'move', ...from, toCol: at.col, toRow: at.row } : { op: 'place', itemId, ...at });
-    if (isSent) this.hold(undefined);
+    if (!isSent) return;
+    this.focusNext = from ? [pieceAt(at), pieceAt(from)] : [placeButton(itemId), pieceAt(at)];
+    this.asked = { isDone: now => standsAt(now, itemId, at), text: `${from ? 'Moved' : 'Placed'} ${pieceName(itemId, defs)}, ${placeText(at)}.` };
+    this.hold(undefined);
   }
 }

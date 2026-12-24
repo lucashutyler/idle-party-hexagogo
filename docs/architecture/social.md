@@ -51,8 +51,8 @@ Every player is always in a party (solo party auto-created, max 5 members). Thre
 
 **Auto-accept.** Each player keeps `PartyAutoAccept` rules (`PlayerSession.getPartyAutoAccept`, `set_party_auto_accept`, saved as `partyAutoAccept`; `sanitizePartyAutoAccept` reads anything unreadable as "ask me"): whose invites they take, and whose requests to join they say yes to, each by `everyone`, `friends` (mutual), `guild` or a list of up to `MAX_AUTO_ACCEPT_USERS` names (`autoAcceptMatches`).
 
-- **Invites** are accepted for the player (`autoAcceptInvite`) only when they are free to go (`isFreeToGo`): no other player in their party and no dungeon run. Hires don't stop it; they leave on joining, and the rules say so. A player already on a trip isn't taken off it. An invite answering their own request is accepted on the same terms, without a rule.
-- **Requests** are answered yes by the first owner or leader of the party whose rules take the asker (`autoAcceptRequest`), within the invite cap.
+- **Invites** are accepted for the player (`autoAcceptInvite`) only when they are free to go (`isFreeToGo`): no other player in their party, no dungeon run, and no dungeon group offered to them or gathering. Hires don't stop it; they leave on joining, and the rules say so. A player already on a trip isn't taken off it. An invite answering their own request is accepted on the same terms, without a rule.
+- **Requests** are answered yes by the first owner or leader of the party whose rules take the asker (`autoAcceptRequest`), within the invite cap. While someone in the party has a dungeon group to answer or to meet, requests wait for a person to answer.
 - **Changing the rules** applies them at once to the invites and requests already waiting.
 
 The notification an invite sends says what happened: an invite, a yes to the player's request, or that they set off or joined.
@@ -214,7 +214,7 @@ One directory for finding players, replacing the old Friends and Ranks segments.
 
 **Recent** is the last 20 players someone shared a party with (`ContactBook.notePartied`, both ways, when a player joins, leaves or is removed), saved with the player and sent as `recentPartyMembers`. It leaves out anyone in the party now, without a session, or blocked by the viewer. A player who blocked the viewer stays listed, because their going missing would tell.
 
-**Wants a party** is an online player whose auto-accept rule takes invites from everyone and who is free to come: alone in their party, not in a dungeon and not already on a trip (`PlayerManager.wantsParty`, `PlayerListEntry.wantsParty` in the shared roster). It also shows as a tag on their row, in the room window and in the room sheet. The rule's own text says other players see it.
+**Wants a party** is an online player whose auto-accept rule takes invites from everyone and who is free to come: alone in their party, not in a dungeon, without a dungeon group and not already on a trip (`PlayerManager.wantsParty`, `PlayerListEntry.wantsParty` in the shared roster). It also shows as a tag on their row, in the room window and in the room sheet. The rule's own text says other players see it.
 
 ### Notice board
 
@@ -222,10 +222,10 @@ Every inn (`content.md` → Inns) shows the same board, where players say what t
 
 `request_inn_board` is answered with `inn_board { notices, more }`, refused away from an inn. `innBoard` (`server/src/game/social/InnBoard.ts`) builds it per viewer from the online and offline sessions that hold a notice:
 
-- **Hidden, not deleted**: a notice of someone who can't invite, whose party is full (hires and places kept for a dungeon group count) or in a dungeon. It shows again once that ends. Taking someone's place in a party clears the notice of the one who joined.
+- **Hidden, not deleted**: a notice of someone who can't invite, whose party is full (hires and places kept for a dungeon group count) or in a dungeon, or who is alone and has a dungeon group to answer or to meet (`DungeonFinder.isCommitted`). It shows again once that ends. Taking someone's place in a party clears the notice of the one who joined.
 - **Left out for this viewer**: their own party's, and those of players they blocked or who blocked them. Nothing says so.
 - **One row per party**, by its newest poster the viewer may see. Rows never say where anyone is.
-- **Order**: those who would join or accept at once (their auto-accept rule for everyone; in a party, that of an owner or leader without a block between them and the viewer), then the closest level, then the newest; at most `MAX_INN_BOARD_ROWS`, with `more` counting the rest.
+- **Order**: those who would join or accept at once (their auto-accept rule for everyone; in a party, that of an owner or leader without a block between them and the viewer, unless someone in it has a dungeon group to answer or to meet), then the closest level, then the newest; at most `MAX_INN_BOARD_ROWS`, with `more` counting the rest.
 
 Inviting and asking to join are the ordinary messages with all their rules, so an offline poster who takes any invite sets off at once and everyone else finds the invite when they return. The player's own notice is `innNotice` in the state, outside `social`, and is absent while the world has no inn.
 
@@ -238,9 +238,9 @@ A player can have one home, on a plan from content (`content.md` → Home plans 
 - **Nothing is ever lost.** `settleHome` runs once per `contentEpoch` and on a new plan: what no longer fits, or is no furniture any more, goes to `stored`, which has no limit. While more than 48 pieces are stored, nothing is placed from the bags and no new plan is taken. A home whose plan is gone keeps everything there.
 - **Visitors** (`set_home_visitors`): nobody, friends (the default), friends and guild, or everyone. A block either way always shuts out. `visit_home` needs the visitor's party in a room of that home; the owner may be anywhere, or offline. Every refusal reads "You can't visit that home.", so it tells nobody why.
 - **Finding homes.** `homes` lists friends and guildmates whose home is here and would let the player in. A home open to everyone is reached from its owner's profile (`player_profile.home`: `here`, or a `roomId` the viewer has found, or nothing at all).
-- **A visit ends** at once when the party moves, on a block, a changed setting or the last connection closing, and on the next tick for a lost friend, a left guild, a dungeon or a content change. Visits live in memory. Everyone inside gets `home_view` on each change, without those they block or who block them.
+- **A visit ends** at once when the party moves, on a block, a changed setting or the last connection closing, and on the next tick for a lost friend, a left guild, a dungeon or a content change. Visits live in memory. Everyone inside gets `home_view` on each change, without those they block or who block them. The owner counts as inside while their window is open and their party is at the home; visitors hear when that changes.
 - **Invites** (`invite_to_home`) go to friends and guildmates the setting lets in, as the `home_invite` notification. One unread invite per inviter; another says it went out, so nobody learns what was read. It names a room only when the invited player has found one.
-- **Own window.** `request_homes` opens it and asks for `homes` on each change until `leave_home`. It is not in `state`: `state.home` holds only the plan's name.
+- **Own window.** `request_homes` opens it and asks for `homes` on each change until `leave_home`. It is not in `state`: `state.home` holds only the plan's name. `mine.nowhere` marks a home whose plan no room has any more: it can be arranged, but nobody can visit.
 - **Limits:** 60 edits and 20 visits a minute, 10 invites in 10 minutes.
 
 ### Mentors
@@ -398,7 +398,7 @@ A personal link, `<APP_URL>/?invite=<code>`, brings one new player in, makes the
 | Not friends yet | makes them friends, without a request; the inviter gets `friend_invite_joined` once |
 | Friend in the tutorial | waits (`tutorial`) |
 | Same party, or the friend plays with others | settles it |
-| Friend in a dungeon | waits (`free`) |
+| Friend in a dungeon, or with a dungeon group to answer or to meet | waits (`free`) |
 | Inviter offline | waits (`inviter_online`) |
 | Party full, hired helpers included | waits (`seat`) and tells the inviter once (`friend_invite_waiting`) |
 | Inviter is owner or leader | sends a party invite (`byLink`) the friend has already said yes to, so they set off; again when it runs out |
