@@ -23,7 +23,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     title: 'Fights',
     body: [
       'Every room has monsters, and your party fights them again and again. A win pays XP and gold, and sometimes items.',
-      'Lose a fight in the open world and your party rests for a minute before the next one.',
+      'Lose a fight in the open world and your party tries again after a short pause.',
       'Run, on the Battle screen, leaves a fight. Auto-retreat, in Settings under Player Options, leaves fights your party is likely to lose.',
     ],
   },
@@ -274,9 +274,9 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
-/** Topics for this world: dice are only mentioned where a shop has a table, inns and homes once the player has found one, and other worlds where a gate leads to some. */
-export function helpTopics(hasDice: boolean, hasInn: boolean, hasHomes: boolean, hasWorldGate: boolean): readonly HelpTopic[] {
-  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn) && (id !== 'homes' || hasHomes) && (id !== 'worlds' || hasWorldGate));
+/** Topics for this world: dice are only mentioned where a shop has a table, inns and homes once the player has found one, guild halls where there is one, and other worlds where a gate leads to some. */
+export function helpTopics(hasDice: boolean, hasInn: boolean, hasHomes: boolean, hasWorldGate: boolean, hasGuildHall: boolean): readonly HelpTopic[] {
+  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn) && (id !== 'homes' || hasHomes) && (id !== 'worlds' || hasWorldGate) && (id !== 'guild-halls' || hasGuildHall));
 }
 
 /** One closed-by-default section per topic; the first starts open. */

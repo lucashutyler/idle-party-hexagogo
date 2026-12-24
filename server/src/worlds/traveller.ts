@@ -53,6 +53,7 @@ const FIELD_RULES = {
   reputation: 'own',
   codex: 'own',
   blockedUsers: 'own',
+  blocksBrought: 'own',
   contacts: 'own',
   partyAutoAccept: 'own',
   partyAutoRun: 'own',
@@ -229,7 +230,7 @@ export function layOverGuest(earlier: PlayerSaveData | null, traveller: Travelle
     username,
     position: { col, row },
     mapId,
-    blockedUsers: withBlocks(earlier?.blockedUsers, traveller.blocks),
+    ...withBlocks(earlier, traveller.blocks),
     ...(traveller.privacy ? { contacts: { ...earlier?.contacts, privacy: sanitizePrivacy(traveller.privacy) } } : {}),
   };
 }
@@ -472,12 +473,15 @@ function set(target: Record<string, unknown>, field: string, value: unknown): vo
   else target[field] = value;
 }
 
-function withBlocks(own: Readonly<Record<string, BlockLevel>> = {}, brought: Readonly<Record<string, BlockLevel>> = {}): Record<string, BlockLevel> {
-  const blocks = new Map(Object.entries(own));
+/** What came along on an earlier visit counts only if it comes along again. */
+function withBlocks(earlier: PlayerSaveData | null, brought: Readonly<Record<string, BlockLevel>> = {}): Pick<PlayerSaveData, 'blockedUsers' | 'blocksBrought'> {
+  const own = Object.entries(earlier?.blockedUsers ?? {}).filter(([name]) => !earlier?.blocksBrought?.includes(name));
+  const blocks = new Map(own);
   for (const [name, level] of Object.entries(brought)) {
     if (level === 'all' || (level === 'dm' && !blocks.has(name))) blocks.set(name, level);
   }
-  return Object.fromEntries(blocks);
+  const ownNames = new Set(own.map(([name]) => name));
+  return { blockedUsers: Object.fromEntries(blocks), blocksBrought: [...blocks.keys()].filter(name => !ownNames.has(name)) };
 }
 
 function laterOf(own: Readonly<Record<string, number>> = {}, brought: Readonly<Record<string, number>> = {}): Record<string, number> | undefined {

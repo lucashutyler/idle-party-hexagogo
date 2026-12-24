@@ -82,6 +82,19 @@ describe('staff routes', () => {
     expect(by).toEqual({ Admin: 'Super', Super: null });
   });
 
+  it('knows a player in another world from the save they left with', async () => {
+    await world.join('Anna');
+    const { data } = (await world.pm.readSaveData('Anna'))!;
+    await world.pm.banPlayer('Anna');
+    world.pm.away.set({ ...data, character: { ...data.character!, level: 6 } });
+    const { body } = await call('admin', 'GET', '/accounts');
+    const of = (name: string) => body.accounts.find((a: { username: string }) => a.username === name);
+    expect(of('Anna')).toMatchObject({ className: data.character!.className, level: 6, away: true });
+    expect(of('Admin').away).toBe(false);
+    expect((await call('admin', 'GET', '/players/Anna/state')).body).toMatchObject({ source: 'saved', awayIn: 'another world' });
+    expect((await call('admin', 'GET', '/players/Admin/state')).body).not.toHaveProperty('awayIn');
+  });
+
   const GIFT_ROUTES = [['GET', '/gifts'], ['POST', '/gifts/preview'], ['POST', '/gifts'], ['POST', '/gifts/x/continue'], ['GET', '/gift-codes'], ['POST', '/gift-codes'], ['POST', '/gift-codes/x/off']] as const;
   const VIEW_ROUTES = [['GET', '/views'], ['POST', '/views'], ['POST', '/season-status/end']] as const;
   const SESSION_ROUTES = [['GET', '/staff-options'], ['GET', '/broadcasts'], ['POST', '/broadcasts/preview'], ['POST', '/broadcasts'], ['GET', '/players/Admin/state'], ['GET', '/market'], ['POST', '/market/x/return']] as const;

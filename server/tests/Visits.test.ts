@@ -497,7 +497,7 @@ describe('calls that overlap', () => {
   it('keep a player in the game whom a broken step could not take out', async () => {
     const { east } = two;
     const ws = await east.connect('Ada');
-    for (const [system, step] of [[east.pm.dungeonFinder, 'leave'], [east.pm.homes, 'gone'], [east.pm.hallFloors, 'leave']] as const) {
+    for (const [system, step] of [[east.pm.dungeonFinder, 'leave'], [east.pm.homes, 'leave'], [east.pm.hallFloors, 'leave']] as const) {
       const broken = vi.spyOn(system as Record<string, () => unknown>, step).mockImplementationOnce(() => { throw new Error('broken'); });
       expect(await goAbroad(two), step).toMatch(/didn't work/);
       expect(broken, step).toHaveBeenCalled();

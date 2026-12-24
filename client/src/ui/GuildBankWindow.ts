@@ -92,7 +92,7 @@ function askAmount(options: { title: string; max: number; confirmLabel: string; 
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
     overlay.innerHTML = `
-      <form class="confirm-dialog guild-form" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" novalidate>
+      <div class="confirm-dialog guild-form" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}"><form novalidate>
         <div class="confirm-title">${escapeHtml(title)}</div>
         <div class="guild-bank-amount">
           <input class="social-search" type="text" inputmode="numeric" pattern="[0-9]*" name="amount" aria-label="Amount" autocomplete="off" value="1" />
@@ -104,7 +104,7 @@ function askAmount(options: { title: string; max: number; confirmLabel: string; 
           <button type="button" class="pixel-btn confirm-cancel">Cancel</button>
           <button type="submit" class="pixel-btn confirm-ok">${escapeHtml(options.confirmLabel)}</button>
         </div>
-      </form>`;
+      </form></div>`;
     const form = overlay.querySelector('form')!;
     const input = form.querySelector<HTMLInputElement>('[name="amount"]')!;
     const error = form.querySelector<HTMLElement>('.guild-form-error')!;

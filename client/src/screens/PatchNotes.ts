@@ -1,5 +1,31 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.23.1',
+    notes: [
+      'Another big one. The first group below is ready to use today. The rest is new machinery that only shows up once it has been added to the world.',
+      'The Market: sell items to other players without being online at the same time. List something, and the gold arrives when it sells, less a small fee. Find it beside Inventory on your Hero screen.',
+      'Dungeon finder: look for a group for up to three dungeons at once, alone or with your party. You get time to walk to the entrance, and the run starts when everyone is ready. Find it on the Party tab or in a dungeon\'s window.',
+      'Invite a friend who doesn\'t play yet. You have five links on the Party tab. Your friend is added to your friends list and heads for your party once they have finished the start of the game.',
+      'Guild alliances: two guilds can team up and share an Alliance chat channel. Your guild\'s leader can offer one from Manage guild.',
+      'Themes: change the colors of the whole game, or make your own. Find them in Settings > Player Options.',
+      'New Colours setting for color-blind players, for red-green or blue-yellow. It also marks rarity with bars and words, so you don\'t have to tell it by color.',
+      'You can play the map from the keyboard: arrow keys move between rooms and Enter opens one. You can also pinch any page to zoom in, and dim text is easier to read.',
+      'Got a gift code? Use it under Settings > Redeem a code. The gift goes to your mailbox.',
+      'Want a weekly summary of the monsters you defeated, the XP you gained and the items you found? Turn it on in Settings > Notifications.',
+      'Enhanced items now count at rooms, doors and dungeons that ask you to have that item.',
+      'Changing gear can no longer take off something your party needs for the room it is in or its route.',
+      'Materials from a cancelled craft, and refunds and tips that don\'t fit in your bags or purse, now go to your mailbox instead of being lost.',
+      'Sending a chat message takes you straight back to the newest messages. The room card keeps its buttons in reach on small phones.',
+      'This world now has a limit of about 1,000 active players. If you already have a character, you can always get in. When the world is full, new players need a friend\'s invite link.',
+      'New for guilds, once added: guild levels with perks, rooms on the map that guilds fight over every day, and private guild halls you can train in and furnish.',
+      'New places and things to do, once added: timed bosses, dungeons that change every run, arenas with tournaments, seasons with prizes, factions that remember what you do, inns with a notice board, and dice tables.',
+      'New ways to show off, once added: homes to furnish and open to visitors, dyes, companions, titles and badges, emotes, victory poses, and gear sets that glow when you wear enough pieces.',
+      'New in fights and crafting, once added: fire, cold, nature and dark damage, combat scrolls, rooms where you can harvest, recipes that need a certain kind of room, and runes that take your party to a room you choose.',
+      'New for your journey, once added: cutscenes you can always skip, lore pages to collect in the Codex, mentors who help new players and earn extra XP with them, and world gates that take your hero to another world and back.',
+      'The Privacy Notice has been updated to cover all of this.',
+    ],
+  },
+  {
     version: '2026.12.21.8',
     notes: [
       'This is a big one: dozens of changes arrive together. Some, such as waypoints, salvaging, town portal scrolls, room effects and world events, only show up once they have been added to the world.',

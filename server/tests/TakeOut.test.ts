@@ -385,20 +385,25 @@ describe('what a player who is taken out was in the middle of', () => {
     expect(step('bob')).toBe('queued');
   });
 
-  it('a visit to a home, and visits to their own', async () => {
+  it('a visit to a home, and visits to their own unless they went to another world', async () => {
     const w = await setupRouteWorld(['alice', 'bob']);
     const loft: HomePlanDefinition = { id: 'loft', name: 'The Loft', description: 'A floor.', kind: 'player', cols: 4, rows: 3, price: 0 };
     Object.assign(w.content, { contentEpoch: 1, getHomePlan: () => loft });
     w.content.getTileById(ROOM.home)!.homePlanIds = ['loft'];
     const { homes } = w.pm;
-    const visits = () => Object.fromEntries([...homes['visits']].map(([name, { owner }]) => [name, owner]));
+    const visits = () => Object.fromEntries([...homes['visits']].map(([visitor, { owner }]) => [visitor, owner]));
     for (const name of ['alice', 'bob']) {
       expect(homes.claim(name, 'loft', 0)).toBeNull();
       homes.setVisitors(name, 'everyone');
     }
     expect([homes.visit('alice', 'bob'), homes.visit('bob', 'alice')]).toEqual([null, null]);
     expect(visits()).toEqual({ alice: 'bob', bob: 'alice' });
-    takenOut(w.pm, 'alice');
+    const save = takenOut(w.pm, 'alice');
+    w.pm.away.set(save);
+    homes.checkVisits();
+    expect(visits()).toEqual({ bob: 'alice' });
+    w.pm.away.release('alice');
+    homes.checkVisits();
     expect(visits()).toEqual({});
   });
 

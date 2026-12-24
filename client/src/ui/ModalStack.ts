@@ -160,6 +160,12 @@ function tabStops(el: HTMLElement): HTMLElement[] {
   return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && (item.checkVisibility?.() ?? true));
 }
 
+/** The bar over every window of a visit takes one turn in the round. */
+function visitingBarStop(): HTMLElement | undefined {
+  const bar = document.querySelector<HTMLElement>('.visiting-bar');
+  return bar ? tabStops(bar)[0] : undefined;
+}
+
 function keepTabInsideModal(e: KeyboardEvent): void {
   if (e.key !== 'Tab') return;
   const modal = topModal();
@@ -172,7 +178,8 @@ function keepTabInsideModal(e: KeyboardEvent): void {
   const atEdge = stops.length === 0 || (e.shiftKey ? active === first || active === modal || active === dialogOf(modal) : active === last);
   if (inside && !atEdge) return;
   e.preventDefault();
-  (e.shiftKey ? last : first)?.focus({ preventScroll: true });
+  const wayHome = inside ? visitingBarStop() : undefined;
+  (wayHome ?? (e.shiftKey ? last : first))?.focus({ preventScroll: true });
 }
 
 if (typeof document !== 'undefined') {

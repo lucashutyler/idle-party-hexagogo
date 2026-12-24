@@ -8,7 +8,7 @@ import { DEV_BOT_EMAIL_DOMAIN } from '../game/DevSeed.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { FriendInvites } from '../game/social/FriendInvites.js';
 import { baseItemId } from '@idle-party-rpg/shared';
-import type { GoldPlace } from '@idle-party-rpg/shared';
+import type { ClassName, GoldPlace } from '@idle-party-rpg/shared';
 
 /** Reads the live game for analytics. */
 export function createAnalyticsSources(
@@ -17,7 +17,7 @@ export function createAnalyticsSources(
   return {
     playerFacts(username) {
       const pm = playerManager();
-      const session = pm?.getSessionByUsername(username);
+      const session = pm?.characterOf(username);
       if (!pm || !session) return null;
       return {
         level: session.getLevel(),
@@ -30,7 +30,7 @@ export function createAnalyticsSources(
       };
     },
     questFinishedAt(username, questId) {
-      const done = playerManager()?.getSessionByUsername(username)?.quests.getCompleted().find(quest => quest.questId === questId);
+      const done = playerManager()?.characterOf(username)?.quests.getCompleted().find(quest => quest.questId === questId);
       const at = done ? Date.parse(done.completedAt) : NaN;
       return Number.isFinite(at) ? at : null;
     },
@@ -49,11 +49,10 @@ export function createAnalyticsSources(
       }));
     },
     characters() {
-      return (playerManager()?.getAllSessions() ?? []).flatMap(session => {
-        const className = session.getClassName();
-        if (!className || !accountStore.findByUsername(session.username)) return [];
-        return [{ username: session.username, level: session.getLevel(), className }];
-      });
+      const pm = playerManager();
+      const here = (pm?.getAllSessions() ?? []).map(session => ({ username: session.username, level: session.getLevel(), className: session.getClassName() }));
+      const away = (pm?.away.all() ?? []).map(({ username, character }) => ({ username, level: character?.level ?? 1, className: character?.className }));
+      return [...here, ...away].flatMap(({ username, level, className }) => (className && accountStore.findByUsername(username) ? [{ username, level, className: className as ClassName }] : []));
     },
   };
 }

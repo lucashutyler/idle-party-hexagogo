@@ -133,6 +133,7 @@ interface ChannelView {
   /** Without the ones this server doesn't have, whose saved choices stay as they are. */
   shown: readonly NotificationChannel[];
   disabledReasons: DisabledReasons;
+  isAbsent: (eventKey: string) => boolean;
 }
 
 function discordReason({ link }: DiscordStatus): string | undefined {
@@ -185,15 +186,16 @@ function settingsSender(container: HTMLElement, gameClient: GameClient, prefs: N
   };
 }
 
-export function renderNotificationPreferences(container: HTMLElement, gameClient: GameClient): void {
+/** `isAbsent` names events of a feature this world has none of. Their saved choices stay. */
+export function renderNotificationPreferences(container: HTMLElement, gameClient: GameClient, isAbsent: (eventKey: string) => boolean = () => false): void {
   const prefs = resolvePreferences(gameClient.lastState?.social?.notificationPreferences);
   for (const ch of ALL_NOTIFICATION_CHANNELS) syncChannelDisabled(prefs, ch);
   const send = settingsSender(container, gameClient, prefs, () => {
-    deferWhilePressed(container, () => renderNotificationPreferences(container, gameClient));
+    deferWhilePressed(container, () => renderNotificationPreferences(container, gameClient, isAbsent));
   });
 
   const disabledReasons: DisabledReasons = {};
-  const view: ChannelView = { shown: [], disabledReasons };
+  const view: ChannelView = { shown: [], disabledReasons, isAbsent };
   showDiscord(view, NO_DISCORD);
   if (!isPushSupported()) disabledReasons.browser_push = needsHomeScreenForPush() ? 'Needs the game on your Home Screen' : 'Not supported in this browser';
   container.innerHTML = `
@@ -292,7 +294,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
       ${categories.map(cat => `
         <tbody>
           <tr class="notif-prefs-cat-row"><td colspan="${shown.length + 1}">${cat.label}</td></tr>
-          ${OPTIONAL_NOTIFICATION_EVENTS.filter(e => e.category === cat.category).map(evt => `
+          ${OPTIONAL_NOTIFICATION_EVENTS.filter(e => e.category === cat.category && !view.isAbsent(e.eventKey)).map(evt => `
             <tr>
               <td class="notif-prefs-event-label">${evt.label}</td>
               ${shown.map(ch => `

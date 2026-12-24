@@ -73,6 +73,8 @@ export interface PlayerSaveData {
   friends?: string[];
   outgoingFriendRequests?: FriendRequest[];
   blockedUsers?: Record<string, BlockLevel>;
+  /** Guests only: the names in `blockedUsers` that came from home, so an unblock there counts on the next visit. */
+  blocksBrought?: string[];
   guildId?: string | null;
   /** The newest guild message of the day the player was sent, as `guildId:motdAt`. */
   guildMotdSeen?: string;

@@ -69,7 +69,7 @@ import { prepareStatePush, encodeStatePush } from './StatePush.js';
 import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
-import { CHAT_REMOVED_TEXT, GUILD_HALL_ACHIEVEMENTS, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, activeGuildLevels, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
+import { CHAT_REMOVED_TEXT, GUILD_HALL_ACHIEVEMENTS, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, activeGuildLevels, chatBucket, dungeonRecordMetrics, parseGuildListQuery, removedChatMessage } from '@idle-party-rpg/shared';
 import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ReportedGuildEvent, ServerChatRemovedMessage, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 import {
@@ -623,6 +623,7 @@ export class PlayerManager {
     this.homes = new Homes({
       content,
       session: username => this.sessions.get(username),
+      awaySave: username => this.away.get(username),
       roomOf: username => this.overworldRoomOf(username),
       isOnline: username => this.playerConnections.has(username),
       friendsAndGuildmates: username => [...this.friends.getFriends(username), ...this.guilds.getPlayerGuild(username)?.members.map(m => m.username) ?? []],
@@ -825,7 +826,8 @@ export class PlayerManager {
     const partyId = session.getPartyId();
     this.removeSession(username);
     if (partyId) this.headings.delete(partyId);
-    this.homes.gone(username);
+    // Not `gone`: their visitors stay if the player is only away, and the next tick ends the visits if not.
+    this.homes.leave(username);
     this.hallFloors.leave(username);
     this.rosters.invalidate();
     return { save: structuredClone(save) };
@@ -1505,7 +1507,7 @@ export class PlayerManager {
   private notifyMentions(message: ChatMessage, readers: readonly string[]): void {
     for (const reader of readers) {
       if (!isChatMention(message, reader)) continue;
-      if (isBlockedUser(message.senderUsername, this.sessions.get(reader)?.getBlockedUsers() ?? {})) continue;
+      if (isBlockedUser(message.senderUsername, this.blocksOf(reader))) continue;
       this.notify.notify(reader, 'chat_mention', {
         title: `${message.senderUsername} mentioned you`,
         body: chatExcerpt(message.text),
@@ -1821,10 +1823,11 @@ export class PlayerManager {
     const query = parseGuildListQuery(asked);
     const factsOf = (member: string): GuildMemberFacts => {
       const lastActive = this.accountStore.findByUsername(member)?.lastActiveAt;
+      const away = this.away.get(member);
       return {
         online: this.playerConnections.has(member),
-        level: this.sessions.get(member)?.getLevel(),
-        lastActiveAt: lastActive ? Date.parse(lastActive) : 0,
+        level: this.sessions.get(member)?.getLevel() ?? away?.character?.level,
+        lastActiveAt: away ? now : lastActive ? Date.parse(lastActive) : 0,
       };
     };
     return { type: 'guild_list', query, ...findGuilds(this.guilds.getAll(), factsOf, query, now, guild => this.guildLevels.levelOf(guild)) };
@@ -1998,6 +2001,12 @@ export class PlayerManager {
       const quoted = [...lines].filter(([id, by]) => this.notifications.replaceQuotedMessage(reader, id, CHAT_REMOVED_TEXT[by]));
       if (quoted.length > 0) this.sendStateToPlayer(reader);
     }
+    for (const { username, chatHistory = [] } of this.away.all()) {
+      if (chatHistory.some(({ id, removed }) => lines.has(id) && !removed)) {
+        this.patchAway(username, { chatHistory: chatHistory.map(line => (lines.has(line.id) && !line.removed ? removedChatMessage(line, lines.get(line.id)!) : line)) });
+      }
+      for (const [id, by] of lines) this.notifications.replaceQuotedMessage(username, id, CHAT_REMOVED_TEXT[by]);
+    }
   }
 
   private removedGuildLines(): Map<string, ChatRemover> {
@@ -2022,8 +2031,9 @@ export class PlayerManager {
     if (!this.guilds.clearText(guild, field, expected)) return false;
     if (field === 'motd') {
       const lines = new Map<string, ChatRemover>();
-      for (const session of this.sessions.values()) {
-        for (const m of session.getChatHistory()) {
+      const histories = [...[...this.sessions.values()].map(session => session.getChatHistory()), ...this.away.all().map(({ chatHistory }) => chatHistory ?? [])];
+      for (const history of histories) {
+        for (const m of history) {
           if (m.kind === 'motd' && m.channelId === guild.info.id && m.text === expected) lines.set(m.id, 'staff');
         }
       }
@@ -2036,7 +2046,7 @@ export class PlayerManager {
   /** Removes a guild's event for the staff, with its name in the log and in reminders. False when there is nothing to remove. */
   removeGuildEvent(guild: GuildData, id: string, reported?: readonly ReportedGuildEvent[]): boolean {
     if (!this.guildEvents.removeForStaff(guild, id, reported)) return false;
-    for (const username of this.sessions.keys()) {
+    for (const username of [...this.sessions.keys(), ...this.away.all().map(save => save.username)]) {
       const reminders = this.notifications.getInbox(username).filter(entry => entry.payload?.eventId === id);
       for (const reminder of reminders) this.notifications.removeEntry(username, reminder.id);
       if (reminders.length > 0) this.sendStateToPlayer(username);
@@ -5522,8 +5532,9 @@ export class PlayerManager {
       return null;
     }
     // Friends live in player saves, which a suspended or unloaded inviter's session would overwrite.
-    if (!this.sessions.get(inviter)?.hasCharacter()) return 'inviter_online';
+    if (!this.sessions.get(inviter)?.hasCharacter() && !this.away.has(inviter)) return 'inviter_online';
     this.befriendInvited(invite, inviter, friend, invites);
+    if (this.away.has(inviter)) return 'inviter_online';
 
     const partyId = this.partyIdOf(inviter);
     const friendPartyId = this.partyIdOf(friend);
@@ -5638,7 +5649,7 @@ export class PlayerManager {
     const inviter = this.accountStore.findByEmail(invite.inviterEmail)?.username;
     const joinedOthers = this.partyIdOf(friend) === partyId && this.hasFinishedTutorial(friend);
     if (!inviter || (this.partyIdOf(inviter) !== partyId && !joinedOthers)) return;
-    if (this.sessions.has(inviter) && !this.isTradeBlocked(inviter, friend)) this.befriendInvited(invite, inviter, friend, this.friendInvites);
+    if ((this.sessions.has(inviter) || this.away.has(inviter)) && !this.isTradeBlocked(inviter, friend)) this.befriendInvited(invite, inviter, friend, this.friendInvites);
     this.friendInvites.settle(invite);
     this.friendInviteWaits.delete(friend);
   }

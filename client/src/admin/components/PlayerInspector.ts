@@ -29,7 +29,7 @@ export function inspectionHtml(p: PlayerInspection): string {
   const partyLine = party.members.length > 0 ? `${party.members.join(', ')}${party.role ? ` (${p.username} is ${party.role})` : ''}` : 'None';
   return `
     <div class="admin-page-header">
-      <span class="admin-muted">${p.source === 'live' ? `${p.isOnline ? 'Online' : 'Offline'}, as of ${new Date(p.takenAt).toLocaleString()}` : 'Suspended: this is their last save'}</span>
+      <span class="admin-muted">${p.source === 'live' ? `${p.isOnline ? 'Online' : 'Offline'}, as of ${new Date(p.takenAt).toLocaleString()}` : escapeHtml(p.awayIn ? `Visiting ${p.awayIn}: this is their save from when they left` : 'Suspended: this is their last save')}</span>
       <button class="admin-btn admin-btn-sm" id="inspector-export">Export JSON</button>
     </div>
     ${detailsHtml([

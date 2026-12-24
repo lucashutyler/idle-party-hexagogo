@@ -3,6 +3,7 @@ import type { ClientHomeMessage, HomePlanDefinition, ItemDefinition, OwnHome, Se
 import type { GameClient } from '../src/network/GameClient';
 import { HomeWindow } from '../src/ui/HomeWindow';
 import { dismissTop } from '../src/ui/ModalStack';
+import { setVisitingFrom } from '../src/ui/visiting';
 
 type HomeMessage = ServerHomesMessage | ServerHomeViewMessage | ServerHomeInvitedMessage;
 
@@ -54,6 +55,7 @@ const focused = () => document.activeElement as HTMLElement;
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => {
+  setVisitingFrom(undefined);
   while (dismissTop());
   document.body.innerHTML = '';
   vi.useRealTimers();
@@ -69,6 +71,30 @@ describe('the homes window', () => {
     expect(w.last()).toEqual({ type: 'leave_home' });
     expect(w.listening()).toBe(0);
     expect($('.home-modal')).toBeNull();
+  });
+
+  it('offers a guest no home, only visits', () => {
+    setVisitingFrom('Eastwatch');
+    const w = open();
+    w.answer(page());
+    expect(text()).toContain('You can visit the homes here.');
+    expect($('[data-home="claim"]')).toBeNull();
+    expect(text()).not.toContain('Move in here');
+  });
+
+  it('says so when the home moved to a room its owner has not found', () => {
+    const w = open();
+    w.answer(page({ mine: own({ here: false, roomId: undefined }) }));
+    expect(text()).toContain("a room you haven't found yet");
+    w.answer(page({ mine: own({ here: false }) }));
+    expect(text()).not.toContain("haven't found yet");
+  });
+
+  it('invites nobody who is away', () => {
+    const w = open(stateWith({}, { social: { friends: ['Bo', 'Di'], guildMembers: [], allPlayers: [{ username: 'Bo', away: true }, { username: 'Di' }] } }));
+    w.answer(page({ mine: own() }));
+    expect(text()).toContain('Di');
+    expect(text()).not.toContain('Bo');
   });
 
   it('offers homes with what stands in the way, and asks before moving in', async () => {

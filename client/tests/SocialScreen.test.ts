@@ -4,6 +4,8 @@ import { SocialScreen } from '../src/screens/SocialScreen';
 import { dismissTop } from '../src/ui/ModalStack';
 import { dismissMapToast } from '../src/ui/MapToast';
 import { installGuestGuard, setVisitingFrom } from '../src/ui/visiting';
+import * as openHallFloorModule from '../src/ui/openHallFloor';
+import * as openHomesModule from '../src/ui/openHomes';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
 import { unnamedControls } from './accessibleNames';
@@ -302,6 +304,17 @@ describe('SocialScreen segments', () => {
     expect(t.badge('party')).toBeNull();
     expect(t.badge('people')).toBeNull();
     t.screen.onDeactivate();
+  });
+});
+
+describe('SocialScreen windows', () => {
+  it('closes the homes and guild hall windows when another screen opens', () => {
+    const [homes, hall] = [vi.spyOn(openHomesModule, 'closeHomes'), vi.spyOn(openHallFloorModule, 'closeHallFloor')];
+    const t = setup();
+    t.screen.onActivate();
+    t.screen.onDeactivate();
+    expect(homes).toHaveBeenCalled();
+    expect(hall).toHaveBeenCalled();
   });
 });
 

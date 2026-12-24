@@ -14,7 +14,7 @@ export function reportDialog(username: string, send: (choice: ReportChoice) => b
   const overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
   overlay.innerHTML = `
-    <form class="confirm-dialog report-dialog" role="dialog" aria-modal="true" aria-label="Report ${escapeHtml(username)}">
+    <div class="confirm-dialog report-dialog" role="dialog" aria-modal="true" aria-label="Report ${escapeHtml(username)}"><form>
       <div class="confirm-title">Report ${escapeHtml(username)}</div>
       <div class="confirm-body">The people who run the game will see your name and the recent messages from this player in your chat. ${escapeHtml(username)} isn't told who reported them.</div>
       <div class="report-reasons" role="radiogroup" aria-label="Reason">
@@ -27,7 +27,7 @@ export function reportDialog(username: string, send: (choice: ReportChoice) => b
         <button type="button" class="pixel-btn confirm-cancel">Cancel</button>
         <button type="submit" class="pixel-btn confirm-ok confirm-ok-danger" disabled>Send report</button>
       </div>
-    </form>
+    </form></div>
   `;
   const form = overlay.querySelector('form')!;
   const sendButton = overlay.querySelector<HTMLButtonElement>('.confirm-ok')!;

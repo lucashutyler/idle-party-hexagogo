@@ -204,6 +204,16 @@ describe('viewing a player', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('answers what the homes and guild hall windows ask, without taking a place in them', async () => {
+    const { ws } = await open();
+    ws.say({ type: 'request_homes' });
+    expect(ws.of('homes')).toMatchObject([{ plans: [], homes: [] }]);
+    ws.say({ type: 'request_guild_hall_floor', guildId: 'g' });
+    expect(ws.of('error')).toMatchObject([{ code: 'hall_refused' }]);
+    ws.say({ type: 'visit_home', owner: 'Admin' });
+    expect(ws.of('error').at(-1)).toMatchObject({ code: 'view_only' });
+  });
+
   it('answers what the arena window asks, as the player, and signs up nobody', async () => {
     const arenas = vi.spyOn(world.pm, 'buildArenas').mockReturnValueOnce({ type: 'arenas', arenas: [] }).mockReturnValueOnce('Busy.');
     const match = vi.spyOn(world.pm, 'readArenaMatch').mockResolvedValue('Gone.');

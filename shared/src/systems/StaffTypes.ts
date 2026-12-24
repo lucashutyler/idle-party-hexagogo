@@ -133,8 +133,10 @@ export interface NamedRef {
 export interface PlayerInspection {
   username: string;
   takenAt: number;
-  /** `saved` is a suspended player's file, as it was when they were suspended. */
+  /** `saved` is the file of a player who is out of the game: suspended, or in another world. */
   source: 'live' | 'saved';
+  /** The world they are visiting. The save is from when they left. */
+  awayIn?: string;
   isOnline: boolean;
   character: { className: string; level: number; xp: number; gold: number; craftLevel: number; craftXp: number } | null;
   equipment: (NamedRef & { slot: string })[];

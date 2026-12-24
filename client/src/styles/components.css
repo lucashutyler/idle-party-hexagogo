@@ -231,6 +231,9 @@
   color: var(--text-1);
   animation: confirm-rise 160ms ease-out;
 }
+.confirm-dialog > form {
+  display: contents;
+}
 .confirm-title {
   font-family: var(--font-display);
   font-weight: 400;
