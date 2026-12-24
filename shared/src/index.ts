@@ -58,6 +58,7 @@ export {
   invertWorldEdit,
   isEmptyWorldEdit,
   sameRoomValue,
+  canonicalValue,
   withRoomFields,
 } from './hex/WorldEdits.js';
 export type {

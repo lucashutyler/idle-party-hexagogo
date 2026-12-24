@@ -51,12 +51,12 @@ export type WorldEditOutcome =
   | { ok: false; conflicts: WorldEditConflict[] };
 
 /** Key order and the ways of writing "nothing" (absent, '', [], {}) don't count as a difference. */
-function canonical(value: unknown): unknown {
+export function canonicalValue(value: unknown): unknown {
   if (value === undefined || value === null || value === '') return undefined;
-  if (Array.isArray(value)) return value.length > 0 ? value.map(v => canonical(v) ?? null) : undefined;
+  if (Array.isArray(value)) return value.length > 0 ? value.map(v => canonicalValue(v) ?? null) : undefined;
   if (typeof value === 'object') {
     const entries = Object.entries(value)
-      .map(([key, v]) => [key, canonical(v)] as const)
+      .map(([key, v]) => [key, canonicalValue(v)] as const)
       .filter(([, v]) => v !== undefined)
       .sort(([a], [b]) => (a < b ? -1 : 1));
     return entries.length > 0 ? entries : undefined;
@@ -65,7 +65,7 @@ function canonical(value: unknown): unknown {
 }
 
 export function sameRoomValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+  return JSON.stringify(canonicalValue(a)) === JSON.stringify(canonicalValue(b));
 }
 
 /** The fields that differ between two versions of a room, or null when none do. */
@@ -89,7 +89,7 @@ export function withRoomFields(room: WorldTileDefinition, fields: RoomFields): W
   for (const field of ROOM_EDIT_FIELDS) {
     const value = fields[field];
     if (value === undefined) continue;
-    if (field !== 'name' && canonical(value) === undefined) delete next[field];
+    if (field !== 'name' && canonicalValue(value) === undefined) delete next[field];
     else next[field] = value ?? '';
   }
   return next as unknown as WorldTileDefinition;

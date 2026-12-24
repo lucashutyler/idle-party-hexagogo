@@ -393,6 +393,7 @@ export class PlayerSession {
   getNotifications?: () => NotificationEntry[];
   private notificationPreferences: NotificationPreferences = emptyNotificationPreferences();
   private pushSubscriptions: WebPushSubscription[] = [];
+  private lastVisitId?: string;
   /** Which chat thread the player is actively looking at right now, if any — ephemeral, not persisted. */
   private chatFocus: { channelType: string; channelId: string } | null = null;
   private availableQuests: { key: string; ids: string[]; computedAt: number; staleAt: number } | null = null;
@@ -2390,6 +2391,11 @@ export class PlayerSession {
   /** A read-only view of the unequipped bags. */
   getInventory(): Readonly<Record<string, number>> { return this.character?.inventory ?? {}; }
 
+  /** Whether anything in the craft queue is work for another player. */
+  hasCommissionJobs(): boolean {
+    return this.craftQueue.jobs.some(job => job.commission);
+  }
+
   hasCommissionJob(commissionId: string): boolean {
     return this.craftQueue.jobs.some(job => job.commission?.id === commissionId);
   }
@@ -3175,6 +3181,7 @@ export class PlayerSession {
       notifications: this.getNotifications ? this.getNotifications() : this.initialNotifications,
       notificationPreferences: this.notificationPreferences,
       pushSubscriptions: [...this.pushSubscriptions],
+      lastVisitId: this.lastVisitId,
     };
   }
 
@@ -3311,6 +3318,7 @@ export class PlayerSession {
     session['initialNotifications'] = data.notifications ? [...data.notifications] : [];
     session['notificationPreferences'] = parseNotificationPreferences(data.notificationPreferences);
     session['pushSubscriptions'] = data.pushSubscriptions ? [...data.pushSubscriptions] : [];
+    session['lastVisitId'] = isSavedId(data.lastVisitId) ? data.lastVisitId : undefined;
     session['chatFocus'] = null;
     session['acceptingQuestId'] = null;
 
@@ -3780,7 +3788,7 @@ function savedChatHistory(raw: unknown): ChatMessage[] {
 
 const MAX_SAVED_ID = 128;
 
-function isSavedId(value: unknown): value is string {
+export function isSavedId(value: unknown): value is string {
   return typeof value === 'string' && value !== '' && value.length <= MAX_SAVED_ID;
 }
 
@@ -3797,7 +3805,7 @@ function killCount(kills: Record<string, number>, monsterId: string): number {
   return hasOwn(kills, monsterId) ? kills[monsterId] : 0;
 }
 
-function sanitizeKillCounts(raw: unknown): Record<string, number> {
+export function sanitizeKillCounts(raw: unknown): Record<string, number> {
   const kills = emptyKillCounts();
   if (!isRecord(raw)) return kills;
   for (const [id, count] of Object.entries(raw)) {

@@ -737,8 +737,8 @@ export class PartyBattleManager {
     entry.battleTimer.restartBattle();
   }
 
-  /** What a renamed member's last fight still owes them: paid while their session answers to the old name. */
-  settleBeforeRename(partyId: string): void {
+  /** What a member's last fight still owes them and what they drank in it, while their session answers to the name it has there. */
+  settleFight(partyId: string): void {
     this.settlePendingResult(partyId);
     const combat = this.entries.get(partyId)?.battleTimer.currentCombat;
     if (combat) this.settlePotions(combat);
