@@ -66,7 +66,7 @@ Accounts are recorded as `u:<username>`. `AnalyticsService.rename` moves the per
 - **Cost.** A fight is a handful of map lookups in memory. Any error is caught and logged at most once a minute. Files are written once a minute, only when something changed.
 - **Bounds.** Each table holds at most `MAX_TABLE_KEYS` keys a day; later ones are added to "Everything else". Days are deleted after `OUTCOME_RETENTION_DAYS` (180), twice the longest range, so each range has a period before it to compare with.
 - **Storage.** `OutcomeStore` is the swappable interface; `JsonOutcomeStore` writes one `outcomes-YYYY-MM-DD.json` per day. A damaged file is moved aside and the day starts again. If today's file can't be read for another reason, nothing is counted until restart.
-- **Left out**: staff, dev bots and names with no account. A fight with one of them in the party counts for no place or party, since they change its result, but still counts as time and XP for the others.
+- **Left out**: staff, dev bots and names with no account. A fight with one of them in the party counts for no place or party, since they change its result, but still counts as time and XP for the others. What a group did together (`event`) counts unless everyone in it is left out. Guests from other worlds have no account, so they are left out.
 - **Timed bosses** count as an encounter, but not toward the room and the zone they stood in, whose share of lost fights is about the usual monsters.
 
 **Adding a counter**: add an id to `GAME_EVENTS` or `ITEM_OUTCOMES` in `shared/src/systems/OutcomeTypes.ts` and call the sink where the game accepts the action. Old files need no change.

@@ -65,6 +65,7 @@ Use `Glob`/`Grep`/`ls` to navigate the source tree — no point duplicating it h
 - [`docs/architecture/admin-dashboard.md`](docs/architecture/admin-dashboard.md) — World Manager layout, density tokens, modal forms, per-tab notes.
 - [`docs/architecture/analytics.md`](docs/architecture/analytics.md) — player analytics: what is recorded and what is not, the client tracker, naming a new screen or window, storage and retention, how each number in the report is counted.
 - [`docs/architecture/mcp.md`](docs/architecture/mcp.md) — MCP content-authoring server: transport, bearer-token auth, `DraftEditor`, tool catalog (read/notes/write/assets/validate), design notes, guardrails.
+- [`docs/architecture/worlds.md`](docs/architecture/worlds.md) — travel between linked servers: settings, signed calls, records and states of a visit, what is guaranteed after a crash, who is let in, guest rules, home while a player is away.
 - [`docs/architecture/persistence.md`](docs/architecture/persistence.md) — `PlayerSaveData` schema, `GameStateStore`/`JsonFileStore`, swappable-store data folder convention.
 
 For game design background see `ideas/skill-trees.md`, `ideas/encounters.md`, `ideas/equipment_update_v1.md`, `ideas/backlog-2026-april.md`, `ideas/ui-overhaul-may-2026.md`, `ideas/party-quests.md` (party members' quests while someone is away; undecided).

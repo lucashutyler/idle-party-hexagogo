@@ -13,7 +13,7 @@ import type { WorldPlaces } from '../auth/WorldPlaces.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
-  ALL_CLASS_NAMES, furnishingProblems, homePlanCountProblem, homePlanProblems, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
+  isGuestName, ALL_CLASS_NAMES, furnishingProblems, homePlanCountProblem, homePlanProblems, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, guildHallRoomProblems, guildHallTypeProblems, homePlanKindProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
@@ -41,6 +41,8 @@ import type { AnalyticsService } from '../analytics/AnalyticsService.js';
 import type { GameOutcomeRecorder } from '../analytics/GameOutcomeRecorder.js';
 import { parsePlayerFilter } from '../analytics/playerFilter.js';
 import { registerStaffRoutes } from './staffRoutes.js';
+import { registerWorldRoutes } from './worldRoutes.js';
+import type { Visits } from '../worlds/Visits.js';
 import { catchRejections, createBodyChecks, unexpectedErrors } from '../validation/checkBody.js';
 import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
@@ -78,6 +80,7 @@ interface AdminRouteOptions {
   rebuildGrid: () => number;
   deployVersion: (versionId: string) => Promise<DeployResult>;
   deploySchedule?: DeployScheduler;
+  visits?: () => Visits | undefined;
 }
 
 /** An API token as the dashboard sees it — everything except the secret, which only exists once. */
@@ -120,7 +123,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, worldPlaces, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, themeSubmissions, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, worldPlaces, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, themeSubmissions, staff, rebuildGrid, deployVersion, deploySchedule, visits = () => undefined }: AdminRouteOptions): Router {
   const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
   router.use(createBodyChecks(ADMIN_BODIES));
@@ -431,6 +434,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   const suspend = async (email: string, username: string): Promise<void> => {
     await accountStore.setDeactivated(email, true);
     await getPlayerManager().banPlayer(username);
+    // The frozen character stays out; the one in the other world is sent for until it is back.
+    const trips = visits()?.trips;
+    if (trips && getPlayerManager().away.has(username)) {
+      await trips.callBack(username).catch(err => console.error(`[Admin] "${username}" is sent for with the next tick:`, err));
+    }
     console.log(`[Admin] Deactivated "${username}"`);
   };
 
@@ -512,10 +520,16 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     if (!report) { res.status(404).json({ error: 'That report is already decided or doesn\'t exist.' }); return; }
     if (outcome === 'warned') {
       if (!text) { res.status(400).json({ error: 'A warning needs a message.' }); return; }
-      if (!getPlayerManager().getSessionByUsername(report.target)) {
-        res.status(409).json({ error: `${report.target} can't be warned: the account is suspended or gone.` });
+      const pm = getPlayerManager();
+      const isAway = pm.away.has(report.target) && accountStore.findByUsername(report.target)?.deactivated !== true;
+      if (!pm.getSessionByUsername(report.target) && !isAway) {
+        res.status(409).json({ error: isGuestName(report.target) ? `${report.target} can't be warned: they aren't visiting any more.` : `${report.target} can't be warned: the account is suspended or gone.` });
         return;
       }
+    }
+    if (outcome === 'suspended' && isGuestName(report.target)) {
+      res.status(409).json({ error: `${report.target} has no account here, so there is nothing to suspend. Send them home and refuse them instead.` });
+      return;
     }
     const account = outcome === 'suspended' ? accountStore.findByUsername(report.target) : null;
     if (outcome === 'suspended' && !account) {
@@ -549,6 +563,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     res.json({ success: true });
   });
 
+  registerWorldRoutes(router, { visits, playerManager: getPlayerManager });
   if (staff) registerStaffRoutes(router, { adminAuth, accountStore, playerManager: getPlayerManager, contentStore: getContentStore, staff });
 
   /** Full unfiltered game content — admin only. */
@@ -2495,7 +2510,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   });
 
   /** Master reset: reset all players to level 1, 0 XP, start tile (keep class). */
-  router.post('/master-reset', (req, res) => {
+  router.post('/master-reset', async (req, res) => {
     const { confirmation } = req.body as { confirmation?: string };
     if (confirmation !== 'IT ALL MUST END') {
       res.status(400).json({ error: 'Invalid confirmation' });
@@ -2503,7 +2518,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
 
     const pm = getPlayerManager();
-    const count = pm.masterReset();
+    const all = visits();
+    const count = all ? await all.resetWith(() => pm.masterReset()) : pm.masterReset();
     console.log(`[Admin] Master reset executed: ${count} players reset`);
     res.json({ success: true, playersReset: count });
   });
@@ -2520,6 +2536,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
     const pm = getPlayerManager();
     const session = pm.getSessionByUsername(username);
+    if (isGuestName(username) || pm.away.has(username)) {
+      res.status(409).json({ error: isGuestName(username) ? `${username} is a guest here. Their class is set in their own world.` : `${username} is visiting ${visits()?.worldOf(username) ?? 'another world'}.` });
+      return;
+    }
     if (!session) {
       res.status(404).json({ error: `Player "${username}" not found` });
       return;

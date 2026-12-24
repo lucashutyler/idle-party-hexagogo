@@ -66,6 +66,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendFriendRequest('Mira'), c => c.sendAcceptFriendRequest('Mira'), c => c.sendDeclineFriendRequest('Mira'),
   c => c.sendRevokeFriendRequest('Mira'), c => c.sendRemoveFriend('Mira'),
   c => c.sendRequestFriendInvites(), c => c.sendCreateFriendInvite(), c => c.sendRevokeFriendInvite('i1'), c => c.sendBlockUser('Mira', 'all'),
+  c => c.sendRequestWorlds(), c => c.sendVisitWorld('westmarch'), c => c.sendLeaveVisit(),
   c => c.sendRequestThemeSubmissions(), c => c.sendWithdrawTheme('s1'), c => c.sendSubmitTheme({ name: 'Moss', colors: DEFAULT_THEME_COLORS }, true),
   c => c.sendReportPlayer('Mira', 'spam', 'x'.repeat(500)), c => c.sendUnblockUser('Mira'),
   c => c.sendMarkNotificationRead('n1'), c => c.sendMarkAllNotificationsRead(), c => c.sendDismissNotification('n1'), c => c.sendClearAllNotifications(),

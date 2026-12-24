@@ -44,6 +44,8 @@ export interface HomeWorld {
   ties(a: string, b: string): { isFriend: boolean; isGuildmate: boolean };
   /** Either way. */
   isBlocked(a: string, b: string): boolean;
+  /** In another world. */
+  isAway?(username: string): boolean;
   hasUnreadInvite(username: string, from: string): boolean;
   invite(username: string, from: string, room: WorldTileDefinition | undefined): void;
   push(username: string, message: ServerHomesMessage | ServerHomeViewMessage | ServerHomeInvitedMessage): void;
@@ -158,6 +160,7 @@ export class Homes implements UsernameKeyed {
     if (!home) return NO_HOME;
     const { isFriend, isGuildmate } = this.world.ties(username, target);
     if (username === target || (!isFriend && !isGuildmate) || !this.admits(target, username)) return CANT_INVITE;
+    if (this.world.isAway?.(target)) return `${target} is away. Try again when they're back.`;
     if (!tryTake(this.inviteLimits, username)) return TOO_MANY_HOME_INVITES;
     if (!this.world.hasUnreadInvite(target, username)) this.world.invite(target, username, this.addressFor(target, home, this.world.roomOf(username)));
     this.world.push(username, { type: 'home_invited', username: target });

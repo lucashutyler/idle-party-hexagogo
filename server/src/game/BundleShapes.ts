@@ -325,6 +325,7 @@ const room = object<WorldTileDefinition>({
   effects: checkWith(value => (value === 'none' ? z.literal('none') : roomEffects), '').optional(),
   harvest: checkWith(value => (value === 'none' ? z.literal('none') : harvest), '').optional(),
   defendable: defendable.optional(),
+  worldGate: z.literal(true).optional(),
 });
 
 const map = object<WorldMapMeta>({ id: safeId, name, startTile: position, worldPosition: position.optional(), parentMapId: safeId.optional() });

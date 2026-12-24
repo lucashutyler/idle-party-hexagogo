@@ -124,7 +124,7 @@ A guild bank move changes a player file and `data/guilds.json`, a trade changes 
 
 ## Visits to other worlds
 
-The parts below exist in `server/src/worlds/` but nothing uses them yet: no player can travel.
+How a visit works is in [worlds.md](worlds.md). This is what of a save travels, and the parts everything else is built on:
 
 - **`NameLock`** runs the steps that change one player's visit one after another.
 - **`linkSigning`** signs calls between two worlds and their answers with the secret they share. An answer without a valid signature is no answer.

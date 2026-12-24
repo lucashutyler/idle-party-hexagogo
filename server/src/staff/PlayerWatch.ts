@@ -56,6 +56,8 @@ export interface PlayerWatchDeps {
   playerManager: () => PlayerManager;
   accountStore: AccountStore;
   store: StaffLogStore<PlayerViewRecord>;
+  /** The world a player of this one is in. */
+  worldOf?: (username: string) => string | undefined;
   now?: () => number;
 }
 
@@ -99,6 +101,7 @@ export class PlayerWatch {
     if (!this.deps.accountStore.findByEmail(actor.email)?.username) throw new StaffRefusal('Pick a player name for your own account first.');
     const username = this.deps.accountStore.findByUsername(name)?.username;
     if (!username) throw new StaffRefusal('No player has that name.', 404);
+    if (this.deps.playerManager().away.has(username)) throw new StaffRefusal(`${username} is visiting ${this.deps.worldOf?.(username) ?? 'another world'}.`, 409);
     if (!this.sessionOf(username)) throw new StaffRefusal('That player has no game to look at: they are suspended or have no character yet.', 409);
     const record: PlayerViewRecord = { id: randomUUID(), by: actor.label, byEmail: actor.email.toLowerCase(), username, startedAt: this.now() };
     await this.log.add(record);

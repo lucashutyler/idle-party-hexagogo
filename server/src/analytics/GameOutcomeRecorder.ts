@@ -178,8 +178,7 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
 
   event(usernames: Iterable<string>, event: GameEvent, count = 1): void {
     this.record(tables => {
-      for (const username of usernames) if (this.isLeftOut(username)) return;
-      add(tables.totals, event, 'n', count);
+      if ([...usernames].some(username => !this.isLeftOut(username))) add(tables.totals, event, 'n', count);
     });
   }
 

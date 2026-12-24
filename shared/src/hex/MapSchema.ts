@@ -74,6 +74,8 @@ export interface WorldTileDefinition {
   waypoint?: RoomWaypoint;
   /** Makes the room an inn, which players can choose as their town. */
   inn?: RoomInn;
+  /** Players can visit linked worlds from here. See docs/architecture/worlds.md. */
+  worldGate?: true;
   /** Homes players can move into here. */
   homePlanIds?: string[];
   /** Replaces the tile type's effects on fights here; 'none' only takes them away. */

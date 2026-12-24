@@ -369,6 +369,8 @@ export interface PlayerListEntry {
   wantsParty?: true;
   /** They offer to help new players. */
   mentor?: true;
+  /** In another world for now. */
+  away?: true;
   look?: import('./CosmeticTypes.js').PlayerLook;
 }
 

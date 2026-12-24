@@ -261,6 +261,19 @@ export function withoutResetFields(save: PlayerSaveData): PlayerSaveData {
   return { ...emptied(save, ['reset']), ...(character ? { character: onlySent(character) as unknown as Character } : {}) };
 }
 
+/** What this world keeps of a guest between visits: everything they own went home, or never counted. */
+export function emptiedGuest(save: PlayerSaveData): PlayerSaveData {
+  const { character } = save;
+  return {
+    ...emptied(save, ['fresh', 'reset']),
+    username: save.username,
+    position: save.position,
+    ...(save.mapId ? { mapId: save.mapId } : {}),
+    craftQueue: { activeStartedAtMs: null, jobs: [] },
+    ...(character ? { character: { ...character, gold: 0, inventory: {}, equipment: {} } } : {}),
+  };
+}
+
 // --- Packing ---
 
 /** Hands out positions in the traveller's `rooms`. */

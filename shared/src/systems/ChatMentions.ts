@@ -1,6 +1,8 @@
 import type { ChatMessage } from './SocialTypes.js';
 
-const NAME_CHAR = /[\p{L}\p{N}_-]/u;
+/** `Ann.east` is one name, so it holds no mention of Ann. */
+const NAME_GOES_ON = /^\.?[\p{L}\p{N}_-]/u;
+const NAME_WENT_ON = /[\p{L}\p{N}_-]\.?$/u;
 
 /** Case-insensitive, and only where no other name character touches it, so "Bob" is not in "Bobby". */
 export function mentionsName(text: string, name: string): boolean {
@@ -8,7 +10,8 @@ export function mentionsName(text: string, name: string): boolean {
   if (!needle) return false;
   const haystack = text.toLowerCase();
   for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
-    if (!NAME_CHAR.test(haystack.charAt(at - 1)) && !NAME_CHAR.test(haystack.charAt(at + needle.length))) return true;
+    const end = at + needle.length;
+    if (!NAME_WENT_ON.test(haystack.slice(Math.max(0, at - 2), at)) && !NAME_GOES_ON.test(haystack.slice(end, end + 2))) return true;
   }
   return false;
 }

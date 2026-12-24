@@ -18,6 +18,7 @@ export const DEFAULT_BUDGET: Budget = { burst: 80, perSecond: 8 };
 const UNLIMITED_BY_TYPE = OVERALL_BUDGET;
 const SNAPSHOT_REQUEST: Budget = { burst: 60, perSecond: 2 };
 const REACHES_ANOTHER_PLAYER: Budget = { burst: 40, perSecond: 1 };
+const ASKS_ANOTHER_WORLD: Budget = { burst: 12, perSecond: 0.5 };
 
 export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   shop_buy: { burst: 500, perSecond: 20 },
@@ -44,6 +45,10 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_guild_hall_floor: SNAPSHOT_REQUEST,
 
   play_dice: { burst: 10, perSecond: 1 },
+  // Each asks another server.
+  request_worlds: ASKS_ANOTHER_WORLD,
+  visit_world: ASKS_ANOTHER_WORLD,
+  leave_visit: ASKS_ANOTHER_WORLD,
 
   // The client sends one per kind of item picked.
   send_gift: { burst: 300, perSecond: 5 },

@@ -93,6 +93,11 @@ export function createOutcomeSources(
         for (const [itemId, amount] of Object.entries(session.getInventory())) count(itemId, 'held', amount);
         for (const itemId of session.getEquippedItemIds()) count(itemId, 'worn', 1);
       }
+      for (const { username, character } of playerManager()?.away.all() ?? []) {
+        if (!character || isLeftOut(username)) continue;
+        for (const [itemId, amount] of Object.entries(character.inventory ?? {})) count(itemId, 'held', amount);
+        for (const itemId of new Set(Object.values(character.equipment ?? {}))) if (itemId) count(itemId, 'worn', 1);
+      }
       return totals;
     },
     goldHeld(isLeftOut) {
@@ -101,6 +106,7 @@ export function createOutcomeSources(
       if (!pm) return held;
       const count = (place: GoldPlace, owner: string, gold = 0): void => { if (gold > 0 && !isLeftOut(owner)) held[place] += gold; };
       for (const session of pm.getAllSessions()) count('purses', session.username, session.getGold());
+      for (const { username, character } of pm.away.all()) count('purses', username, character?.gold);
       for (const { members, bank, warRewards } of pm.guilds.getAll()) {
         if (members.every(member => isLeftOut(member.username))) continue;
         const waiting = warRewards?.find(({ itemId }) => itemId === null)?.amount ?? 0;
