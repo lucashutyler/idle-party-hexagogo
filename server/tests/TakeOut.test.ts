@@ -391,7 +391,7 @@ describe('what a player who is taken out was in the middle of', () => {
     Object.assign(w.content, { contentEpoch: 1, getHomePlan: () => loft });
     w.content.getTileById(ROOM.home)!.homePlanIds = ['loft'];
     const { homes } = w.pm;
-    const visits = () => Object.fromEntries(homes['visits']);
+    const visits = () => Object.fromEntries([...homes['visits']].map(([name, { owner }]) => [name, owner]));
     for (const name of ['alice', 'bob']) {
       expect(homes.claim(name, 'loft', 0)).toBeNull();
       homes.setVisitors(name, 'everyone');
