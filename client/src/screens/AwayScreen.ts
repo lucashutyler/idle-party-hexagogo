@@ -126,6 +126,7 @@ export class AwayScreen implements Screen {
     }
     this.render();
     await this.ask();
+    if (act === 'recall' && this.status?.inDungeon) this.page.say('');
   }
 
   private render(): void {
