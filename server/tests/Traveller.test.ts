@@ -49,7 +49,7 @@ const EVERYTHING: Required<PlayerSaveData> = {
   username: 'Ann', battleCount: 9, combatLog: [{ text: 'hi', type: 'battle', timestamp: 1 }] as never, unlockedKeys: ['home-cave'], unenteredRoomIds: ['home-attic'],
   position: { col: 5, row: 5 }, mapId: 'overworld', target: { col: 1, row: 0 }, movementQueue: [{ col: 1, row: 0 }], route: { destinationId: 'home-mine', doors: [] },
   character: character({ skillPoints: 3, stats: { str: 1 }, priorityStat: 'str' }),
-  friends: ['Bob'], outgoingFriendRequests: [{ from: 'Ann' }] as never, blockedUsers: { Cy: 'all', 'Eve.west': 'dm', 'Moe.north': 'all' }, guildId: 'g', guildMotdSeen: 'g:1',
+  friends: ['Bob'], outgoingFriendRequests: [{ from: 'Ann' }] as never, blockedUsers: { Cy: 'all', 'Eve.west': 'dm', 'Moe.north': 'all' }, blocksBrought: ['Fay'], guildId: 'g', guildMotdSeen: 'g:1',
   contacts: { privacy: { directMessages: 'everyone', friendRequests: 'everyone', shareLocation: false } } as never,
   partyId: 'p', partyRole: 'owner', partyGridPosition: 4, chatHistory: [{ id: 'c' }] as never, chatSendChannel: 'world', chatDmTarget: 'Bob', chatSeenAt: 2,
   mailbox: [{ id: 'old' }] as never, claimedGiftIds: ['gift'],
@@ -78,7 +78,7 @@ const pick = <K extends keyof PlayerSaveData>(save: PlayerSaveData, keys: readon
 const TRAVELS = ['potionBelt', 'loadouts', 'knownRecipeIds', 'combatPrefs', 'cosmetics', 'victoryPose', 'mentor', 'cutscenes', 'monsterKills', 'clearedDungeons', 'activeElixir', 'dice', 'bossClaims', 'recallReadyAt'] as const;
 const STAYS = [
   'username', 'position', 'mapId', 'completedQuests', 'weeklyCompletions', 'battleCount', 'combatLog', 'unlockedKeys', 'unenteredRoomIds', 'foundWaypointIds', 'reputation', 'codex',
-  'blockedUsers', 'contacts', 'partyAutoAccept', 'partyAutoRun', 'chatHistory', 'chatSendChannel', 'chatDmTarget', 'chatSeenAt', 'notifications', 'notificationPreferences',
+  'blockedUsers', 'blocksBrought', 'contacts', 'partyAutoAccept', 'partyAutoRun', 'chatHistory', 'chatSendChannel', 'chatDmTarget', 'chatSeenAt', 'notifications', 'notificationPreferences',
   'bossNotices', 'weekStats', 'autoRetreatNotified', 'awayLedger', 'pendingRecap', 'friends', 'outgoingFriendRequests', 'guildId', 'guildMotdSeen', 'mailbox', 'claimedGiftIds',
   'boundRoomId', 'activeQuests', 'partyHenchmen', 'innNotice', 'home', 'pushSubscriptions',
 ] as const;
@@ -149,9 +149,18 @@ describe('what a guest finds and leaves', () => {
   });
 
   it('translates blocked names and lets the stronger block win', () => {
-    const { blockedUsers, contacts } = arrive(depart(EVERYTHING), { ...arrive(depart(EVERYTHING)), blockedUsers: { Eve: 'all', 'Cy.east': 'dm', Pat: 'dm' }, contacts: { privacy: { shareLocation: true } } as never });
+    const { blockedUsers, contacts } = arrive(depart(EVERYTHING), { ...arrive(depart(EVERYTHING)), blockedUsers: { Eve: 'all', 'Cy.east': 'dm', Pat: 'dm' }, blocksBrought: ['Cy.east'], contacts: { privacy: { shareLocation: true } } as never });
     expect(blockedUsers).toEqual({ Eve: 'all', 'Cy.east': 'all', Pat: 'dm', 'Moe.north': 'all' });
     expect(contacts).toEqual({ privacy: EVERYTHING.contacts.privacy });
+  });
+
+  it('drops a block lifted at home since, and keeps the ones made here', () => {
+    const before = arrive(depart(EVERYTHING));
+    expect(before.blocksBrought).toEqual(['Cy.east', 'Eve', 'Moe.north']);
+    const kept = { ...before, blockedUsers: { ...before.blockedUsers, 'Fay.east': 'all' as const } };
+    const again = arrive(depart({ ...EVERYTHING, blockedUsers: { 'Eve.west': 'dm' } }), kept);
+    expect(again.blockedUsers).toEqual({ Eve: 'dm', 'Fay.east': 'all' });
+    expect(again.blocksBrought).toEqual(['Eve']);
   });
 
   it('gives mail the same ids each time and home\'s rooms', () => {

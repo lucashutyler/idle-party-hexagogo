@@ -117,10 +117,11 @@ export class SettingsScreen implements Screen {
   private closeRedeemCode?: () => void;
   private closeThemePicker?: () => void;
 
+  private isEventAbsent: (eventKey: string) => boolean = () => false;
   private onOpenLeaderboard?: () => void;
   private arena?: { exists: () => boolean; open: () => void };
 
-  constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false, private hasInn: () => boolean = () => false, private hasHomes: () => boolean = () => false, private hasWorldGate: () => boolean = () => false) {
+  constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false, private hasInn: () => boolean = () => false, private hasHomes: () => boolean = () => false, private hasWorldGate: () => boolean = () => false, private hasGuildHall: () => boolean = () => false) {
     const el = document.getElementById(containerId);
     if (!el) throw new Error(`Screen container #${containerId} not found`);
     this.container = el;
@@ -179,6 +180,11 @@ export class SettingsScreen implements Screen {
     });
   }
 
+  /** Which notifications this world never sends. */
+  setAbsentEvents(isAbsent: (eventKey: string) => boolean): void {
+    this.isEventAbsent = isAbsent;
+  }
+
   setOnOpenLeaderboard(open: () => void): void {
     this.onOpenLeaderboard = open;
   }
@@ -194,7 +200,7 @@ export class SettingsScreen implements Screen {
 
   openHelp(): void {
     if (this.helpOverlay) bringToFront(this.helpOverlay);
-    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(helpTopics(this.hasDice(), this.hasInn(), this.hasHomes(), this.hasWorldGate())), () => this.closeHelp(), 'help');
+    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(helpTopics(this.hasDice(), this.hasInn(), this.hasHomes(), this.hasWorldGate(), this.hasGuildHall())), () => this.closeHelp(), 'help');
     noteScreenOpened('help');
   }
 
@@ -386,7 +392,7 @@ export class SettingsScreen implements Screen {
 
     const overlay = this.mountSheet('Notifications', 'notif-prefs-modal', '<div class="notif-prefs-body"></div>', () => this.closeNotificationPreferences(), 'notification_settings');
     this.notifPrefsOverlay = overlay;
-    renderNotificationPreferences(overlay.querySelector('.notif-prefs-body') as HTMLElement, this.gameClient);
+    renderNotificationPreferences(overlay.querySelector('.notif-prefs-body') as HTMLElement, this.gameClient, this.isEventAbsent);
   }
 
   private closeNotificationPreferences(): void {

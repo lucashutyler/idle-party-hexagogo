@@ -20,7 +20,7 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 `App` starts the tracker after ruling out the `/approve` and `/verify` landing pages, which often open in another browser and would look like a visitor who left.
 
 - `ScreenManager.switchTo` reports the screen, with `Screen.getSubTab()`. A screen that changes sub-view while showing calls `noteSubView`.
-- The pages of a trip between worlds are `visit` and `away`, and the gate's window is `world_gate`. A guest's own play isn't recorded.
+- The pages of a trip between worlds are `visit` and `away`, and the gate's window is `world_gate`. A guest's own play isn't recorded. A player who is in another world still counts at home, with the level, class and quests they left with.
 - `ModalStack` reports windows: pass `{ view }` to `bringToFront`. The top named window is the current view; closing it returns to the screen as a `back` event, which isn't a new open.
 - Time counts only while the page is visible, in stretches of at most 90 seconds. A desktop left open on Battle does count.
 - Events go to `POST /api/activity` three seconds after the first, every minute while visible, and by `sendBeacon` when the page is hidden. The path avoids the word "analytics" because ad blockers drop it.

@@ -96,6 +96,8 @@ export interface AccountData {
   isOnline: boolean;
   className: string | null;
   level: number | null;
+  /** In another world. Class and level are from when they left. */
+  away: boolean;
   deactivated: boolean;
   hasReactivationRequest: boolean;
   reactivationRequest: string | null;

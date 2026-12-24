@@ -30,7 +30,7 @@ export function openGuildForm(gameClient: GameClient, options: GuildFormOptions)
   const overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
   overlay.innerHTML = `
-    <form class="confirm-dialog guild-form" role="dialog" aria-modal="true" aria-label="${escapeHtml(options.title)}" novalidate>
+    <div class="confirm-dialog guild-form" role="dialog" aria-modal="true" aria-label="${escapeHtml(options.title)}"><form novalidate>
       <div class="confirm-title">${escapeHtml(options.title)}</div>
       ${options.body}
       <div class="confirm-note guild-form-error" data-danger="1" role="alert" hidden></div>
@@ -38,7 +38,7 @@ export function openGuildForm(gameClient: GameClient, options: GuildFormOptions)
         <button type="button" class="pixel-btn confirm-cancel">Cancel</button>
         <button type="submit" class="pixel-btn confirm-ok">${escapeHtml(options.saveLabel ?? 'Save')}</button>
       </div>
-    </form>
+    </form></div>
   `;
   const form = overlay.querySelector('form')!;
   const save = form.querySelector<HTMLButtonElement>('.confirm-ok')!;

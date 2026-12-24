@@ -58,6 +58,14 @@ describe('comparing the content of two worlds', () => {
     expect(await differing()).toEqual([]);
   });
 
+  it('matches when only one side still holds fields the game no longer has', async () => {
+    Object.assign(content.items[0], { retired: 5 });
+    Object.assign(content.world.tiles[1], { retired: { deep: true } });
+    Object.assign(content.monsters[0], { retired: 1 });
+    expect(await differing()).toEqual([]);
+    expect(content.items[0]).toHaveProperty('retired');
+  });
+
   it('tells a boss, a door or a quest that moved to another room', async () => {
     const elsewhere = content.world.tiles[5];
     content.bossSchedules![0].tileId = elsewhere.id;

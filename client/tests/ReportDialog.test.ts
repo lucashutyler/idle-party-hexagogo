@@ -6,6 +6,12 @@ const $ = <T extends HTMLElement>(selector: string): T => document.querySelector
 
 afterEach(() => { document.body.innerHTML = ''; });
 
+it('is a dialog around a form, not a form with that role', () => {
+  reportDialog('Oskar', () => true);
+  expect(document.querySelector('[role="dialog"] > form')).not.toBeNull();
+  expect(document.querySelector('form[role]')).toBeNull();
+});
+
 describe('reportDialog', () => {
   it('needs a reason before it can be sent, and keeps the text when it could not go out', () => {
     const send = vi.fn(() => false);

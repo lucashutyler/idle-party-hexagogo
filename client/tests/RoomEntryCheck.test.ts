@@ -15,6 +15,7 @@ import {
   roomLockLines,
   roomRequirements,
 } from '../src/ui/RoomEntryCheck';
+import { setVisitingFrom } from '../src/ui/visiting';
 
 interface StateParts {
   level?: number;
@@ -58,6 +59,12 @@ describe('previewRoomLock', () => {
     expect(outsider[0].kind).toBe('guild');
     expect(roomLockLines(outsider, makeState())).toEqual(['You need to be in a guild']);
     expect(previewRoomLock({ guildHall: true }, makeState({ guild: { members: ['alice'] } }))).toBeNull();
+  });
+
+  it('doesn\'t tell a guest to join a guild, which they can\'t', () => {
+    setVisitingFrom('Eastwatch');
+    expect(roomLockLines(previewRoomLock({ guildHall: true }, makeState())!, makeState())).toEqual(['Only guilds of this world get in, not guests']);
+    setVisitingFrom(undefined);
   });
 
   it('compares the guild\'s level, and level 1 stands in for a world without them', () => {

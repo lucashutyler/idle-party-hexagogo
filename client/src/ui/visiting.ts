@@ -75,15 +75,19 @@ export function watchVisit(gameClient: GameClient, onOver: () => void): void {
   });
 }
 
+/** The bar stays usable over the question it opens. */
+let isAskingToReturn = false;
+
 /** Asks first. True once the server has been told. */
 export async function returnHome(gameClient: GameClient): Promise<boolean> {
-  if (homeName === undefined) return false;
+  if (homeName === undefined || isAskingToReturn) return false;
+  isAskingToReturn = true;
   const isSure = await confirmDialog({
     title: t('worlds.return.title', { world: homeName }),
     body: t('worlds.return.text'),
     confirmLabel: t('worlds.returnTo', { world: homeName }),
     cancelLabel: t('worlds.stay'),
-  });
+  }).finally(() => { isAskingToReturn = false; });
   if (!isSure) return false;
   if (gameClient.sendLeaveVisit()) {
     showMapToast(document.body, t('worlds.onTheWay', { world: homeName }));

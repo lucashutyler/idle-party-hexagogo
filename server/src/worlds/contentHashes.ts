@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { canonicalValue } from '@idle-party-rpg/shared';
 import type { SetDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { Breather } from '../game/Breather.js';
+import { asTransferred } from '../game/ContentBundle.js';
 import { sectionEntries } from '../game/ContentDiff.js';
 import { CONTENT_SECTIONS } from '../game/ContentSections.js';
 import type { ContentSection } from '../game/ContentSections.js';
@@ -50,10 +51,10 @@ const COUNTED_SECTIONS = CONTENT_SECTIONS.filter(section => SECTION_COUNTS[secti
 /** SHA-256 by counted section. */
 export type SectionHashes = Partial<Record<ContentSection, string>>;
 
-/** The same for two worlds that play alike, whatever ids their rooms have and whatever order their entries are in. */
+/** The same for two worlds that play alike, whatever ids their rooms have, whatever order their entries are in and whatever unused fields their files still hold. */
 export async function hashContent(content: ContentSnapshot): Promise<SectionHashes> {
   const breather = new Breather();
-  const snapshot = withPlacesAsIds(content);
+  const snapshot = withPlacesAsIds(await asTransferred(content, COUNTED_SECTIONS, breather));
   const hashes: SectionHashes = {};
   for (const section of COUNTED_SECTIONS) {
     const hash = createHash('sha256');

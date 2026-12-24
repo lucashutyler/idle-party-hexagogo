@@ -28,7 +28,7 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
-import { hallTypeRoomProblems, isGuildHall } from '../game/GuildHalls.js';
+import { hallBossProblems, hallTypeRoomProblems, isGuildHall } from '../game/GuildHalls.js';
 import { changedHomePlanKindProblems } from '../game/HomeContent.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
@@ -325,6 +325,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const inviters = friendInvites?.inviterEmails() ?? new Map<string, string>();
     const accounts = accountStore.getAllAccounts().map(a => {
       const session = a.username ? pm.getSessionByUsername(a.username) : undefined;
+      const away = a.username ? pm.away.get(a.username) : undefined;
       return {
         email: a.email,
         username: a.username,
@@ -332,8 +333,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         createdAt: a.createdAt,
         lastActiveAt: a.lastActiveAt ?? null,
         isOnline: a.username ? onlineSet.has(a.username) : false,
-        className: session?.getClassName() ?? null,
-        level: session?.getLevel() ?? null,
+        className: session?.getClassName() ?? away?.character?.className ?? null,
+        level: session?.getLevel() ?? away?.character?.level ?? null,
+        away: away !== undefined,
         deactivated: a.deactivated ?? false,
         hasReactivationRequest: !!a.reactivationRequest,
         reactivationRequest: a.reactivationRequest ?? null,
@@ -564,7 +566,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   });
 
   registerWorldRoutes(router, { visits, playerManager: getPlayerManager });
-  if (staff) registerStaffRoutes(router, { adminAuth, accountStore, playerManager: getPlayerManager, contentStore: getContentStore, staff });
+  if (staff) registerStaffRoutes(router, { adminAuth, accountStore, playerManager: getPlayerManager, contentStore: getContentStore, staff, worldOf: username => visits()?.worldOf(username) });
 
   /** Full unfiltered game content — admin only. */
   router.get('/content', (_req, res) => {
@@ -672,7 +674,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const content = getContentStore();
       const locked = lockedByStandingProblem({ rooms: [tileInput] }, Object.values(content.getAllQuests()));
       if (locked) { res.status(400).json({ error: locked }); return; }
-      const hall = isGuildHall(content, tileInput) ? guildHallRoomProblems(tileInput, content.getWorld()) : [];
+      const hall = isGuildHall(content, tileInput) ? [
+        ...guildHallRoomProblems(tileInput, content.getWorld()),
+        ...hallBossProblems(content, content.getWorld().tiles.find(tile => tile.mapId === tileMapId && tile.col === col && tile.row === row)?.id),
+      ] : [];
       if (hall.length > 0) { res.status(400).json({ error: `${name} ${hall.join(' ')}` }); return; }
       const noPlan = roomHomes.homePlanIds?.find(id => !content.getHomePlan(id));
       if (noPlan) { res.status(400).json({ error: `There is no home plan '${noPlan}'.` }); return; }

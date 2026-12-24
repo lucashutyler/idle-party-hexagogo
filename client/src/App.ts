@@ -611,9 +611,10 @@ export class App {
     const charItemsScreen = new CharItemsScreen('screen-items', this.gameClient, this.worldCache);
     const socialScreen = new SocialScreen('screen-social', this.gameClient, this.worldCache);
     const craftingScreen = new CraftingScreen('screen-craft', this.gameClient, this.worldCache);
-    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn(), () => this.worldCache.hasFoundHomes(), () => this.worldCache.hasWorldGate());
+    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn(), () => this.worldCache.hasFoundHomes(), () => this.worldCache.hasWorldGate(), () => this.worldCache.hasGuildHall());
 
     settingsScreen.setVisiting();
+    settingsScreen.setAbsentEvents(eventKey => this.worldCache.isEventAbsent(eventKey));
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
     settingsScreen.setArena({ exists: () => this.worldCache.hasArenas(), open: () => socialScreen.openArena() });
 

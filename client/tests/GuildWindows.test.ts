@@ -38,12 +38,13 @@ function fakeClient(info: GuildInfo, username = 'alice') {
   };
 }
 
-const dialog = () => document.querySelector<HTMLFormElement>('.guild-form');
+const dialog = () => document.querySelector<HTMLFormElement>('.guild-form form');
 const field = <T extends HTMLElement = HTMLInputElement>(selector: string) => dialog()!.querySelector<T>(selector)!;
 const save = () => dialog()!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
 const error = () => field('.guild-form-error');
 
 afterEach(() => {
+  expect(document.querySelector('form[role]')).toBeNull();
   while (dismissTop());
   document.body.innerHTML = '';
   vi.useRealTimers();

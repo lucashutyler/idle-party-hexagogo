@@ -328,6 +328,7 @@ export class PlayerSession {
   private friends: string[] = [];
   private outgoingFriendRequests: FriendRequest[] = [];
   private blockedUsers: Record<string, BlockLevel> = {};
+  private blocksBrought?: string[];
   contacts = new ContactBook();
   private guildId: string | null = null;
   private guildMotdSeen: string | undefined;
@@ -2126,6 +2127,7 @@ export class PlayerSession {
   blockUser(username: string, level: BlockLevel): void {
     // Object.fromEntries, not assignment: `blocked['__proto__'] = level` is silently dropped.
     this.blockedUsers = Object.fromEntries([...Object.entries(this.blockedUsers), [username, level]]);
+    this.blocksBrought = this.blocksBrought?.filter(name => name !== username);
   }
 
   /** Follows a player to their new name in everything this session remembers about others; its own name and friend lists are set from outside. */
@@ -2133,6 +2135,7 @@ export class PlayerSession {
     const move = (name: string): string => renamed(name, oldUsername, newUsername);
     this.contacts.rename(oldUsername, newUsername);
     this.blockedUsers = Object.fromEntries(Object.entries(this.blockedUsers).map(([name, level]): [string, BlockLevel] => [move(name), level]));
+    this.blocksBrought = this.blocksBrought?.map(move);
     this.chatHistory = this.chatHistory.map(message => withRenamedUser(message, oldUsername, newUsername));
     this.chatDmTarget = move(this.chatDmTarget);
     if (this.chatFocus?.channelType === 'dm') this.chatFocus = { ...this.chatFocus, channelId: move(this.chatFocus.channelId) };
@@ -3142,6 +3145,7 @@ export class PlayerSession {
       friends: [...this.friends],
       outgoingFriendRequests: [...this.outgoingFriendRequests],
       blockedUsers: { ...this.blockedUsers },
+      ...(this.blocksBrought?.length ? { blocksBrought: [...this.blocksBrought] } : {}),
       contacts: this.contacts.toSave(),
       guildId: this.guildId,
       guildMotdSeen: this.guildMotdSeen,
@@ -3298,6 +3302,7 @@ export class PlayerSession {
     session['friends'] = data.friends ? [...data.friends] : [];
     session['outgoingFriendRequests'] = data.outgoingFriendRequests ? [...data.outgoingFriendRequests] : [];
     session['blockedUsers'] = data.blockedUsers ? { ...data.blockedUsers } : {};
+    session['blocksBrought'] = data.blocksBrought && [...data.blocksBrought];
     session['guildId'] = data.guildId ?? null;
     session['guildMotdSeen'] = typeof data.guildMotdSeen === 'string' ? data.guildMotdSeen : undefined;
     session['partyId'] = null; // Parties are transient, not restored across restarts

@@ -29,6 +29,20 @@ it('shows who invited an account and whom it invited', () => {
   expect(details('bob@x')).toContain('Invited byann');
 });
 
+it('shows a player in another world as away, without what needs them here', () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ groups: [], duplicates: {} }) })));
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const accounts = [{ ...account('ann'), away: true }, { ...account('bob'), away: false }];
+  new AccountsTab().render(container, { accounts, isSuperAdmin: true, rerenderTab: () => {} } as unknown as AdminContext);
+  const [ann, bob] = [...container.querySelectorAll('tbody tr')];
+  expect(ann.textContent).toContain('In another world');
+  expect(ann.textContent).toContain('Knight');
+  expect(ann.querySelector('select')).toBeNull();
+  expect(bob.textContent).not.toContain('In another world');
+  expect(bob.querySelector('select')).not.toBeNull();
+});
+
 it('shows the current group after a save is refused because the group changed', async () => {
   let groups: SharedDeviceGroup[] = [{ emails: ['ann@x', 'bob@x'], review: null }];
   vi.stubGlobal('alert', vi.fn());

@@ -13,6 +13,7 @@ import type {
 } from '@idle-party-rpg/shared';
 import { getEquippedBaseIds, isRoomGateEmpty, resolveTileRequirements, validateRoomEntryAll } from '@idle-party-rpg/shared';
 import type { WorldCache } from '../network/WorldCache';
+import { isVisiting } from './visiting';
 
 export const UNKNOWN_QUEST_LOCK_TEXT = 'Opens later in the story';
 const UNKNOWN_ITEM_NAME = 'a special item';
@@ -95,6 +96,7 @@ function failureLines(failure: RoomEntryFailure, state: ServerStateMessage | nul
 }
 
 export function guildLockText(solo: boolean): string {
+  if (isVisiting()) return 'Only guilds of this world get in, not guests';
   return solo ? 'You need to be in a guild' : "Everyone must be in the party owner's guild or its ally";
 }
 

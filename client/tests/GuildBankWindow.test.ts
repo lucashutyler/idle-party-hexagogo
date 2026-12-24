@@ -52,12 +52,13 @@ function fakeClient() {
 const one = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const type = (value: string) => {
   one<HTMLInputElement>('.guild-form [name="amount"]').value = value;
-  one('.guild-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+  one('.guild-form form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
 };
 const settled = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => {
+  expect(document.querySelector('form[role]')).toBeNull();
   while (dismissTop());
   document.body.innerHTML = '';
   vi.useRealTimers();
@@ -159,7 +160,7 @@ describe('guild bank window', () => {
   it('sends every limit, with an empty field as none', () => {
     const t = fakeClient();
     openGuildBankLimits(t.game);
-    const save = () => one('.guild-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    const save = () => one('.guild-form form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     one<HTMLInputElement>('[name="member-items"]').value = 'lots';
     save();
     expect(one('.guild-form-error').textContent).toContain('whole numbers');
@@ -223,7 +224,7 @@ describe('guild events', () => {
     one<HTMLInputElement>('[name="title"]').value = ' Raid ';
     one<HTMLInputElement>('[name="startsAt"]').value = localDateTimeValue(startsAt);
     one<HTMLSelectElement>('[name="dungeonId"]').value = 'crypt';
-    one('.guild-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    one('.guild-form form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     expect(t.client.sendCreateGuildEvent).toHaveBeenCalledWith('Raid', startsAt, 'crypt');
     t.push({ guildEvents: [{ ...EVENT, title: 'Raid', startsAt, createdBy: 'alice' }] });
     expect(one('.guild-form')).toBeNull();

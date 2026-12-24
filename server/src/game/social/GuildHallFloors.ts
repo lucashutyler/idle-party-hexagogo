@@ -75,6 +75,11 @@ export class GuildHallFloors implements UsernameKeyed {
     return null;
   }
 
+  /** The page for staff who only look: no window counts as open. */
+  look(username: string, guildId: string): ServerGuildHallFloorMessage | string {
+    return this.messageFor(username, guildId) ?? CANT_LOOK_AROUND;
+  }
+
   leave(username: string): void {
     this.viewers.delete(username);
   }

@@ -40,8 +40,8 @@ import { deferWhilePressed, setHtml } from '../ui/render';
 import { showDungeonGroup } from '../ui/DungeonFinderCard';
 import { finderDungeons, openDungeonFinder } from '../ui/DungeonFinderWindow';
 import { finderLine, finderPromptKey, groupInvite } from '../ui/dungeonFinderText';
-import { openHallFloor } from '../ui/openHallFloor';
-import { openHomes } from '../ui/openHomes';
+import { closeHallFloor, openHallFloor } from '../ui/openHallFloor';
+import { closeHomes, openHomes } from '../ui/openHomes';
 import { ownNoticeText } from '../ui/innNoticeText';
 import { ROOM_ICONS } from '../ui/RoomActions';
 import { renderSegments, wireSegments } from '../ui/Segments';
@@ -322,6 +322,8 @@ export class SocialScreen implements Screen {
     this.dismissPopup();
     this.dismissTradeModal();
     this.dismissGiftModal();
+    closeHomes();
+    closeHallFloor();
     if (this.activeTab === 'people') {
       this.peopleRowLimit = PEOPLE_ROWS_STEP;
       this.peopleRowsShown = [];
@@ -1359,7 +1361,7 @@ export class SocialScreen implements Screen {
       empty = 'No one else is in this room. Try Online, or find a player by name: anyone can be invited from anywhere.';
     } else if (filter === 'online') {
       names = [...online];
-      empty = 'No one else is online right now. Players who are away can still be invited.';
+      empty = 'No one else is online right now. Players who are offline can still be invited.';
     } else if (filter === 'friends') {
       names = [...friends];
       empty = 'No friends yet. Tap any name in the game to add them.';

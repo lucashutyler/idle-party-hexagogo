@@ -175,9 +175,6 @@ button.market-item:focus-visible {
   min-width: 88px;
   min-height: 44px;
 }
-.market-sell form {
-  display: contents;
-}
 .market-sell .guild-form-field[hidden] {
   display: none;
 }

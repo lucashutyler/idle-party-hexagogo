@@ -85,6 +85,32 @@ describe('moving in', () => {
   });
 });
 
+describe('an owner in another world', () => {
+  it('still has the home their friends visit, and their frozen save stays as it was', async () => {
+    const w = await homeWorld(['ada', 'bo']);
+    const { pm } = w;
+    pm.friends.befriend('ada', 'bo');
+    w.sessions.ada.addToInventory('stool', 1);
+    pm.homes.claim('ada', 'loft', 0);
+    pm.homes.edit('ada', { op: 'place', itemId: 'stool', col: 0, row: 0 });
+    expect(pm.homes.visit('bo', 'ada')).toBeNull();
+    const left = pm.takeOut('ada');
+    if (!('save' in left)) throw new Error(left.refusal);
+    const { save } = left;
+    pm.away.set(save);
+    const frozen = structuredClone(save.home);
+    pm.homes.checkVisits();
+    expect(lastView(w, 'bo')).toMatchObject({ owner: 'ada' });
+    expect(pm.homes.open('bo').homes).toMatchObject([{ username: 'ada', planName: 'The loft' }]);
+    expect(pm.homes.profileOf('bo', 'ada')).toEqual({ here: true });
+    w.plans.loft = plan('loft', { blocked: [{ col: 0, row: 0 }] });
+    w.deploy();
+    expect(pm.homes.visit('bo', 'ada')).toBeNull();
+    expect(lastView(w, 'bo')!.placed).toEqual([]);
+    expect(pm.away.get('ada')!.home).toEqual(frozen);
+  });
+});
+
 describe('furniture', () => {
   it('is placed, moved and taken back, never over another piece or an edge', async () => {
     const w = await homeWorld(['ada']);

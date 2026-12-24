@@ -162,6 +162,22 @@ describe('live edits that would put a hall where none may be', () => {
     expect((await put({ ...TYPE, guildHall: true })).status).toBe(200);
   });
 
+  it('refuses a hall where a timed boss rises, from either side', async () => {
+    const roomOf = () => live().getWorld().tiles.find(t => t.mapId === room.mapId && t.col === 95 && t.row === 90)!;
+    const plain = { ...TYPE, id: 'live_plain', guildHall: undefined };
+    expect((await server.call('PUT', `/tile-types/${plain.id}`, plain)).status).toBe(200);
+    expect((await server.call('PUT', '/world/tile', { ...at(90), type: plain.id })).status).toBe(200);
+    const bosses = vi.spyOn(live(), 'getAllBossSchedules').mockReturnValue({ warden: { id: 'warden', name: 'Warden', tileId: roomOf().id } as never });
+    const byType = await server.call('PUT', `/tile-types/${plain.id}`, { ...plain, guildHall: true });
+    expect(byType).toMatchObject({ status: 400, body: { error: expect.stringContaining('the timed boss "Warden" rises in it') } });
+    const byRoom = await server.call('PUT', '/world/tile', at(90));
+    expect(byRoom).toMatchObject({ status: 400, body: { error: expect.stringContaining('the timed boss "Warden" rises in it') } });
+    expect(roomOf().type).toBe(plain.id);
+    bosses.mockRestore();
+    expect((await server.call('PUT', '/world/tile', at(90))).status).toBe(200);
+    await live().deleteTileType(plain.id);
+  });
+
   it('refuses a hall as a start room, from either side', async () => {
     const start = typeOfStart();
     const refused = await server.call('PUT', `/tile-types/${start.id}`, { ...start, guildHall: true });
@@ -262,5 +278,18 @@ describe('in versions', () => {
     for (const rule of ['monster-no-drops', 'hall-monster-pays', 'hall-monster-fights']) expect(await idsOf(rule)).not.toContain('dummy');
     content.zones.find(z => z.id !== room.zone && content.world.tiles.some(t => t.zone === z.id && !t.encounterTable?.length))!.encounterTable.push({ encounterId: 'e_dummy', weight: 1 });
     expect(await idsOf('monster-no-drops')).toContain('dummy');
+  });
+
+  it('doesn\'t count drops of monsters met only in a hall, which pay nothing', async () => {
+    await upsertType();
+    await upsertRoom({ encounterTable: [{ encounterId: 'e_carrier', weight: 1 }] });
+    const content = await snapshot();
+    content.items.push({ id: 'chair', name: 'Chair', rarity: 'common', furnishing: { width: 1, height: 1 } } as never);
+    content.monsters.push({ ...content.monsters[0], id: 'carrier', drops: [{ itemId: 'chair', chance: 1 }] } as never);
+    content.encounters!.push({ id: 'e_carrier', name: 'Carrier', type: 'random', monsterPool: [{ monsterId: 'carrier', min: 1, max: 1 }], roomMax: 1 } as never);
+    const unsupplied = async () => (await findContentAdvice(content)).find(a => a.rule === 'furniture-unsupplied')?.ids ?? [];
+    expect(await unsupplied()).toContain('chair');
+    content.zones.find(z => z.id !== room.zone && content.world.tiles.some(t => t.zone === z.id && !t.encounterTable?.length))!.encounterTable.push({ encounterId: 'e_carrier', weight: 1 });
+    expect(await unsupplied()).not.toContain('chair');
   });
 });

@@ -6,7 +6,8 @@ import { ASK_EVERY_MS, ASK_ON_THE_WAY_MS, AwayScreen, awayView } from '../src/sc
 import { VisitScreen } from '../src/screens/VisitScreen';
 import { placeText } from '../src/ui/playerPlace';
 import { playerNameHtml } from '../src/ui/guildTag';
-import { guestOff, installGuestGuard, setVisitingFrom, showVisitingBar, watchVisit } from '../src/ui/visiting';
+import { bringToFront, dismissTop, release } from '../src/ui/ModalStack';
+import { guestOff, installGuestGuard, returnHome, setVisitingFrom, showVisitingBar, watchVisit } from '../src/ui/visiting';
 
 const ANN = { username: 'Ann', worldName: 'Westmarch', homeName: 'Eastmarch' };
 const AWAY: AwayStatus = { worldName: 'Westmarch', state: 'away', canAbandon: false, copyFrom: 0 };
@@ -36,6 +37,45 @@ afterEach(() => {
   setVisitingFrom(undefined);
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe('the bar over a window', () => {
+  const client = { lastState: null, subscribe: () => () => {}, sendLeaveVisit: vi.fn(() => true) } as unknown as GameClient;
+
+  it('stays usable, also with the keyboard', async () => {
+    setVisitingFrom('Eastmarch');
+    showVisitingBar(client, HOME);
+    const modal = document.createElement('div');
+    modal.innerHTML = '<div role="dialog"><button>a</button><button>b</button></div>';
+    document.body.append(modal);
+    const bar = $('.visiting-bar')!;
+    const screen = { left: 0, top: 0, right: 400, bottom: 800, width: 400, height: 800 } as DOMRect;
+    for (const el of [modal, bar, $('#page')!]) Object.assign(el, { getBoundingClientRect: () => screen, getClientRects: () => [screen] });
+    bringToFront(modal, () => release(modal));
+    await vi.advanceTimersByTimeAsync(50);
+    const [a, b] = modal.querySelectorAll('button');
+    const tab = (shiftKey = false) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }));
+    expect(bar.inert).toBeFalsy();
+    expect($('#page')!.inert).toBe(true);
+    b.focus();
+    tab();
+    expect(document.activeElement).toBe(bar.querySelector('button'));
+    tab();
+    expect(document.activeElement).toBe(a);
+    release(modal);
+  });
+
+  it('asks one question at a time', async () => {
+    setVisitingFrom('Eastmarch');
+    const first = returnHome(client);
+    expect(await returnHome(client)).toBe(false);
+    expect(document.querySelectorAll('.confirm-dialog')).toHaveLength(1);
+    dismissTop();
+    expect(await first).toBe(false);
+    void returnHome(client);
+    expect(document.querySelectorAll('.confirm-dialog')).toHaveLength(1);
+    dismissTop();
+  });
 });
 
 describe('what the away page says', () => {

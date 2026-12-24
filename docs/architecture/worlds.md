@@ -45,7 +45,7 @@ Finished records are kept 90 days and a character that was sent home 7 days. A g
 
 | Call | From | Meaning |
 |---|---|---|
-| `GET /status` | either | Name, game version, schema version, known saved fields, content hashes, players online, `full` |
+| `GET /status` | either | Name, game version, schema version, known saved fields, content hashes (`contentHashes.ts`: of the content as an export would carry it, so leftover fields of an older game don't count), players online, `full` |
 | `PUT /visits/:id` | home | Here is the player. `here` and a pass, or `refused` |
 | `GET /visits/:id` | either | How the other side sees the visit |
 | `POST /visits/:id/pass` | home | A new pass for the player's browser |
@@ -60,7 +60,7 @@ Up to 512 KB go out and 960 KB come back, because a character may grow abroad an
 
 **Leaving** (`AwayTrips.leave`). Checks, `takeOut`, the save proved to be on disk, `leaving`, `PUT`, `away`. Then every tab gets `world_travel` with the address and is closed with 4011. After any other answer, or none in 10 seconds, the visit ends as `home` and `closing`, and the player is back as they were.
 
-**Arriving** (`GuestStays.arrive`). A signed `PUT` proves that home has the player, so an older visit of that name is over. The character is laid over the guest's save by the field rules in persistence.md. The guest starts in the room at the gate's address, or in the starting room, and plays on before their browser arrives.
+**Arriving** (`GuestStays.arrive`). A signed `PUT` proves that home has the player, so an older visit of that name is over. The character is laid over the guest's save by the field rules in persistence.md. The guest starts in the room at the gate's address, or in the starting room, and plays on before their browser arrives. Blocks come along and are never carried back. `blocksBrought` lists the ones that came from home, so a block lifted at home is gone at the next arrival, while one made at the host stays there.
 
 **Coming home** (`GuestStays.sendHome`). Asks home for its status first, so a guest isn't frozen for a home that is down or older. Then the character with its untaken mail is written, then `returning`, then `POST return`, repeated every tick. A missing answer never brings the guest back into the game: home may already have them. `landed` is answered as soon as the character is on home's disk.
 
@@ -87,9 +87,10 @@ Up to 512 KB go out and 960 KB come back, because a character may grow abroad an
 `AwayPlayers` holds the frozen saves. Before each save pass and before landing, inbox, friends and friend requests are copied into them. Notification choices, push addresses, blocks and privacy are read from there.
 
 - Gifts and rewards wait in the mailbox. A guild war fighter who is away gets their share by mail, and prizes wait as for anyone offline.
-- Trades, friend requests, commissions, home and party invites, and direct messages are refused: "Ann is away. Try again when they're back." A blocked player reads the same words, because everyone may see who is away and other words would tell them of the block. Guild chat isn't kept for them.
+- Trades, friend requests, commissions, home and party invites, and direct messages are refused: "Ann is away. Try again when they're back." A blocked player reads the same words, because everyone may see who is away and other words would tell them of the block. Guild chat isn't kept for them, but a line that is taken down goes from their chat too.
+- Their home stays open to those they let in. `Homes` shows a copy of the home in the frozen save, which stays as it is.
 - Only friends and guildmates who may see where the player is read the world's name. Everyone else reads "Away".
-- An away player holds their place in a full world.
+- An away player holds their place in a full world, and counts in the guild finder, for staff and in analytics with the class and level they left with.
 - A rename of someone else is written into the frozen save. An away player and a guest can't be renamed. What visits still lack is under Renames in [social.md](social.md).
 
 ## Guests
@@ -104,7 +105,7 @@ A guest's XP counts for no guild or season, and nothing of theirs is in analytic
 
 All words are under `worlds.` in `client/src/i18n/en.ts`. Say "world gate", never "portal", and name the world instead of "home".
 
-- **World gate** (`GateWindow.ts`): opens from the 🌐 chip of the party's room. It asks for `worlds` on opening and every 15 seconds. A row has a button only while the world is open; the server writes why it is closed. The confirm window says what comes along, and mentions trades and Market items only when `hasDeals` is set. A guest gets a way home here instead. `/api/world` leaves `worldGate` out on a server without links, so there the chip, the map icon and the Help topic are gone too.
+- **World gate** (`GateWindow.ts`): opens from the 🌐 chip of the party's room. It asks for `worlds` on opening and every 15 seconds. A row has a button only while the world is open; the server writes why it is closed. The confirm window says what comes along, and mentions trades and Market items only when `hasDeals` is set. A guest gets a way home here instead. `/api/world` leaves `worldGate` out on a server without links, so there the chip, the map icon, the Help topic and the notification setting are gone too.
 - **Leaving**: `GameClient` keeps the address of `world_travel` and reports close code 4011 through `onAway`. Only the page that asked goes there, because the pass works once; the player's other pages show the away page. A guest's pages all go to their own world.
 - **Arriving** (`VisitScreen.ts`, `/visit#<pass>`): takes the pass out of the address at once, asks whose it is and signs in only on a tap, because that ends another sign-in on the device. A used pass goes straight in when this browser already is a guest.
 - **Away page** (`AwayScreen.ts`): asks `GET /api/worlds/away` every 5 seconds, every 2 while the player is on the way, and starts the game once the answer is null. `awayView` picks the words and buttons from `AwayStatus`.

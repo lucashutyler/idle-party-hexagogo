@@ -25,10 +25,12 @@ export interface StaffRouteDeps {
   playerManager: () => PlayerManager;
   contentStore: () => ContentStore;
   staff: StaffTools;
+  /** The world a player of this one is in. */
+  worldOf?: (username: string) => string | undefined;
 }
 
 /** Tools that reach players. Every route needs a signed-in browser session, so an API token can't use them. */
-export function registerStaffRoutes(router: Router, { adminAuth, accountStore, playerManager, contentStore, staff }: StaffRouteDeps): void {
+export function registerStaffRoutes(router: Router, { adminAuth, accountStore, playerManager, contentStore, staff, worldOf }: StaffRouteDeps): void {
   const { audiences, gifts, giftCodes, broadcasts, watch } = staff;
   const session = adminAuth.requireSession;
   const superSession: RequestHandler[] = [adminAuth.requireSuperAdmin, session];
@@ -93,6 +95,7 @@ export function registerStaffRoutes(router: Router, { adminAuth, accountStore, p
     return buildPlayerInspection(saved.data, {
       content: contentStore(),
       live: saved.live,
+      ...(pm.away.has(username) ? { awayIn: worldOf?.(username) ?? 'another world' } : {}),
       isOnline: pm.getOnlinePlayers().includes(username),
       partyMembers: (partyId ? pm.parties.getParty(partyId)?.members ?? [] : []).map(member => member.username),
       guild: pm.guilds.getPlayerGuild(username),

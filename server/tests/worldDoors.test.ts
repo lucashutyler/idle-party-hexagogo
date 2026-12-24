@@ -138,6 +138,48 @@ describe('home while a player is away', () => {
     expect(pm.sendPlayerChat('Bo', 'dm', 'Ada', 'hello')).toBe('Ada is visiting Westmarch and can\'t get messages there.');
   });
 
+  it('pings nobody they blocked', () => {
+    const { pm } = two.east;
+    const pings = () => pm.notifications.getInbox('Ada').filter(entry => entry.eventKey === 'chat_mention').length;
+    const mention = { id: 'm', channelType: 'global', channelId: '', senderUsername: 'Bo', text: 'hi @Ada', timestamp: 1 };
+    const notify = () => (pm as unknown as { notifyMentions(m: object, readers: string[]): void }).notifyMentions(mention, ['Ada']);
+    pm.away.patch('Ada', { blockedUsers: { Bo: 'all' } });
+    notify();
+    expect(pings()).toBe(0);
+    pm.away.patch('Ada', { blockedUsers: {} });
+    notify();
+    expect(pings()).toBe(1);
+  });
+
+  it('takes lines down in their chat too', () => {
+    const { pm } = two.east;
+    const line = { id: 'x1', channelType: 'guild', channelId: 'g', senderUsername: 'Bo', text: 'Mean words', timestamp: 1 };
+    pm.away.patch('Ada', { chatHistory: [line, { ...line, id: 'x2', kind: 'motd' }] as never });
+    (pm as unknown as { takeDownChatLines(lines: Map<string, string>): void }).takeDownChatLines(new Map([['x1', 'officer']]));
+    expect(pm.away.get('Ada')!.chatHistory).toMatchObject([{ id: 'x1', removed: 'officer' }, { id: 'x2', text: 'Mean words' }]);
+    vi.spyOn(pm.guilds, 'clearText').mockReturnValue(true);
+    pm.clearGuildText({ info: { id: 'g' }, members: [] } as never, 'motd', 'Mean words');
+    expect(JSON.stringify(pm.away.get('Ada')!.chatHistory)).not.toContain('Mean words');
+  });
+
+  it('takes the reminders of a removed guild event back', () => {
+    const { pm } = two.east;
+    pm.notify.notify('Ada', 'guild_event_reminder', { title: 'Soon', body: 'Mean words', payload: { eventId: 'e1' } });
+    expect(JSON.stringify(pm.notifications.getInbox('Ada'))).toContain('Mean words');
+    vi.spyOn(pm.guildEvents, 'removeForStaff').mockReturnValue(true);
+    pm.removeGuildEvent({ info: { id: 'g' }, members: [] } as never, 'e1');
+    expect(JSON.stringify(pm.notifications.getInbox('Ada'))).not.toContain('Mean words');
+  });
+
+  it('counts them with their level and as active in the guild finder', () => {
+    const { pm } = two.east;
+    pm.guilds.createGuild('Ada', 'Lanterns', 99);
+    pm.setGuildListing('Ada', true, null);
+    const { level } = pm.away.get('Ada')!.character!;
+    const list = pm.buildGuildList('Bo', {}, two.clock.now);
+    expect(list).toMatchObject({ guilds: [{ name: 'Lanterns', averageLevel: level }] });
+  });
+
   it('doesn\'t bring them back with a restart', async () => {
     await two.east.save();
     await two.east.reboot();

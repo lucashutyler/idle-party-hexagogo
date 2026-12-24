@@ -72,6 +72,18 @@ describe('a friend who came by an invite link', () => {
     vi.restoreAllMocks();
   });
 
+  it('is friends with an inviter who is in another world, and waits for them', async () => {
+    await setup();
+    await comeByLink();
+    const save = structuredClone(w.sessions.alice.toSaveData());
+    (w.pm as unknown as { sessions: Map<string, unknown> }).sessions.delete('alice');
+    w.pm.away.set(save);
+    tick();
+    expect(isFriend('alice', 'fred')).toBe(true);
+    expect(waitOf()).toBe('inviter_online');
+    expect(inbox('alice', 'friend_invite_joined').length + w.pm.notifications.getInbox('alice').length).toBeGreaterThan(0);
+  });
+
   it('is friends with the inviter at once and sets off once the tutorial is over', async () => {
     await setup();
     const finish = inTutorial('fred');
