@@ -12,6 +12,7 @@ import type { WorldCache } from '../network/WorldCache';
 import { renderTrackedImg } from './assets';
 import { lockProgressText, reputationOf, standingLock } from './factions';
 import { escapeHtml } from './ItemIcon';
+import { guestOff } from './visiting';
 import { objectiveBarHtml } from './QuestLog';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { nextQuestText, pausedLimit, stepObjectives } from './QuestLogModel';
@@ -467,7 +468,7 @@ export class NpcTalkPopup {
       .filter(Boolean)
       .join(' ');
     const busyAttr = busy ? ' aria-disabled="true"' : '';
-    return `<button class="${classes}" type="button" data-action="${kind}" data-quest-id="${escapeHtml(questId)}"${busyAttr}>${label}</button>`;
+    return `<button class="${classes}" type="button" data-action="${kind}" data-quest-id="${escapeHtml(questId)}"${guestOff('quest') || busyAttr}>${label}</button>`;
   }
 }
 

@@ -37,6 +37,10 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'POST /broadcasts': z.looseObject({ previewId: text.nullish() }),
   'POST /views': z.looseObject({ username: text.nullish() }),
   'POST /master-reset': z.looseObject({ confirmation: text.nullish() }),
+  'POST /worlds/guests/send-home': z.looseObject({ name: text.nullish(), refuse: z.boolean().optional() }),
+  'POST /worlds/guests/allow': z.looseObject({ name: text.nullish() }),
+  'POST /worlds/away/call-back': z.looseObject({ name: text.nullish() }),
+  'POST /worlds/away/end': z.looseObject({ name: text.nullish() }),
   'POST /players/:username/class': z.looseObject({ className: text.nullish() }),
 
   'PUT /world/tile': room.extend({
@@ -132,4 +136,6 @@ export const AUTH_BODIES = {
   loginCode: z.looseObject({ loginId: text, code: text }),
   username: z.looseObject({ username: text, inviteCode: text.nullish() }),
   appeal: z.looseObject({ email: text, text: longText }),
+  visit: z.looseObject({ pass: text, enter: z.boolean() }),
+  recall: z.looseObject({ force: z.boolean().optional() }),
 };

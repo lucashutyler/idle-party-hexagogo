@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { furnishingProblems, homePlanCountProblem, homePlanProblems, roomHomePlansProblems, changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, guildLevelsProblems, innProblems, mapsWithout, roomRewarding, shopPriceProblems } from '@idle-party-rpg/shared';
 import type { RoguelikeBoon } from '@idle-party-rpg/shared';
-import { dungeonRoguelikeProblems } from '../admin/contentChecks.js';
+import { WORLD_GATE_SHAPE_ERROR, dungeonRoguelikeProblems } from '../admin/contentChecks.js';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -1521,6 +1521,7 @@ export class DraftEditor {
     if (zoneConflict) return zoneConflict;
     const wrongInn = innProblems(input.inn);
     if (wrongInn.length > 0) return wrongInn.join(' ');
+    if (input.worldGate !== undefined && input.worldGate !== true) return WORLD_GATE_SHAPE_ERROR;
     const wrongHomes = roomHomePlansProblems(input.homePlanIds);
     if (wrongHomes.length > 0) return wrongHomes.join(' ');
     const effectProblems = input.effects === 'none' ? [] : roomEffectProblems(input.effects);

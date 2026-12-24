@@ -263,7 +263,7 @@ All registered players sorted by level descending by default (proxy for XP), in 
 
 - **What counts.** Only a full clear: the party walked in, won every floor and was not interrupted by a restart, since a restored run has lost its clock and its damage. A wipe, a run left early, and a run whose floors were edited under it set nothing. The time is the result card's, wall clock from entry to the last kill. Damage is what the combat log shows (`DamageTally`), so overkill counts and an absorbed hit doesn't.
 - **Places.** One per party (the same people in any order) or player, moved only by a better value. An entry keeps the class and level each person had then, shown beside their name, so a high-level clear is easy to tell from an even one. Equal values share a rank. 50 are kept and 20 shown. Rebalancing a dungeon doesn't reset them.
-- **Who sees them.** `request_dungeon_records` lists only dungeons whose entrance the player has found, and a hidden one is never named. Entries with a suspended or deleted account are left out. A rename follows. Records of a deleted dungeon are hidden at once and dropped at the next start.
+- **Who sees them.** `request_dungeon_records` lists only dungeons whose entrance the player has found, and a hidden one is never named. Entries with a suspended or deleted account are left out. Guests from other worlds are never written down. A rename follows. Records of a deleted dungeon are hidden at once and dropped at the next start.
 - **Limits.** Ten requests at once, then one a second; more gets `dungeon_records_refused`.
 
 ## Chat
@@ -376,7 +376,7 @@ A suspended player stays in their friends' lists; only their own list and reques
 
 `request_player_locations` answers with the places of the viewer's friends and guildmates; the profile (`PlayerProfileMessage.place`) carries one. The client asks every 10 seconds while the People or Guild tab shows, and the server allows 3 at once, then one in 5 seconds, so a full guild adds nothing to state pushes. Left out, without a reason: players with a block either way and players who turned Show where I am off.
 
-`placeOf` names only what the viewer has found: the zone on their own map or where they have found a room, another map where they have found a room, the room once they have found it, and a dungeon once they have found its room or have it in their Codex. Otherwise the row says "In a dungeon" or "Somewhere you haven't found".
+`placeOf` names only what the viewer has found: the zone on their own map or where they have found a room, another map where they have found a room, the room once they have found it, and a dungeon once they have found its room or have it in their Codex. Otherwise the row says "In a dungeon" or "Somewhere you haven't found". A player who is in another world has its name as their place (`visitingWorld`).
 
 With Show where I am off, Go to is refused for that player with `GO_TO_REFUSED`, and a party already following them stops, because following would show where they are. A pick-up still works, and so does Go to for a player who asked to join. The player's own request to join someone's party says where that player is only while they show it and neither has blocked the other. An invite, and a request a party receives, still say where the sender is, and players in the same zone still see each other on the map.
 
@@ -409,11 +409,17 @@ Turning the party invite down, taking it back, joining a party or ending the fri
 
 The friends lists are in player saves and the links in their own file, so the first tick after a crash makes the two friends again if only the player saves were lost.
 
+## Guests and players who are away
+
+A player of a linked world plays here as a guest named `Ann.east`, and one of ours may be in another world. What each can do and be asked for is in [worlds.md](worlds.md). Both are in the player list, the latter with `away`. A dot between name characters belongs to the name, so `@Ann.east` doesn't mention Ann.
+
 ## Renames
 
 Renames are turned off: `POST /auth/username` refuses a different name on an account that already has one, and nothing calls `PlayerManager.renamePlayer` outside tests. Everything on the server that names a player follows `renamePlayer`, so it is ready for when they are turned on. What is still missing is listed at the end.
 
 **Usernames are the keys, and every system that stores them is on one list.** Such a system implements `UsernameKeyed` (`server/src/game/UsernameKeyed.ts`): `rename(old, new)`, synchronous. PlayerManager's own systems are listed in `PlayerManager.usernameKeyed`; services made elsewhere join with `followRenames` (the forecaster in `GameLoop.init`, the rest in `start()` in `index.ts`: friend request limits, sessions being watched, message intake, analytics, game totals, reports, staff gifts, gift codes, announcements, staff views and theme submissions). Cosmetics waiting for a player (`CosmeticGrants`), season standings (`Seasons`) and arena teams (`Arenas`) are among PlayerManager's own. **A new system that stores usernames goes on the list and into `server/tests/PlayerRenameLeaks.test.ts`**, which has a player use everything, renames them and searches memory and the saved data for the old name. It also leaves each system out in turn and expects to find a leak.
+
+A player who is in another world, and a guest from one, can't be renamed. What an away player's frozen save holds about others is renamed in it.
 
 `renamePlayer` is one step without an `await`, so nothing sees half a rename:
 
@@ -442,6 +448,7 @@ The file under the old name is the renamed player's until a save pass deletes it
 - An open client keeps old lines under the old name in its `ChatLog`, which only merges, until it reloads. It hides a blocked player's lines by the name on them, so once the block has moved to the new name, the old lines show again.
 - An open direct message in a client still sends to the old name. If someone else has taken it by then, a private reply goes to a stranger. This bears on how long the name stays reserved.
 - Staff can't look up who had a name before. Finished gifts, announcements, views and guild battle logs keep the old name, and a report's target changes while the text it quotes doesn't, so once someone else takes the name, those records seem to be about them. `PlayerManager.renames` is in memory only, and analytics notes only the people it tracks. A saved rename history on the account, shown in Accounts and Reports, would settle it.
+- Visits to other worlds (`worlds.md`) go by name. A visit that is still `closing` no longer holds back a renamed player, so the host could run two guests of theirs. A renamed guest gets past a host's refusal. Whoever takes the old name gets the guest save left under it, with its chat history, message requests and block list. A rename has to follow into the records and wait for `closing`, and a guest save needs a key that isn't the name.
 - Analytics keeps old names for as long as visits (`analytics.md` → Renames); the Privacy Notice has to say so.
 
 ## User popup menu
@@ -494,7 +501,7 @@ Suspended accounts can't be sent gifts, and neither can anyone who has blocked t
 
 ### Gifts from staff
 
-`GiftService` (`server/src/staff/GiftService.ts`) sends a gift from `STAFF_SENDER_NAME` to named players, a filter or everyone. Suspended players and players with no character are left out. These entries carry `staffGiftId`, and declining one throws it away, since there is nobody to send it back to.
+`GiftService` (`server/src/staff/GiftService.ts`) sends a gift from `STAFF_SENDER_NAME` to named players, a filter or everyone. Suspended players and players with no character are left out. A filter passes over players who are in another world, and its label says so; everyone and named players include them. Guests from other worlds get broadcasts but no gifts. These entries carry `staffGiftId`, and declining one throws it away, since there is nobody to send it back to.
 
 A gift must arrive exactly once, also if the server stops half way:
 

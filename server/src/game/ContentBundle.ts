@@ -272,16 +272,57 @@ class ContentReader {
       this.problem(`${place}: ${problemText(wrong)}`);
       return false;
     }
-    for (const issue of parsed.error.issues) {
-      if (issue.code !== 'unrecognized_keys') continue;
-      const holder = issue.path.reduce<unknown>((at, key) => (at as Record<PropertyKey, unknown>)[key], entry) as Record<string, unknown>;
-      for (const key of issue.keys) {
-        delete holder[key];
-        this.unknownField(`${section}.${[...issue.path.filter(part => typeof part === 'string'), key].join('.')}`);
-      }
-    }
+    for (const path of dropUnknownFields(entry, parsed.error)) this.unknownField(`${section}.${path}`);
     return true;
   }
+}
+
+/** Returns what it took out. */
+function dropUnknownFields(entry: unknown, { issues }: z.ZodError): string[] {
+  return issues.flatMap((issue) => {
+    if (issue.code !== 'unrecognized_keys') return [];
+    const holder = issue.path.reduce<unknown>((at, key) => (at as Record<PropertyKey, unknown>)[key], entry) as Record<string, unknown>;
+    return issue.keys.map((key) => {
+      delete holder[key];
+      return [...issue.path.filter(part => typeof part === 'string'), key].join('.');
+    });
+  });
+}
+
+/** Leaves the entry as it would arrive on another server. */
+function tidyEntry(entry: unknown, schema: z.ZodType): void {
+  if (!dropEmptyFields(entry)) return;
+  let { error } = schema.safeParse(entry);
+  if (error && dropBlankTexts(entry, error)) ({ error } = schema.safeParse(entry));
+  if (error) dropUnknownFields(entry, error);
+}
+
+/** A copy of these sections without what an export and import would leave out, such as fields the game no longer has. */
+export async function asTransferred(content: ContentSnapshot, sections: readonly ContentSection[], breather: Breather): Promise<ContentSnapshot> {
+  const copyList = async <T>(entries: readonly T[], { entry: schema }: Pick<SectionShape, 'entry'>): Promise<T[]> => {
+    const copies: T[] = [];
+    for (const entry of entries) {
+      const copy = structuredClone(entry);
+      tidyEntry(copy, schema);
+      copies.push(copy);
+      await breather.breathe();
+    }
+    return copies;
+  };
+  const { maps, tiles, ...settings } = content.world;
+  const world = structuredClone(settings);
+  tidyEntry(world, z.strictObject(WORLD_FIELDS));
+  const copy: Record<string, unknown> = { ...content, world: { ...world, maps: await copyList(maps, MAP_LIST), tiles: await copyList(tiles, ROOM_LIST) } };
+  for (const [key, shape] of Object.entries(SECTION_SHAPES) as [keyof typeof SECTION_SHAPES, SectionShape][]) {
+    const entries: readonly object[] | undefined = key === 'sets' ? content.sets?.map(migrateLegacySet) : content[key];
+    if (entries && sections.includes(key)) copy[key] = await copyList(entries, shape);
+  }
+  if (content.gameRules) {
+    const rules = structuredClone(content.gameRules);
+    for (const key of GAME_RULES_KEYS) if (rules[key]) tidyEntry(rules[key], gameRulesShape(key));
+    copy.gameRules = rules;
+  }
+  return copy as unknown as ContentSnapshot;
 }
 
 function problemText({ code, path, message }: z.core.$ZodIssue): string {

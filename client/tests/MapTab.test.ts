@@ -262,6 +262,17 @@ it('ticks the homes of a room, and unticks them', async () => {
 });
 
 describe('MapTab inns', () => {
+  it('makes a room a world gate and takes it back', async () => {
+    click(1);
+    const id = server.tiles.find(t => t.col === 1)!.id;
+    el<HTMLInputElement>('sidebar-world-gate').click();
+    await settle();
+    expect(serverRoom(id)!.worldGate).toBe(true);
+    el<HTMLInputElement>('sidebar-world-gate').click();
+    await settle();
+    expect(serverRoom(id)!.worldGate).toBeUndefined();
+  });
+
   it('sets an inn with and without a name, and clears it again', async () => {
     click(1);
     const id = server.tiles.find(t => t.col === 1)!.id;

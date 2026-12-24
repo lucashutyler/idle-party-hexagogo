@@ -12,6 +12,7 @@ import {
   isAuthoredMonsterLevel,
   isGridShape,
   isGuildHallType,
+  isRoomGateEmpty,
   isTileTraversable,
   loreProblems,
   prepareScenery,
@@ -142,6 +143,11 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
     ...dungeons.flatMap(d => floorSources(d).flatMap(f => (f.encounterTable ?? []).map(entry => entry.encounterId))),
     ...bosses.map(boss => boss.encounterId),
   ]);
+  for (const dungeon of dungeons) {
+    // A floor without a table rolls its entrance zone's.
+    if (floorSources(dungeon).every(f => f.encounterTable?.length)) continue;
+    for (const room of world.tiles) if (room.dungeonId === dungeon.id) for (const { encounterId } of zoneTables.get(room.zone) ?? []) paidFights.add(encounterId);
+  }
   const paidMonsters = monstersIn(encounters.filter(e => paidFights.has(e.id)));
   const onlyInHalls = (id: string) => hallMonsters.has(id) && !paidMonsters.has(id);
   add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length && !onlyInHalls(m.id)));
@@ -209,6 +215,9 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const cutOff = roomsCutOff(snapshot);
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', cutOff);
   add('inn-cut-off', 'rooms', 'Inns no path or door leads to, so nobody can find them', cutOff.filter(room => room.inn));
+  const gates = world.tiles.filter(room => room.worldGate);
+  add('world-gate-cut-off', 'rooms', 'World gates no path or door leads to, so nobody can find them', cutOff.filter(room => room.worldGate));
+  add('world-gate-locked', 'rooms', 'World gates with entry requirements, so players who don\'t meet them can\'t visit another world', gates.filter(room => !isRoomGateEmpty(resolveTileRequirements(room, typeOf.get(room.type)))));
   add('home-cut-off', 'rooms', 'Rooms with homes no path or door leads to, so nobody can move in', cutOff.filter(room => room.homePlanIds && !halls.includes(room)));
   add('hall-cut-off', 'rooms', 'Guild halls no path or door leads to, so no guild can get in', cutOff.filter(room => halls.includes(room)));
   const passiveIds = new Set(monsters.filter(m => m.passive).map(m => m.id));
@@ -235,7 +244,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const reachableTypes = new Set(reachable.map(t => t.type));
   const canStart = (recipe: RecipeDefinition) => !recipe.stationTypeIds || recipe.stationTypeIds.some(id => reachableTypes.has(id));
   add('recipe-station-nowhere', 'recipes', 'Recipes that start in a kind of room players can\'t get to', recipes.filter(r => !canStart(r)));
-  const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
+  const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id) && (paidFights.has(e.id) || !hallFights.has(e.id))));
   const shut = unreachableGates(snapshot.factions, { monsters: monsters.filter(m => foughtMonsters.has(m.id)), quests: quests.filter(q => offered.has(q.id)) }, { quests, shops });
   add('quest-standing-unreachable', 'quests', 'Quests that need more standing with a faction than any quest or kill can give', shut.quests);
   add('shop-standing-unreachable', 'shops', 'Shops with something that needs more standing with a faction than any quest or kill can give', shut.shops);

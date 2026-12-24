@@ -25,7 +25,8 @@ export function createAnalyticsRoutes(analytics: AnalyticsService, accountStore:
       return;
     }
     // A browser that refuses cookies would count as a new person on every batch.
-    if (res.locals.deviceTokenIsNew || CRAWLER.test(req.headers['user-agent'] ?? '')) {
+    const isGuest = !!req.session.username && !req.session.email;
+    if (isGuest || res.locals.deviceTokenIsNew || CRAWLER.test(req.headers['user-agent'] ?? '')) {
       res.status(204).end();
       return;
     }

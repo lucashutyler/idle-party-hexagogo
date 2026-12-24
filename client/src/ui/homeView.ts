@@ -2,6 +2,7 @@ import { HOME_VISITORS, HOME_VISITOR_LABELS, fitsInHome } from '@idle-party-rpg/
 import type { FloorPlan, FurnishedFloor, HomeHereRow, HomePlanDefinition, HomeSpot, ItemDefinition, OwnHome, PlacedPiece, SizedPiece } from '@idle-party-rpg/shared';
 import { artworkUrl, placeholderUrl, renderTrackedImg } from './assets';
 import { escapeHtml } from './ItemIcon';
+import { guestRefusal } from './visiting';
 
 export type ItemDefs = Readonly<Record<string, ItemDefinition>>;
 
@@ -166,6 +167,7 @@ export function claimProblem(plan: HomePlanDefinition, level: number, gold: numb
 
 /** `problem` keeps the button from working. `action` is what it does: "Move in". */
 export function planHtml(plan: HomePlanDefinition, problem: string | null, action: string): string {
+  problem = guestRefusal('house')?.replace(/\.$/, '') ?? problem;
   const free = plan.cols * plan.rows - (plan.blocked?.length ?? 0);
   return `<li class="home-plan">
       <span class="home-plan-name">${escapeHtml(plan.name)}</span>

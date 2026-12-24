@@ -9,10 +9,12 @@ import { escapeHtml } from './ItemIcon';
 import { showMapToast } from './MapToast';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { deferWhilePressed, setHtml } from './render';
+import { guestRefusal } from './visiting';
 
 const ANSWER_TIMEOUT_MS = 8000;
 const NO_ANSWER = "The homes didn't answer. Close this and try again.";
 const PLAN_GONE = "This home isn't there any more. Your furniture is safe: put it in your bags, or move into another home and place it there.";
+const ROOM_NOT_FOUND = "This home has moved to a room you haven't found yet. You can still arrange it from here.";
 const NO_ROOM_HAS_IT = 'No room has this home right now, so nobody can visit. You can still arrange it, or move into another home.';
 
 const partyRoom = (state: ServerStateMessage | null): string => (state ? [state.currentMapId, state.party.col, state.party.row, !!state.dungeon].join('|') : '');
@@ -273,10 +275,12 @@ export class HomeWindow {
     const { page } = this;
     if (!page) return `<div class="ui-empty">${escapeHtml(this.problem || 'Loading…')}</div>`;
     const { mine } = page;
+    const guest = guestRefusal('house');
+    if (!mine && guest !== null) return `<p class="home-note">${escapeHtml(guest)} You can visit the homes here.</p>`;
     if (!mine) return '<p class="home-note">You have no home yet. Move into one and put your furniture in it. Friends can come and look.</p>';
     const where = mine.here ? '' : mine.roomId
       ? '<div class="home-tool-row"><button type="button" class="social-action-btn" data-home="room">Show it on the map</button></div>'
-      : mine.nowhere ? `<p class="home-note">${NO_ROOM_HAS_IT}</p>` : '';
+      : mine.plan ? `<p class="home-note">${mine.nowhere ? NO_ROOM_HAS_IT : ROOM_NOT_FOUND}</p>` : '';
     const floor = mine.plan
       ? `<h3 class="home-heading">${escapeHtml(mine.plan.name)}</h3>
         ${this.editor!.floorHtml()}
@@ -299,8 +303,9 @@ export class HomeWindow {
     if (!mine?.plan || mine.nowhere) return '';
     const social = this.gameClient.lastState?.social;
     const own = this.gameClient.lastState?.username;
+    const away = new Set((social?.allPlayers ?? []).flatMap(player => (player.away ? [player.username] : [])));
     const guild = mine.visitors === 'known' || mine.visitors === 'everyone' ? (social?.guildMembers ?? []).map(({ username }) => username) : [];
-    const names = mine.visitors === 'nobody' ? [] : [...new Set([...social?.friends ?? [], ...guild])].filter(name => name !== own).sort((a, b) => a.localeCompare(b));
+    const names = mine.visitors === 'nobody' ? [] : [...new Set([...social?.friends ?? [], ...guild])].filter(name => name !== own && !away.has(name)).sort((a, b) => a.localeCompare(b));
     return names.length > 0
       ? `<div class="home-field"><label for="home-invite">Invite someone to come and look</label>
           <div class="home-tool-row"><select id="home-invite" class="home-invite-name">${names.map(name => `<option>${escapeHtml(name)}</option>`).join('')}</select>
@@ -314,7 +319,7 @@ export class HomeWindow {
     const { character } = this.gameClient.lastState ?? {};
     const plans = page.plans.filter(({ id }) => id !== page.mine?.plan?.id);
     const homes = page.homes.length > 0 ? `<h3 class="home-heading">Homes to visit here</h3><ul class="home-rows">${page.homes.map(homeHereHtml).join('')}</ul>` : '';
-    const offers = plans.length > 0 ? `<h3 class="home-heading">Move in here</h3><ul class="home-plans">${plans.map(plan => planHtml(plan, claimProblem(plan, character?.level ?? 1, character?.gold ?? 0), 'Move in')).join('')}</ul>` : '';
+    const offers = plans.length > 0 && guestRefusal('house') === null ? `<h3 class="home-heading">Move in here</h3><ul class="home-plans">${plans.map(plan => planHtml(plan, claimProblem(plan, character?.level ?? 1, character?.gold ?? 0), 'Move in')).join('')}</ul>` : '';
     return homes + offers;
   }
 }

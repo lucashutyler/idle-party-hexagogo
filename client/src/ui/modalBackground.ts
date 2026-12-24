@@ -1,6 +1,6 @@
 export const DIALOG = '[role="dialog"], [role="alertdialog"]';
 /** Announced, and a toast can still be pressed, while a window is open. */
-const STAYS_LIVE = '.toast-stack, .party-invite-list';
+const STAYS_LIVE = '.toast-stack, .party-invite-list, .visiting-bar';
 const EDGE_SLACK = 1;
 
 let covered: HTMLElement[] = [];

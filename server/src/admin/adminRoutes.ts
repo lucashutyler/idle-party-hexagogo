@@ -13,7 +13,7 @@ import type { WorldPlaces } from '../auth/WorldPlaces.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
-  ALL_CLASS_NAMES, furnishingProblems, homePlanCountProblem, homePlanProblems, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
+  isGuestName, ALL_CLASS_NAMES, furnishingProblems, homePlanCountProblem, homePlanProblems, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, guildHallRoomProblems, guildHallTypeProblems, homePlanKindProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
@@ -28,7 +28,7 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
-import { hallTypeRoomProblems, isGuildHall } from '../game/GuildHalls.js';
+import { hallBossProblems, hallTypeRoomProblems, isGuildHall } from '../game/GuildHalls.js';
 import { changedHomePlanKindProblems } from '../game/HomeContent.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
@@ -41,6 +41,8 @@ import type { AnalyticsService } from '../analytics/AnalyticsService.js';
 import type { GameOutcomeRecorder } from '../analytics/GameOutcomeRecorder.js';
 import { parsePlayerFilter } from '../analytics/playerFilter.js';
 import { registerStaffRoutes } from './staffRoutes.js';
+import { registerWorldRoutes } from './worldRoutes.js';
+import type { Visits } from '../worlds/Visits.js';
 import { catchRejections, createBodyChecks, unexpectedErrors } from '../validation/checkBody.js';
 import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
@@ -53,7 +55,7 @@ import { serverInfo } from '../serverInfo.js';
 import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, dungeonRoguelikeProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
-import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseHomePlanIds, parseInn, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseHomePlanIds, parseInn, parseWorldGate, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -78,6 +80,7 @@ interface AdminRouteOptions {
   rebuildGrid: () => number;
   deployVersion: (versionId: string) => Promise<DeployResult>;
   deploySchedule?: DeployScheduler;
+  visits?: () => Visits | undefined;
 }
 
 /** An API token as the dashboard sees it — everything except the secret, which only exists once. */
@@ -120,7 +123,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, worldPlaces, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, themeSubmissions, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, worldPlaces, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, themeSubmissions, staff, rebuildGrid, deployVersion, deploySchedule, visits = () => undefined }: AdminRouteOptions): Router {
   const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
   router.use(createBodyChecks(ADMIN_BODIES));
@@ -322,6 +325,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const inviters = friendInvites?.inviterEmails() ?? new Map<string, string>();
     const accounts = accountStore.getAllAccounts().map(a => {
       const session = a.username ? pm.getSessionByUsername(a.username) : undefined;
+      const away = a.username ? pm.away.get(a.username) : undefined;
       return {
         email: a.email,
         username: a.username,
@@ -329,8 +333,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         createdAt: a.createdAt,
         lastActiveAt: a.lastActiveAt ?? null,
         isOnline: a.username ? onlineSet.has(a.username) : false,
-        className: session?.getClassName() ?? null,
-        level: session?.getLevel() ?? null,
+        className: session?.getClassName() ?? away?.character?.className ?? null,
+        level: session?.getLevel() ?? away?.character?.level ?? null,
+        away: away !== undefined,
         deactivated: a.deactivated ?? false,
         hasReactivationRequest: !!a.reactivationRequest,
         reactivationRequest: a.reactivationRequest ?? null,
@@ -431,6 +436,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   const suspend = async (email: string, username: string): Promise<void> => {
     await accountStore.setDeactivated(email, true);
     await getPlayerManager().banPlayer(username);
+    // The frozen character stays out; the one in the other world is sent for until it is back.
+    const trips = visits()?.trips;
+    if (trips && getPlayerManager().away.has(username)) {
+      await trips.callBack(username).catch(err => console.error(`[Admin] "${username}" is sent for with the next tick:`, err));
+    }
     console.log(`[Admin] Deactivated "${username}"`);
   };
 
@@ -512,10 +522,16 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     if (!report) { res.status(404).json({ error: 'That report is already decided or doesn\'t exist.' }); return; }
     if (outcome === 'warned') {
       if (!text) { res.status(400).json({ error: 'A warning needs a message.' }); return; }
-      if (!getPlayerManager().getSessionByUsername(report.target)) {
-        res.status(409).json({ error: `${report.target} can't be warned: the account is suspended or gone.` });
+      const pm = getPlayerManager();
+      const isAway = pm.away.has(report.target) && accountStore.findByUsername(report.target)?.deactivated !== true;
+      if (!pm.getSessionByUsername(report.target) && !isAway) {
+        res.status(409).json({ error: isGuestName(report.target) ? `${report.target} can't be warned: they aren't visiting any more.` : `${report.target} can't be warned: the account is suspended or gone.` });
         return;
       }
+    }
+    if (outcome === 'suspended' && isGuestName(report.target)) {
+      res.status(409).json({ error: `${report.target} has no account here, so there is nothing to suspend. Send them home and refuse them instead.` });
+      return;
     }
     const account = outcome === 'suspended' ? accountStore.findByUsername(report.target) : null;
     if (outcome === 'suspended' && !account) {
@@ -549,7 +565,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     res.json({ success: true });
   });
 
-  if (staff) registerStaffRoutes(router, { adminAuth, accountStore, playerManager: getPlayerManager, contentStore: getContentStore, staff });
+  registerWorldRoutes(router, { visits, playerManager: getPlayerManager });
+  if (staff) registerStaffRoutes(router, { adminAuth, accountStore, playerManager: getPlayerManager, contentStore: getContentStore, staff, worldOf: username => visits()?.worldOf(username) });
 
   /** Full unfiltered game content — admin only. */
   router.get('/content', (_req, res) => {
@@ -616,6 +633,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: roomInn.error });
       return;
     }
+    const gate = parseWorldGate(req.body.worldGate);
+    if ('error' in gate) {
+      res.status(400).json({ error: gate.error });
+      return;
+    }
     const roomHomes = parseHomePlanIds(req.body.homePlanIds);
     if ('error' in roomHomes) {
       res.status(400).json({ error: roomHomes.error });
@@ -642,7 +664,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, inn: roomInn.inn, homePlanIds: roomHomes.homePlanIds, effects: roomEffects.effects, harvest: roomHarvest.harvest, defendable: guildBattle.defendable };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, inn: roomInn.inn, worldGate: gate.worldGate, homePlanIds: roomHomes.homePlanIds, effects: roomEffects.effects, harvest: roomHarvest.harvest, defendable: guildBattle.defendable };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -652,7 +674,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const content = getContentStore();
       const locked = lockedByStandingProblem({ rooms: [tileInput] }, Object.values(content.getAllQuests()));
       if (locked) { res.status(400).json({ error: locked }); return; }
-      const hall = isGuildHall(content, tileInput) ? guildHallRoomProblems(tileInput, content.getWorld()) : [];
+      const hall = isGuildHall(content, tileInput) ? [
+        ...guildHallRoomProblems(tileInput, content.getWorld()),
+        ...hallBossProblems(content, content.getWorld().tiles.find(tile => tile.mapId === tileMapId && tile.col === col && tile.row === row)?.id),
+      ] : [];
       if (hall.length > 0) { res.status(400).json({ error: `${name} ${hall.join(' ')}` }); return; }
       const noPlan = roomHomes.homePlanIds?.find(id => !content.getHomePlan(id));
       if (noPlan) { res.status(400).json({ error: `There is no home plan '${noPlan}'.` }); return; }
@@ -2495,7 +2520,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   });
 
   /** Master reset: reset all players to level 1, 0 XP, start tile (keep class). */
-  router.post('/master-reset', (req, res) => {
+  router.post('/master-reset', async (req, res) => {
     const { confirmation } = req.body as { confirmation?: string };
     if (confirmation !== 'IT ALL MUST END') {
       res.status(400).json({ error: 'Invalid confirmation' });
@@ -2503,7 +2528,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
 
     const pm = getPlayerManager();
-    const count = pm.masterReset();
+    const all = visits();
+    const count = all ? await all.resetWith(() => pm.masterReset()) : pm.masterReset();
     console.log(`[Admin] Master reset executed: ${count} players reset`);
     res.json({ success: true, playersReset: count });
   });
@@ -2520,6 +2546,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
     const pm = getPlayerManager();
     const session = pm.getSessionByUsername(username);
+    if (isGuestName(username) || pm.away.has(username)) {
+      res.status(409).json({ error: isGuestName(username) ? `${username} is a guest here. Their class is set in their own world.` : `${username} is visiting ${visits()?.worldOf(username) ?? 'another world'}.` });
+      return;
+    }
     if (!session) {
       res.status(404).json({ error: `Player "${username}" not found` });
       return;

@@ -77,7 +77,7 @@ export function diffSnapshots(before: ContentSnapshot, after: ContentSnapshot): 
   return diffs;
 }
 
-function sectionEntries(snapshot: ContentSnapshot, type: ContentSection): Entry[] {
+export function sectionEntries(snapshot: ContentSnapshot, type: ContentSection): Entry[] {
   switch (type) {
     case 'world': {
       const { maps: _maps, tiles: _tiles, guildWar: _guildWar, ...settings } = snapshot.world;

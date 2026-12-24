@@ -42,6 +42,8 @@ export interface PlayerPlace {
   roomName?: string;
   inDungeon?: true;
   dungeonName?: string;
+  /** They are in another world, and nothing else here is set. */
+  visitingWorld?: string;
 }
 
 export interface ClientSetPrivacyMessage {

@@ -20,6 +20,7 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 `App` starts the tracker after ruling out the `/approve` and `/verify` landing pages, which often open in another browser and would look like a visitor who left.
 
 - `ScreenManager.switchTo` reports the screen, with `Screen.getSubTab()`. A screen that changes sub-view while showing calls `noteSubView`.
+- The pages of a trip between worlds are `visit` and `away`, and the gate's window is `world_gate`. A guest's own play isn't recorded. A player who is in another world still counts at home, with the level, class and quests they left with.
 - `ModalStack` reports windows: pass `{ view }` to `bringToFront`. The top named window is the current view; closing it returns to the screen as a `back` event, which isn't a new open.
 - Time counts only while the page is visible, in stretches of at most 90 seconds. A desktop left open on Battle does count.
 - Events go to `POST /api/activity` three seconds after the first, every minute while visible, and by `sendBeacon` when the page is hidden. The path avoids the word "analytics" because ad blockers drop it.
@@ -66,7 +67,7 @@ Accounts are recorded as `u:<username>`. `AnalyticsService.rename` moves the per
 - **Cost.** A fight is a handful of map lookups in memory. Any error is caught and logged at most once a minute. Files are written once a minute, only when something changed.
 - **Bounds.** Each table holds at most `MAX_TABLE_KEYS` keys a day; later ones are added to "Everything else". Days are deleted after `OUTCOME_RETENTION_DAYS` (180), twice the longest range, so each range has a period before it to compare with.
 - **Storage.** `OutcomeStore` is the swappable interface; `JsonOutcomeStore` writes one `outcomes-YYYY-MM-DD.json` per day. A damaged file is moved aside and the day starts again. If today's file can't be read for another reason, nothing is counted until restart.
-- **Left out**: staff, dev bots and names with no account. A fight with one of them in the party counts for no place or party, since they change its result, but still counts as time and XP for the others.
+- **Left out**: staff, dev bots and names with no account. A fight with one of them in the party counts for no place or party, since they change its result, but still counts as time and XP for the others. What a group did together (`event`) counts unless everyone in it is left out. Guests from other worlds have no account, so they are left out.
 - **Timed bosses** count as an encounter, but not toward the room and the zone they stood in, whose share of lost fights is about the usual monsters.
 
 **Adding a counter**: add an id to `GAME_EVENTS` or `ITEM_OUTCOMES` in `shared/src/systems/OutcomeTypes.ts` and call the sink where the game accepts the action. Old files need no change.

@@ -133,8 +133,10 @@ describe('WorldCache guild halls', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => json(answers[url] ?? {})));
     const cache = new WorldCache();
     expect(cache.hasGuildHall()).toBe(false);
+    expect(['guild_hall_left', 'home_invite', 'visit_ended', 'dm_received'].map(event => cache.isEventAbsent(event))).toEqual([true, true, true, false]);
     await cache.loadWorld();
     expect(cache.hasGuildHall()).toBe(true);
+    expect(cache.isEventAbsent('guild_hall_left')).toBe(false);
     expect(cache.foundGuildHall(['b2'], 'isle')).toBeUndefined();
     expect(cache.foundGuildHall(['a1', 'b1'], 'isle')!.id).toBe('b1');
     expect(cache.foundGuildHall(['a1'], 'isle')!.id).toBe('a1');

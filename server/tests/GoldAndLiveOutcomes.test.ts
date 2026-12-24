@@ -192,7 +192,7 @@ describe('all the gold there is', () => {
       members: members.map(username => ({ username })), bank: { gold }, ...(waiting ? { warRewards: [{ itemId: 'gem', amount: 9 }, { itemId: null, amount: waiting }] } : {}),
     });
     const pm = {
-      getAllSessions: () => [], mailboxes: { getAllUsernames: () => [] }, trades: { getAllTrades: () => [] }, commissions: { all: () => [] },
+      getAllSessions: () => [], mailboxes: { getAllUsernames: () => [] }, trades: { getAllTrades: () => [] }, commissions: { all: () => [] }, away: { all: () => [] },
       guilds: { getAll: () => [guild(['ann', 'staff_sam'], 500, 70), guild(['staff_sam'], 9000), { members: [{ username: 'bob' }] }] },
     } as unknown as PlayerManager;
     const sources = createOutcomeSources({} as AccountStore, () => pm, () => ({}) as ContentStore);

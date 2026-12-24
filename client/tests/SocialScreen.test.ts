@@ -3,6 +3,9 @@ import type { PlayerLook, PlayerPlace, ServerStateMessage } from '@idle-party-rp
 import { SocialScreen } from '../src/screens/SocialScreen';
 import { dismissTop } from '../src/ui/ModalStack';
 import { dismissMapToast } from '../src/ui/MapToast';
+import { installGuestGuard, setVisitingFrom } from '../src/ui/visiting';
+import * as openHallFloorModule from '../src/ui/openHallFloor';
+import * as openHomesModule from '../src/ui/openHomes';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
 import { unnamedControls } from './accessibleNames';
@@ -301,6 +304,17 @@ describe('SocialScreen segments', () => {
     expect(t.badge('party')).toBeNull();
     expect(t.badge('people')).toBeNull();
     t.screen.onDeactivate();
+  });
+});
+
+describe('SocialScreen windows', () => {
+  it('closes the homes and guild hall windows when another screen opens', () => {
+    const [homes, hall] = [vi.spyOn(openHomesModule, 'closeHomes'), vi.spyOn(openHallFloorModule, 'closeHallFloor')];
+    const t = setup();
+    t.screen.onActivate();
+    t.screen.onDeactivate();
+    expect(homes).toHaveBeenCalled();
+    expect(hall).toHaveBeenCalled();
   });
 });
 
@@ -1097,6 +1111,42 @@ describe('SocialScreen guild applications', () => {
     dismissTop();
     document.querySelector<HTMLElement>('.profile-close-btn')?.click();
     expect(t.listeners.size).toBe(followers - 1);
+  });
+});
+
+describe('SocialScreen and other worlds', () => {
+  const popup = () => Object.fromEntries([...document.querySelectorAll<HTMLButtonElement>('.user-popup-item')]
+    .map(item => [item.querySelector('.user-popup-item-label')!.textContent, item.disabled ? item.querySelector('.user-popup-note')!.textContent : 'on']));
+  const profileOf = (username: string) => ({ username, level: 1, className: 'Knight', equipment: {}, itemDefinitions: {}, equippedSkills: [], partyMembers: [], guildName: 'Lanterns', guildApply: { guildId: 'g1' } });
+  afterEach(() => {
+    while (dismissTop());
+    setVisitingFrom(undefined);
+    document.body.innerHTML = '';
+  });
+
+  it('offers for a player who is away only what can wait', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], { guild: { id: 'g', name: 'Guild', leaderUsername: 'alice' }, guildMembers: [{ username: 'alice', role: 'leader' }], allPlayers: [{ username: 'bob', away: true }] });
+    t.screen.showUserPopup('bob', document.body);
+    expect(popup()).toMatchObject({ 'Trade': 'Away', 'Add Friend': 'Away', 'Invite to Guild': 'Away', 'Send Gift': 'on', 'Block': 'on' });
+  });
+
+  it('lets a guest apply to no guild', () => {
+    const t = setup();
+    t.screen.onActivate();
+    setVisitingFrom('Eastmarch');
+    const uninstall = installGuestGuard();
+    t.push([], { guild: null, allPlayers: [{ username: 'bob' }] });
+    t.screen['showPlayerProfile']('bob');
+    t.profile(profileOf('bob'));
+    const apply = document.querySelector<HTMLButtonElement>('.profile-apply-btn')!;
+    apply.click();
+    uninstall();
+    expect(t.send('sendApplyGuild')).not.toHaveBeenCalled();
+    expect(apply.textContent).toBe('Apply to this guild');
+    expect(document.querySelector('.map-toast')!.textContent).toContain('Guild business waits for you in Eastmarch.');
+    dismissMapToast();
   });
 });
 

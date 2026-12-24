@@ -92,7 +92,7 @@ describe('notification settings window', () => {
   let send: ReturnType<typeof vi.fn>;
   let replies: Record<string, { status?: number; body: unknown }>;
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
-  const open = (saved?: NotificationPreferences, social: object = {}) => {
+  const open = (saved?: NotificationPreferences, social: object = {}, isAbsent?: (eventKey: string) => boolean) => {
     let listener: (state: unknown) => void = () => {};
     const client = {
       lastState: { social: { notificationPreferences: saved, ...social } },
@@ -102,7 +102,7 @@ describe('notification settings window', () => {
         return () => { listener = () => {}; };
       },
     };
-    renderNotificationPreferences(container, client as unknown as GameClient);
+    renderNotificationPreferences(container, client as unknown as GameClient, isAbsent);
     return (notificationPreferences: NotificationPreferences) => {
       client.lastState = { social: { notificationPreferences } };
       listener(client.lastState);
@@ -131,6 +131,19 @@ describe('notification settings window', () => {
     expect(row()).toBeNull();
     open(undefined, { guildWarRev: '1' });
     expect(row()).not.toBeNull();
+  });
+
+  it('leaves out events of a feature this world has none of, and keeps their choices', () => {
+    const row = (event: string) => container.querySelector(`[data-event="${event}"]`);
+    const saved: NotificationPreferences = { events: { home_invite: ['email'] }, channelDisabled: {} };
+    open(saved, {}, event => event === 'home_invite');
+    expect(row('home_invite')).toBeNull();
+    const box = container.querySelector<HTMLInputElement>('[data-event="dm_received"]')!;
+    box.checked = !box.checked;
+    box.dispatchEvent(new Event('change'));
+    expect(send.mock.calls[0][0].events.home_invite).toEqual(['email']);
+    open(saved);
+    expect(row('home_invite')).not.toBeNull();
   });
 
   it('shows and saves how often each channel sends', () => {

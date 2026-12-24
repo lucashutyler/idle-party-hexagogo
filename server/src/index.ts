@@ -73,6 +73,7 @@ import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js
 import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
+import type { ServerWorldsMessage } from '@idle-party-rpg/shared';
 import type { ClientDungeonFinderMessage, ClientGuildHallFloorMessage, ClientHomeMessage } from '@idle-party-rpg/shared';
 import type { GuildHallFloors } from './game/social/GuildHallFloors.js';
 import type { Homes } from './game/social/Homes.js';
@@ -91,6 +92,17 @@ import { SlidingWindowLimiter } from './RateLimiter.js';
 import { CHAT_SEND_LIMIT_REFUSAL, FRIEND_REQUEST_LIMIT, FRIEND_REQUEST_LIMIT_REFUSAL, NEW_CONTACT_LIMIT_REFUSAL, RequestLimiter } from './game/social/ChatRateLimiter.js';
 import { isCommandRefusal } from './game/social/chatCommands.js';
 import { FRIEND_REQUEST_NOTICE_WINDOW_MS } from './game/social/NotificationService.js';
+import { WS_CLOSE_AWAY, isGuestName } from '@idle-party-rpg/shared';
+import { PlayerBarredError } from './game/PlayerManager.js';
+import { ContentHashes } from './worlds/contentHashes.js';
+import { LINK_PATH, httpTransport } from './worlds/linkClient.js';
+import { createLinkRoutes } from './worlds/linkRoutes.js';
+import { guestRefusalFor } from './worlds/guestRules.js';
+import { createAwayRoutes, createVisitSignIn, endStaleVisits } from './worlds/visitRoutes.js';
+import { Visits } from './worlds/Visits.js';
+import { UNDER_WAY } from './worlds/visitContext.js';
+import { JsonVisitStore } from './worlds/VisitStore.js';
+import { WorldLinks, readLinkSettings } from './worlds/WorldLinks.js';
 
 /**
  * Render an unmet room entry requirement as the wire message. Item gates keep
@@ -178,6 +190,10 @@ function guildRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'guild_refused' };
 }
 
+function worldRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'world_refused' };
+}
+
 function friendRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'friend_refused' };
 }
@@ -209,7 +225,7 @@ const worldPlaces = new WorldPlaces({
   accounts: accountStore,
   inviteList: inviteListStore,
   friendInvites,
-  isOnline: username => playerManager?.isOnline(username) ?? false,
+  isOnline: username => (playerManager?.isOnline(username) || playerManager?.away.has(username)) ?? false,
 });
 const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
@@ -230,7 +246,25 @@ const audiences = new StaffAudiences({ ...staffDeps, accountStore });
 const gifts = new GiftService({ ...staffDeps, audiences, store: new JsonStaffLogStore(GIFT_LOG_FILE) });
 const giftCodes = new GiftCodeService({ ...staffDeps, audiences, accountStore, store: new JsonStaffLogStore(GIFT_CODE_FILE), useStore: new JsonlGiftCodeUseStore() });
 const broadcasts = new BroadcastService({ ...staffDeps, audiences, store: new JsonStaffLogStore(BROADCAST_LOG_FILE) });
-const playerWatch = new PlayerWatch({ playerManager: staffDeps.playerManager, accountStore, store: new JsonStaffLogStore(VIEW_LOG_FILE) });
+const isSuspended = (username: string): boolean => accountStore.findByUsername(username)?.deactivated === true;
+const linkSettings = readLinkSettings();
+if (linkSettings.problem) console.error(`[Worlds] Links to other worlds are off: ${linkSettings.problem}`);
+/** Set before anyone is restored. */
+let visits: Visits | undefined;
+gameLoop.beforeRestore = async (game) => {
+  visits = new Visits({
+    game,
+    links: new WorldLinks(linkSettings, httpTransport(linkSettings.self.id)),
+    store: new JsonVisitStore(),
+    content: gameLoop.contentStore,
+    hashes: new ContentHashes(gameLoop.contentStore),
+    isSuspended,
+  });
+  await visits.load();
+  game.setVisitors(visits);
+};
+
+const playerWatch = new PlayerWatch({ playerManager: staffDeps.playerManager, accountStore, store: new JsonStaffLogStore(VIEW_LOG_FILE), worldOf: username => visits?.worldOf(username) });
 
 // Trust first proxy (nginx/Cloudflare) so secure cookies work behind reverse proxy
 app.set('trust proxy', 1);
@@ -253,6 +287,11 @@ const sessionMiddleware = session({
     maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
   },
 });
+
+// Before anything that reads bodies, sessions or cookies.
+if (linkSettings.links.length > 0) {
+  app.use(LINK_PATH, createLinkRoutes(() => visits!, { self: linkSettings.self.id, linkOf: id => linkSettings.links.find(link => link.id === id) }));
+}
 
 // --- Express middleware ---
 app.use(cors({
@@ -288,6 +327,7 @@ app.use((req, res, next) => {
 
 app.use(sessionMiddleware);
 app.use(rotateSessions(sessionStore));
+app.use(endStaleVisits(() => visits));
 
 // --- Admin auth (session cookie or API token, both resolved to an admin role) ---
 import { createAdminAuth } from './admin/adminMiddleware.js';
@@ -301,13 +341,30 @@ app.use('/api-docs/game', (req: express.Request, res: express.Response, next: ex
 }, swaggerUi.serveFiles(gameSwaggerSpec), swaggerUi.setup(gameSwaggerSpec));
 
 // --- Routes ---
+function whenVisitsRun(_req: express.Request, res: express.Response, next: express.NextFunction): void {
+  if (visits?.isInUse) next();
+  else res.status(404).json({ error: 'This server isn\'t linked to other worlds.' });
+}
+
 app.use('/auth', createAuthRoutes({
   accountStore,
   tokenStore,
   inviteListStore,
   friendInvites,
   worldPlaces,
+  whereabouts: {
+    visiting: (username) => {
+      const home = visits?.homeOf(username);
+      return home && visits ? { ...home, worldName: visits.worldName } : undefined;
+    },
+    away: (username) => {
+      const worldName = visits?.worldOf(username);
+      return worldName && visits ? { worldName, homeName: visits.worldName } : undefined;
+    },
+  },
 }));
+app.use('/auth/visit', whenVisitsRun);
+app.use('/auth', createVisitSignIn(() => visits!));
 
 // Auth middleware for game API endpoints
 function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction): void {
@@ -317,6 +374,16 @@ function requireAuth(req: express.Request, res: express.Response, next: express.
   }
   next();
 }
+
+function requireAccount(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  if (!req.session?.email) {
+    res.status(401).json({ error: 'Not authenticated' });
+    return;
+  }
+  requireAuth(req, res, next);
+}
+
+app.use('/api/worlds', whenVisitsRun, createAwayRoutes({ visits: () => visits!, accountStore }));
 
 // Not named "analytics": ad blockers drop requests to paths that are.
 app.use('/api/activity', createAnalyticsRoutes(analytics, accountStore));
@@ -328,7 +395,7 @@ app.get('/api/world', requireAuth, (req, res) => {
     res.status(404).json({ error: 'No session' });
     return;
   }
-  const worldData = session.getWorldData();
+  const worldData = session.getWorldData({ worldGates: linkSettings.links.length > 0 });
   const shops = Object.fromEntries(
     Object.values(gameLoop.contentStore.getAllShops()).map(shop => [shop.id, toShopSummary(shop)]),
   );
@@ -373,7 +440,7 @@ app.get('/api/dungeons', requireAuth, (_req, res) => {
 });
 
 // One refusal for a log that is gone and one the reader may not see
-app.get('/api/guild-war/battles/:id', requireAuth, (req, res, next) => {
+app.get('/api/guild-war/battles/:id', requireAccount, (req, res, next) => {
   const viewId = viewIdOf(req.url);
   const reader = viewId ? playerWatch.usernameViewedIn(viewId, req.session!.email) : req.session!.username!;
   const reading = reader ? playerManager.readGuildWarBattle(reader, req.params.id) : Promise.resolve(undefined);
@@ -396,7 +463,7 @@ app.get('/api/notifications/email-configured', requireAuth, (req, res) => {
 
 const emailResumes = new SlidingWindowLimiter(EMAIL_RESUMES_PER_DAY, 24 * 60 * 60_000);
 
-app.post('/api/notifications/email-resume', requireAuth, (req, res, next) => {
+app.post('/api/notifications/email-resume', requireAccount, (req, res, next) => {
   const account = accountStore.findByUsername(req.session!.username!);
   if (!account?.emailProblem) {
     res.json({ success: true });
@@ -409,7 +476,7 @@ app.post('/api/notifications/email-resume', requireAuth, (req, res, next) => {
   accountStore.clearEmailProblem(account.email).then(() => res.json({ success: true }), next);
 });
 
-app.use('/api/notifications/discord', createDiscordRoutes({ discord: () => playerManager.discord, accountStore, requireAuth }));
+app.use('/api/notifications/discord', createDiscordRoutes({ discord: () => playerManager.discord, accountStore, requireAuth: requireAccount }));
 
 app.use('/api/email', createEmailRoutes({
   accountStore,
@@ -440,6 +507,7 @@ app.use('/api/admin', createAdminRoutes({
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
   deploySchedule: gameLoop.deploySchedule,
+  visits: () => visits,
 }));
 
 const mcpOAuth = createMcpOAuth({
@@ -483,6 +551,7 @@ const wss = new WebSocketServer(WS_SERVER_OPTIONS);
 interface UpgradeSession {
   username: string;
   email?: string;
+  visitId?: string;
   sessionId: string;
   expiresAt: number | null;
 }
@@ -496,7 +565,7 @@ function getUpgradeSession(req: IncomingMessage): Promise<UpgradeSession | null>
       const { session: sess, sessionID } = req as any;
       const expires = sess?.cookie?.expires;
       resolve(sess?.username
-        ? { username: sess.username, email: sess.email, sessionId: sess.currentId ?? sessionID, expiresAt: expires ? new Date(expires).getTime() : null }
+        ? { username: sess.username, email: sess.email, visitId: sess.visitId, sessionId: sess.currentId ?? sessionID, expiresAt: expires ? new Date(expires).getTime() : null }
         : null);
     });
   });
@@ -522,6 +591,12 @@ server.on('upgrade', async (req, socket, head) => {
   // Block deactivated accounts from connecting
   const account = accountStore.findByUsername(username);
   if (account?.deactivated) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  if (isGuestName(username) && !visits?.isGuestOf(username, signedIn.visitId, { playing: false })) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     socket.destroy();
     return;
@@ -557,7 +632,12 @@ wss.on('connection', (ws, req) => {
     playerManager.sendStateToPlayer(currentName());
     playerManager.sendCombatResync(ws);
     playerManager.showGuildMotd(currentName());
+    if (isGuestName(connectedAs)) visits?.guests.noteConnected(connectedAs).catch(err => console.error('[Worlds] A visit could not be marked as played:', err));
   }).catch((err) => {
+    if (err instanceof PlayerBarredError) {
+      ws.close(WS_CLOSE_AWAY, 'You are in another world');
+      return;
+    }
     console.error(`[WS] Login failed for "${connectedAs}":`, err);
     ws.close(1011, 'Login failed');
   });
@@ -575,8 +655,38 @@ wss.on('connection', (ws, req) => {
     }
     const { msg } = received;
     const username = currentName();
+    if (playerManager.isBarred(username)) {
+      if (msg.type === 'visit_world') ws.send(JSON.stringify(worldRefusal(UNDER_WAY)));
+      return;
+    }
     try {
       tracked.action(msg.type);
+
+      const homeName = visits?.visitingState(username)?.homeName;
+      const guestRefusal = homeName === undefined ? undefined : guestRefusalFor(msg, homeName);
+      if (guestRefusal !== undefined) {
+        if (guestRefusal !== null) ws.send(JSON.stringify(worldRefusal(guestRefusal)));
+        return;
+      }
+
+      if (msg.type === 'request_worlds') {
+        const listed = homeName === undefined && visits ? visits.trips.worldsFor(username) : Promise.resolve([]);
+        const hasDeals = playerManager.hasOpenDeals(username);
+        listed.then(worlds => ws.send(JSON.stringify({ type: 'worlds', worlds, ...(hasDeals ? { hasDeals } : {}) } satisfies ServerWorldsMessage)))
+          .catch(err => console.error('[Worlds] The worlds could not be listed:', err));
+        return;
+      }
+
+      if (msg.type === 'visit_world' || msg.type === 'leave_visit') {
+        const trip = msg.type === 'visit_world' ? visits?.trips.leave(username, msg.worldId) : isGuestName(username) ? visits?.guests.sendHome(username, { reason: 'player' }) : undefined;
+        (trip ?? Promise.resolve('You aren\'t visiting another world.')).then((refusal) => {
+          if (refusal !== null) ws.send(JSON.stringify(worldRefusal(refusal)));
+        }).catch((err) => {
+          console.error(`[Worlds] "${msg.type}" from "${username}" failed:`, err);
+          ws.send(JSON.stringify(worldRefusal('That didn\'t work. Try again in a minute.')));
+        });
+        return;
+      }
 
       if (msg.type === 'request_state') {
         playerManager.sendStateToPlayer(username);
@@ -1252,7 +1362,7 @@ wss.on('connection', (ws, req) => {
 
       // --- View player profile ---
       if (msg.type === 'view_player' && typeof msg.username === 'string') {
-        const targetSession = playerManager.getSessionByUsername(msg.username);
+        const targetSession = playerManager.characterOf(msg.username);
         if (!targetSession) {
           ws.send(JSON.stringify({ type: 'error', message: 'Player not found' }));
           return;
@@ -1291,6 +1401,8 @@ wss.on('connection', (ws, req) => {
           look: targetSession.getLook(),
           wornNames: targetSession.getWornNames(),
           ...(targetSession.isMentor() ? { mentor: true } : {}),
+          ...(playerManager.away.has(msg.username) ? { away: true } : {}),
+          ...(isGuestName(msg.username) ? { visitingFrom: visits?.homeOf(msg.username)?.homeName } : {}),
         }));
         return;
       }
@@ -1443,7 +1555,7 @@ wss.on('connection', (ws, req) => {
         const session = playerManager.getSessionByUsername(username);
         if (!session) return;
         const reply = (ok: boolean, message: string): void => ws.send(JSON.stringify({ type: 'report_result', ok, message }));
-        if (!playerManager.getSessionByUsername(msg.username)) {
+        if (!playerManager.getSessionByUsername(msg.username) && !playerManager.away.has(msg.username)) {
           reply(false, REPORT_UNKNOWN_PLAYER);
           return;
         }
@@ -2402,6 +2514,7 @@ async function start() {
   outcomes.start();
 
   server.listen(PORT, () => {
+    visits?.start();
     console.log(`[Startup] Server listening on port ${PORT} — total startup ${(performance.now() - startupStart).toFixed(1)}ms`);
   });
 }
@@ -2409,6 +2522,7 @@ async function start() {
 async function shutdown(signal: string) {
   console.log(`\n${signal} received — shutting down...`);
   tokenStore.stop();
+  await visits?.stop();
   await apiTokenStore.stopFlush();
   await mcpOAuthStore.stopFlush();
   sessionStore.stopReap();

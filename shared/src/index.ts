@@ -58,6 +58,7 @@ export {
   invertWorldEdit,
   isEmptyWorldEdit,
   sameRoomValue,
+  canonicalValue,
   withRoomFields,
 } from './hex/WorldEdits.js';
 export type {
@@ -1300,6 +1301,12 @@ export type {
   ClientCreateFriendInviteMessage, ClientFriendInviteMessage, ClientRequestFriendInvitesMessage, ClientRevokeFriendInviteMessage,
   FriendInviteLink, FriendInviteLookup, FriendInviteUse, FriendInviteWait, FriendInviteWaitReason, ServerFriendInvitesMessage,
 } from './systems/FriendInviteTypes.js';
+
+// Visits to linked worlds
+export { GUEST_REFUSALS, WS_CLOSE_AWAY, guestRefusalText, isGuestName } from './systems/WorldVisitTypes.js';
+export type {
+  AwayInfo, AwayStatus, ClientLeaveVisitMessage, ClientRequestWorldsMessage, ClientVisitWorldMessage, ClientWorldMessage, GuestRefusal, ServerWorldTravelMessage, ServerWorldsMessage, VisitingInfo, VisitingState, WorldRow,
+} from './systems/WorldVisitTypes.js';
 
 // Staff tools
 export {

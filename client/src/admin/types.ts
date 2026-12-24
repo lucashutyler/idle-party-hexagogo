@@ -96,6 +96,8 @@ export interface AccountData {
   isOnline: boolean;
   className: string | null;
   level: number | null;
+  /** In another world. Class and level are from when they left. */
+  away: boolean;
   deactivated: boolean;
   hasReactivationRequest: boolean;
   reactivationRequest: string | null;
@@ -191,6 +193,7 @@ export type TabId =
   | 'cutscenes'
   | 'lore'
   | 'themes'
+  | 'worlds'
   | 'cosmetics'
   | 'seasons'
   | 'arenas'
@@ -222,6 +225,7 @@ export const TABS: TabDef[] = [
   { id: 'broadcast',  label: 'Broadcast',  icon: '◉' },
   { id: 'market',     label: 'Market',     icon: '⇄' },
   { id: 'invite-list', label: 'New players', icon: '✉' },
+  { id: 'worlds',     label: 'Worlds',     icon: '⇆' },
   { id: 'monsters',   label: 'Monsters',   icon: '☠' },
   { id: 'items',      label: 'Items',      icon: '❖' },
   { id: 'sets',       label: 'Sets',       icon: '✦' },

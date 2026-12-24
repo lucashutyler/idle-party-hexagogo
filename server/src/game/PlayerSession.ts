@@ -1,4 +1,5 @@
 import {
+  isGuestName,
   HexGrid,
   HexTile,
   UnlockSystem,
@@ -327,6 +328,7 @@ export class PlayerSession {
   private friends: string[] = [];
   private outgoingFriendRequests: FriendRequest[] = [];
   private blockedUsers: Record<string, BlockLevel> = {};
+  private blocksBrought?: string[];
   contacts = new ContactBook();
   private guildId: string | null = null;
   private guildMotdSeen: string | undefined;
@@ -393,6 +395,7 @@ export class PlayerSession {
   getNotifications?: () => NotificationEntry[];
   private notificationPreferences: NotificationPreferences = emptyNotificationPreferences();
   private pushSubscriptions: WebPushSubscription[] = [];
+  private lastVisitId?: string;
   /** Which chat thread the player is actively looking at right now, if any — ephemeral, not persisted. */
   private chatFocus: { channelType: string; channelId: string } | null = null;
   private availableQuests: { key: string; ids: string[]; computedAt: number; staleAt: number } | null = null;
@@ -1102,7 +1105,7 @@ export class PlayerSession {
    * Get all world tiles with zone display names populated.
    * Client determines fog of war rendering using state.unlocked.
    */
-  getWorldData(): {
+  getWorldData({ worldGates = false }: { worldGates?: boolean } = {}): {
     startTile: { col: number; row: number };
     defaultMapId: string;
     maps: WorldMapMeta[];
@@ -1120,10 +1123,11 @@ export class PlayerSession {
       startTile: world.startTile,
       defaultMapId: world.defaultMapId,
       maps: world.maps,
-      tiles: world.tiles.map(({ defendable: _secret, ...wt }) => {
+      tiles: world.tiles.map(({ defendable: _secret, worldGate, ...wt }) => {
         const zone = getZone(wt.zone, allZones);
         return {
           ...withoutHarvestLoot(wt),
+          ...(worldGate && worldGates ? { worldGate } : {}),
           zoneName: zone?.displayName ?? wt.zone,
           noXp: noXp.has(wt.id) ? true : undefined,
           levels: levels.rooms.get(wt.id),
@@ -1860,7 +1864,7 @@ export class PlayerSession {
     if (!this.character) return false;
     if (this.craftQueue.jobs.length === 0) return false;
     const recipes = this.content.getAllRecipes();
-    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id), id => this.canLeadTo(id));
+    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id), id => this.canFinishFor(id));
     if (events.length === 0) return false;
     let totalCraftXp = 0;
     let produced = false;
@@ -1975,8 +1979,17 @@ export class PlayerSession {
     return { ok: true };
   }
 
+  /** A guest found the room at home, before they came. */
+  private canFinishFor(roomId: string): boolean {
+    return isGuestName(this.username) ? this.isRuneRoom(roomId) : this.canLeadTo(roomId);
+  }
+
   private canLeadTo(roomId: string | undefined): boolean {
-    const room = roomId && this.isTileIdUnlocked(roomId) ? this.content.getTileById(roomId) : undefined;
+    return !!roomId && this.isTileIdUnlocked(roomId) && this.isRuneRoom(roomId);
+  }
+
+  private isRuneRoom(roomId: string): boolean {
+    const room = this.content.getTileById(roomId);
     return !!room && !isGuildHall(this.content, room) && isTileTraversable(room.type, this.content.getTileType(room.type));
   }
 
@@ -2114,6 +2127,7 @@ export class PlayerSession {
   blockUser(username: string, level: BlockLevel): void {
     // Object.fromEntries, not assignment: `blocked['__proto__'] = level` is silently dropped.
     this.blockedUsers = Object.fromEntries([...Object.entries(this.blockedUsers), [username, level]]);
+    this.blocksBrought = this.blocksBrought?.filter(name => name !== username);
   }
 
   /** Follows a player to their new name in everything this session remembers about others; its own name and friend lists are set from outside. */
@@ -2121,6 +2135,7 @@ export class PlayerSession {
     const move = (name: string): string => renamed(name, oldUsername, newUsername);
     this.contacts.rename(oldUsername, newUsername);
     this.blockedUsers = Object.fromEntries(Object.entries(this.blockedUsers).map(([name, level]): [string, BlockLevel] => [move(name), level]));
+    this.blocksBrought = this.blocksBrought?.map(move);
     this.chatHistory = this.chatHistory.map(message => withRenamedUser(message, oldUsername, newUsername));
     this.chatDmTarget = move(this.chatDmTarget);
     if (this.chatFocus?.channelType === 'dm') this.chatFocus = { ...this.chatFocus, channelId: move(this.chatFocus.channelId) };
@@ -2389,6 +2404,11 @@ export class PlayerSession {
 
   /** A read-only view of the unequipped bags. */
   getInventory(): Readonly<Record<string, number>> { return this.character?.inventory ?? {}; }
+
+  /** Whether anything in the craft queue is work for another player. */
+  hasCommissionJobs(): boolean {
+    return this.craftQueue.jobs.some(job => job.commission);
+  }
 
   hasCommissionJob(commissionId: string): boolean {
     return this.craftQueue.jobs.some(job => job.commission?.id === commissionId);
@@ -3125,6 +3145,7 @@ export class PlayerSession {
       friends: [...this.friends],
       outgoingFriendRequests: [...this.outgoingFriendRequests],
       blockedUsers: { ...this.blockedUsers },
+      ...(this.blocksBrought?.length ? { blocksBrought: [...this.blocksBrought] } : {}),
       contacts: this.contacts.toSave(),
       guildId: this.guildId,
       guildMotdSeen: this.guildMotdSeen,
@@ -3175,6 +3196,7 @@ export class PlayerSession {
       notifications: this.getNotifications ? this.getNotifications() : this.initialNotifications,
       notificationPreferences: this.notificationPreferences,
       pushSubscriptions: [...this.pushSubscriptions],
+      lastVisitId: this.lastVisitId,
     };
   }
 
@@ -3280,6 +3302,7 @@ export class PlayerSession {
     session['friends'] = data.friends ? [...data.friends] : [];
     session['outgoingFriendRequests'] = data.outgoingFriendRequests ? [...data.outgoingFriendRequests] : [];
     session['blockedUsers'] = data.blockedUsers ? { ...data.blockedUsers } : {};
+    session['blocksBrought'] = data.blocksBrought && [...data.blocksBrought];
     session['guildId'] = data.guildId ?? null;
     session['guildMotdSeen'] = typeof data.guildMotdSeen === 'string' ? data.guildMotdSeen : undefined;
     session['partyId'] = null; // Parties are transient, not restored across restarts
@@ -3311,6 +3334,7 @@ export class PlayerSession {
     session['initialNotifications'] = data.notifications ? [...data.notifications] : [];
     session['notificationPreferences'] = parseNotificationPreferences(data.notificationPreferences);
     session['pushSubscriptions'] = data.pushSubscriptions ? [...data.pushSubscriptions] : [];
+    session['lastVisitId'] = isSavedId(data.lastVisitId) ? data.lastVisitId : undefined;
     session['chatFocus'] = null;
     session['acceptingQuestId'] = null;
 
@@ -3327,6 +3351,7 @@ export class PlayerSession {
     session['victoryPose'] = isSavedId(data.victoryPose) ? data.victoryPose : undefined;
     session['dice'] = DiceLedger.fromSave(data.dice);
     session['reputation'] = Reputation.fromSave(data.reputation);
+    session['tierNews'] = new Map();
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
@@ -3780,7 +3805,7 @@ function savedChatHistory(raw: unknown): ChatMessage[] {
 
 const MAX_SAVED_ID = 128;
 
-function isSavedId(value: unknown): value is string {
+export function isSavedId(value: unknown): value is string {
   return typeof value === 'string' && value !== '' && value.length <= MAX_SAVED_ID;
 }
 
@@ -3797,7 +3822,7 @@ function killCount(kills: Record<string, number>, monsterId: string): number {
   return hasOwn(kills, monsterId) ? kills[monsterId] : 0;
 }
 
-function sanitizeKillCounts(raw: unknown): Record<string, number> {
+export function sanitizeKillCounts(raw: unknown): Record<string, number> {
   const kills = emptyKillCounts();
   if (!isRecord(raw)) return kills;
   for (const [id, count] of Object.entries(raw)) {

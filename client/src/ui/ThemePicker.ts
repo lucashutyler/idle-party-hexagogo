@@ -14,6 +14,7 @@ import {
 import type { ThemeChoice } from './theme';
 import { mountThemeForm } from './themeForm';
 import { themePreviewHtml } from './themePreview';
+import { guestRefusal } from './visiting';
 
 export const TRIAL_SECONDS = 15;
 const STANDARD = 'default';
@@ -234,7 +235,7 @@ export function openThemePicker(gameClient: GameClient, onChange: () => void): (
     find('.theme-send-error').textContent = message.error ?? '';
     repaint();
   });
-  gameClient.sendRequestThemeSubmissions();
+  if (guestRefusal('theme') === null) gameClient.sendRequestThemeSubmissions();
   loadThemes().then(list => { themes = list; }, () => { loadFailed = true; }).finally(repaint);
   paint();
 

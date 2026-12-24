@@ -208,7 +208,9 @@ describe('GameOutcomeRecorder', () => {
     expect(cell(r)).toMatchObject({ players: 1, fights: 1 });
     expect(r.xpSources.every(s => s.fights + s.quests === 0)).toBe(true);
     expect(r.items).toEqual([]);
-    expect(total(r, 'dungeon_cleared')).toBe(0);
+    expect(total(r, 'dungeon_cleared')).toBe(1);
+    outcomes.event(['staff_sam'], 'dungeon_cleared');
+    expect(total(await outcomes.report(7), 'dungeon_cleared')).toBe(1);
   });
 
   it('flags gear many got and nobody wears, and counts every copy of an item together', async () => {

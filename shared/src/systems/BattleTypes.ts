@@ -57,7 +57,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.21.8'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.23.1'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -322,6 +322,8 @@ export interface ServerStateMessage {
   innNotice?: InnNotice;
   /** The player's own home, for getting to it from anywhere. Absent without one. */
   home?: { name?: string };
+  /** Present only for a guest from a linked world. */
+  visiting?: VisitingState;
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */
@@ -548,10 +550,11 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 import type { ServerGuildHallFloorMessage } from './GuildHallTypes.js';
+import type { ClientWorldMessage, ServerWorldTravelMessage, ServerWorldsMessage, VisitingState } from './WorldVisitTypes.js';
 import type { ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage } from './HomeTypes.js';
 
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'home_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'hall_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'season_refused' | 'arena_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'hall_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'season_refused' | 'arena_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only' | 'world_refused';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -611,7 +614,9 @@ export type ServerMessage =
   | ServerFriendInvitesMessage
   | ServerLoadoutAppliedMessage
   | ServerThemeSubmissionsMessage
-  | ServerReportResultMessage;
+  | ServerReportResultMessage
+  | ServerWorldsMessage
+  | ServerWorldTravelMessage;
 
 export interface ServerErrorMessage {
   type: 'error';
@@ -654,6 +659,10 @@ export interface PlayerProfileMessage {
   home?: { here?: true; roomId?: string };
   look?: PlayerLook;
   wornNames?: WornNames;
+  /** In another world for now. `place` names it when the viewer may know. */
+  away?: true;
+  /** A guest: the world they are from. */
+  visitingFrom?: string;
 }
 
 /**
@@ -988,4 +997,5 @@ export type ClientMessage =
   | ClientRequestDungeonRecordsMessage
   | ClientRequestSeasonMessage
   | ClientArenaMessage
-  | ClientNotificationMessage;
+  | ClientNotificationMessage
+  | ClientWorldMessage;

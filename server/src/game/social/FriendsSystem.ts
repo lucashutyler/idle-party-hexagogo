@@ -17,8 +17,12 @@ export class FriendsSystem {
   /** Incoming requests (derived index): target → Map<sender, FriendRequest>. */
   private incomingRequests = new Map<string, Map<string, FriendRequest>>();
 
+  /** Whose lists are whole. Making friends with someone else starts a list with only that friend in it. */
+  private readonly loaded = new Set<string>();
+
   /** Initialize a player's friend list and outgoing requests (from save data or empty). */
   initPlayer(username: string, friends: string[] = [], outgoing: FriendRequest[] = []): void {
+    this.loaded.add(username);
     this.friendLists.set(username, new Set(friends));
 
     const outMap = new Map<string, FriendRequest>();
@@ -39,6 +43,10 @@ export class FriendsSystem {
     if (!this.incomingRequests.has(username)) {
       this.incomingRequests.set(username, new Map());
     }
+  }
+
+  isLoaded(username: string): boolean {
+    return this.loaded.has(username);
   }
 
   /**
@@ -177,6 +185,7 @@ export class FriendsSystem {
 
   /** Take a suspended player out of memory. Their friends keep them, so the friendship is there when they return. */
   unloadPlayer(username: string): void {
+    this.loaded.delete(username);
     this.friendLists.delete(username);
 
     // Remove outgoing requests (and their incoming index entries)
@@ -201,6 +210,7 @@ export class FriendsSystem {
   rename(oldUsername: string, newUsername: string): void {
     for (const friends of this.friendLists.values()) renameInSet(friends, oldUsername, newUsername);
     renameMapKey(this.friendLists, oldUsername, newUsername);
+    renameInSet(this.loaded, oldUsername, newUsername);
     for (const requests of [this.outgoingRequests, this.incomingRequests]) {
       for (const byOther of requests.values()) {
         for (const request of byOther.values()) renameFields(request, ['fromUsername', 'toUsername'], oldUsername, newUsername);

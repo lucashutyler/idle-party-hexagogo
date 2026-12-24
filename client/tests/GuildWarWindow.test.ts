@@ -8,6 +8,8 @@ import { openGuildWarBattle } from '../src/ui/GuildWarBattleWindow';
 import { lockedDraft, sameTeam, takeOff, tapCell, tapMember } from '../src/ui/GuildWarTeamEditor';
 import { battleClockText, battleInText, battleReasonText, guildRoomButtonHtml, guildRoomSummary, ownerText, rewardText } from '../src/ui/guildWarText';
 import { dismissTop } from '../src/ui/ModalStack';
+import { guildWarFeed } from '../src/ui/guildWarFeed';
+import { setVisitingFrom } from '../src/ui/visiting';
 import { unnamedControls } from './accessibleNames';
 
 const NOW = Date.UTC(2026, 5, 10, 12);
@@ -76,6 +78,26 @@ function opened(over: Partial<ServerGuildWarMessage> = {}, options = {}) {
 }
 
 describe('guild rooms window', () => {
+  it('asks for nothing on a visit to another world and says why', () => {
+    setVisitingFrom('Eastmarch');
+    try {
+      const { client, game, push } = fakeClient();
+      const feed = guildWarFeed(game);
+      for (let i = 0; i < 60; i++) {
+        feed.ensure();
+        push({});
+        vi.advanceTimersByTime(1_000);
+      }
+      openGuildWar(game, { roomId: 'mill' });
+      vi.advanceTimersByTime(60_000);
+      expect(client.sendRequestGuildWar).not.toHaveBeenCalled();
+      expect(client.sendRequestGuildWarHistory).not.toHaveBeenCalled();
+      expect(text()).toContain('Guild business waits for you in Eastmarch.');
+    } finally {
+      setVisitingFrom(undefined);
+    }
+  });
+
   it('lists own rooms first, says when the next battle is and counts down', () => {
     const t = opened();
     expect(t.client.sendRequestGuildWar).toHaveBeenCalledTimes(1);

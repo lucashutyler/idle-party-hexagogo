@@ -1,4 +1,4 @@
-import type { ClientGuildHallFloorMessage, ClientHomeMessage, ServerGuildHallFloorMessage, ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage, InnAim, PartyAutoAccept, ServerInnBoardMessage, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
+import type { ClientGuildHallFloorMessage, ClientHomeMessage, ServerGuildHallFloorMessage, ServerHomeInvitedMessage, ServerHomeViewMessage, ServerHomesMessage, InnAim, PartyAutoAccept, ServerInnBoardMessage, ServerWorldsMessage, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
@@ -10,7 +10,7 @@ import type {
 import type {
   ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerLorePageMessage, ServerPlayerLocationsMessage,
 } from '@idle-party-rpg/shared';
-import { NO_TRACKING_PARAM, PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, restoreElidedState } from '@idle-party-rpg/shared';
+import { NO_TRACKING_PARAM, PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_AWAY, WS_CLOSE_VIEW_ENDED, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 import { CutsceneAcks } from './CutsceneAcks';
 import { asksNotToBeTracked } from './trackingSignal';
@@ -39,6 +39,9 @@ type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => voi
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
+type WorldsListener = (message: ServerWorldsMessage) => void;
+/** `url`: where the character is now. `asked`: this page asked for the trip. */
+type AwayListener = (trip: { url?: string; asked: boolean }) => void;
 type InnBoardListener = (message: ServerInnBoardMessage) => void;
 type GuildHallFloorListener = (message: ServerGuildHallFloorMessage) => void;
 type HomeListener = (message: ServerHomesMessage | ServerHomeViewMessage | ServerHomeInvitedMessage) => void;
@@ -133,6 +136,10 @@ export class GameClient {
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
   private innBoardListeners = new Set<InnBoardListener>();
+  private worldsListeners = new Set<WorldsListener>();
+  private awayListeners = new Set<AwayListener>();
+  private askedToTravel = false;
+  private travelUrl: string | undefined;
   private homeListeners = new Set<HomeListener>();
   private guildHallFloorListeners = new Set<GuildHallFloorListener>();
   private seasonListeners = new Set<SeasonListener>();
@@ -298,6 +305,12 @@ export class GameClient {
   onViewEnded(listener: (reason: string) => void): () => void {
     this.viewEndedListeners.add(listener);
     return () => { this.viewEndedListeners.delete(listener); };
+  }
+
+  /** The character went to another world, or back to its own, so this page's game is over. */
+  onAway(listener: AwayListener): () => void {
+    this.awayListeners.add(listener);
+    return () => { this.awayListeners.delete(listener); };
   }
 
   /** Subscribe to account suspension events (WS close code 4001). */
@@ -573,6 +586,10 @@ export class GameClient {
         for (const listener of this.dungeonRecordsListeners) listener(msg);
       } else if (msg.type === 'inn_board') {
         for (const listener of this.innBoardListeners) listener(msg);
+      } else if (msg.type === 'worlds') {
+        for (const listener of this.worldsListeners) listener(msg);
+      } else if (msg.type === 'world_travel') {
+        this.travelUrl = msg.url;
       } else if (msg.type === 'homes' || msg.type === 'home_view' || msg.type === 'home_invited') {
         for (const listener of this.homeListeners) listener(msg);
       } else if (msg.type === 'guild_hall_floor') {
@@ -593,6 +610,7 @@ export class GameClient {
         this.reportResultListener?.(msg.message);
       } else if (msg.type === 'error') {
         console.warn('[GameClient] server error:', msg.message);
+        if (msg.code === 'world_refused') this.askedToTravel = false;
         for (const listener of this.serverErrorListeners) {
           try {
             listener(msg.message, msg.code, { questId: msg.questId, sendLimited: msg.sendLimited === true });
@@ -618,6 +636,14 @@ export class GameClient {
       if (event.code === WS_CLOSE_VIEW_ENDED) {
         this.destroyed = true;
         this.announce('view ended', this.viewEndedListeners, listener => listener(event.reason));
+        return;
+      }
+
+      if (event.code === WS_CLOSE_AWAY) {
+        this.destroyed = true;
+        this.connectResolve?.({ success: false, error: 'You are in another world' });
+        this.connectResolve = undefined;
+        this.announce('away', this.awayListeners, listener => listener({ url: this.travelUrl, asked: this.askedToTravel }));
         return;
       }
 
@@ -1310,6 +1336,18 @@ export class GameClient {
     return this.sendRaw({ type: 'revoke_friend_invite', id });
   }
 
+  sendRequestWorlds(): boolean {
+    return this.sendRaw({ type: 'request_worlds' });
+  }
+
+  sendVisitWorld(worldId: string): boolean {
+    return this.askedToTravel = this.sendRaw({ type: 'visit_world', worldId });
+  }
+
+  sendLeaveVisit(): boolean {
+    return this.sendRaw({ type: 'leave_visit' });
+  }
+
   sendRequestThemeSubmissions(): boolean {
     return this.sendRaw({ type: 'request_theme_submissions' });
   }
@@ -1756,6 +1794,11 @@ export class GameClient {
     return this.sendRaw({ type: 'request_inn_board' });
   }
 
+  onWorlds(listener: WorldsListener): () => void {
+    this.worldsListeners.add(listener);
+    return () => { this.worldsListeners.delete(listener); };
+  }
+
   onInnBoard(listener: InnBoardListener): () => void {
     this.innBoardListeners.add(listener);
     return () => { this.innBoardListeners.delete(listener); };
@@ -2027,6 +2070,8 @@ export class GameClient {
     this.guildLeaderboardListeners.clear();
     this.dungeonRecordsListeners.clear();
     this.innBoardListeners.clear();
+    this.worldsListeners.clear();
+    this.awayListeners.clear();
     this.homeListeners.clear();
     this.guildHallFloorListeners.clear();
     this.friendInvitesListeners.clear();

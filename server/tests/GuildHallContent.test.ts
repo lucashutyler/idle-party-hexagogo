@@ -91,7 +91,7 @@ describe('through the MCP server', () => {
     const broken = await snapshot();
     const hall = broken.world.tiles.find(t => t.col === SPOT.col && t.row === SPOT.row)!;
     expect((await problems()).filter(p => p.includes('guild hall'))).toEqual([]);
-    Object.assign(hall, { shopId: 's', npcId: 'n', dungeonId: 'd', waypoint: { name: 'W' }, inn: { open: true }, defendable: true, harvest: { loot: [] } });
+    Object.assign(hall, { shopId: 's', npcId: 'n', dungeonId: 'd', waypoint: { name: 'W' }, inn: { open: true }, worldGate: true, defendable: true, harvest: { loot: [] } });
     const { id: _id, ...second } = hall;
     broken.world.maps.push({ id: 'annex', name: 'Annex', startTile: { col: 0, row: 0 } });
     broken.world.tiles.push({ ...second, id: 'annex-hall', mapId: 'annex', col: 0, row: 0 });
@@ -99,7 +99,7 @@ describe('through the MCP server', () => {
     await server.loop.versionStore.saveSnapshot(versionId, broken);
     const found = (await problems()).filter(p => p.includes('is a guild hall')).join('\n');
     expect((await problems()).join('\n')).toMatch(/Warden.*which is a guild hall/i);
-    for (const what of ['have a harvest node', "be its map's start room", 'have a shop', 'have an NPC', 'be a dungeon entrance', 'be a waypoint', 'be an inn', 'guilds fight over']) expect(found).toContain(what);
+    for (const what of ['have a harvest node', "be its map's start room", 'have a shop', 'have an NPC', 'be a dungeon entrance', 'be a waypoint', 'be an inn', 'be a world gate', 'guilds fight over']) expect(found).toContain(what);
   });
 
   it('validate_draft refuses a hall where players start', async () => {
@@ -160,6 +160,22 @@ describe('live edits that would put a hall where none may be', () => {
     expect(live().getTileType(TYPE.id)?.guildHall).toBeUndefined();
     for (const row of rows) await server.call('PUT', '/world/tile', at(row));
     expect((await put({ ...TYPE, guildHall: true })).status).toBe(200);
+  });
+
+  it('refuses a hall where a timed boss rises, from either side', async () => {
+    const roomOf = () => live().getWorld().tiles.find(t => t.mapId === room.mapId && t.col === 95 && t.row === 90)!;
+    const plain = { ...TYPE, id: 'live_plain', guildHall: undefined };
+    expect((await server.call('PUT', `/tile-types/${plain.id}`, plain)).status).toBe(200);
+    expect((await server.call('PUT', '/world/tile', { ...at(90), type: plain.id })).status).toBe(200);
+    const bosses = vi.spyOn(live(), 'getAllBossSchedules').mockReturnValue({ warden: { id: 'warden', name: 'Warden', tileId: roomOf().id } as never });
+    const byType = await server.call('PUT', `/tile-types/${plain.id}`, { ...plain, guildHall: true });
+    expect(byType).toMatchObject({ status: 400, body: { error: expect.stringContaining('the timed boss "Warden" rises in it') } });
+    const byRoom = await server.call('PUT', '/world/tile', at(90));
+    expect(byRoom).toMatchObject({ status: 400, body: { error: expect.stringContaining('the timed boss "Warden" rises in it') } });
+    expect(roomOf().type).toBe(plain.id);
+    bosses.mockRestore();
+    expect((await server.call('PUT', '/world/tile', at(90))).status).toBe(200);
+    await live().deleteTileType(plain.id);
   });
 
   it('refuses a hall as a start room, from either side', async () => {
@@ -262,5 +278,18 @@ describe('in versions', () => {
     for (const rule of ['monster-no-drops', 'hall-monster-pays', 'hall-monster-fights']) expect(await idsOf(rule)).not.toContain('dummy');
     content.zones.find(z => z.id !== room.zone && content.world.tiles.some(t => t.zone === z.id && !t.encounterTable?.length))!.encounterTable.push({ encounterId: 'e_dummy', weight: 1 });
     expect(await idsOf('monster-no-drops')).toContain('dummy');
+  });
+
+  it('doesn\'t count drops of monsters met only in a hall, which pay nothing', async () => {
+    await upsertType();
+    await upsertRoom({ encounterTable: [{ encounterId: 'e_carrier', weight: 1 }] });
+    const content = await snapshot();
+    content.items.push({ id: 'chair', name: 'Chair', rarity: 'common', furnishing: { width: 1, height: 1 } } as never);
+    content.monsters.push({ ...content.monsters[0], id: 'carrier', drops: [{ itemId: 'chair', chance: 1 }] } as never);
+    content.encounters!.push({ id: 'e_carrier', name: 'Carrier', type: 'random', monsterPool: [{ monsterId: 'carrier', min: 1, max: 1 }], roomMax: 1 } as never);
+    const unsupplied = async () => (await findContentAdvice(content)).find(a => a.rule === 'furniture-unsupplied')?.ids ?? [];
+    expect(await unsupplied()).toContain('chair');
+    content.zones.find(z => z.id !== room.zone && content.world.tiles.some(t => t.zone === z.id && !t.encounterTable?.length))!.encounterTable.push({ encounterId: 'e_carrier', weight: 1 });
+    expect(await unsupplied()).not.toContain('chair');
   });
 });

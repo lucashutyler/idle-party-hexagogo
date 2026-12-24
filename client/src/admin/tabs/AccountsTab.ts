@@ -52,7 +52,7 @@ export class AccountsTab implements Tab {
     const totalCount = ctx.accounts.length;
 
     const rows = sorted.map(a => {
-      const classCell = a.username && a.className
+      const classCell = a.username && a.className && !a.away
         ? `<select class="account-class-select" data-username="${escapeHtml(a.username)}">
             ${CLASSES.map(c => `<option value="${c}"${c === a.className ? ' selected' : ''}>${c}</option>`).join('')}
            </select>`
@@ -66,6 +66,7 @@ export class AccountsTab implements Tab {
       statusBadges.push(a.isOnline
         ? '<span class="status-online">Online</span>'
         : '<span class="status-offline">Offline</span>');
+      if (a.away) statusBadges.push('<span class="admin-pill" title="Class and level are from when they left">In another world</span>');
       if (a.deactivated) {
         const appealIcon = a.hasReactivationRequest
           ? ' <span class="status-appeal" title="Has reactivation request">!</span>'
@@ -356,7 +357,7 @@ export class AccountsTab implements Tab {
         : '';
 
     const inspectBtn = account.username ? '<button class="admin-btn" id="account-inspect-btn">Inspect</button>' : '';
-    const viewBtn = account.username && account.className && !account.deactivated && ctx.me?.isSuperAdmin
+    const viewBtn = account.username && account.className && !account.away && !account.deactivated && ctx.me?.isSuperAdmin
       ? '<button class="admin-btn" id="account-view-btn" title="Opens their game in a new tab, read only. It is logged">View as player</button>'
       : '';
 
@@ -365,7 +366,7 @@ export class AccountsTab implements Tab {
         <div><dt>Email</dt><dd>${escapeHtml(account.email)}</dd></div>
         <div><dt>Created</dt><dd>${new Date(account.createdAt).toLocaleString()}</dd></div>
         <div><dt>Last Active</dt><dd>${account.lastActiveAt ? new Date(account.lastActiveAt).toLocaleString() : '—'}</dd></div>
-        <div><dt>Status</dt><dd>${account.isOnline ? '<span class="status-online">Online</span>' : '<span class="status-offline">Offline</span>'}${account.deactivated ? ' <span class="status-banned">SUSPENDED</span>' : ''}</dd></div>
+        <div><dt>Status</dt><dd>${account.isOnline ? '<span class="status-online">Online</span>' : '<span class="status-offline">Offline</span>'}${account.deactivated ? ' <span class="status-banned">SUSPENDED</span>' : ''}${account.away ? ' In another world' : ''}</dd></div>
         <div><dt>Class / Level</dt><dd>${account.className ?? '—'} Lv${account.level ?? '—'}</dd></div>
         <div><dt>Chat refused</dt><dd>${chatRefusalsText(account.chatRefusals)}</dd></div>
         ${invitesHtml(account, ctx.accounts)}

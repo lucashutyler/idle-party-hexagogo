@@ -5,7 +5,8 @@ import type {
 } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../ContentStore.js';
 import { homeRooms, planOfKind } from '../HomeContent.js';
-import { editFloor, settleHome } from '../HomeKeeping.js';
+import type { PlayerSaveData } from '../GameStateStore.js';
+import { editFloor, readHome, settleHome } from '../HomeKeeping.js';
 import type { PieceSource } from '../HomeKeeping.js';
 import type { PlayerSession } from '../PlayerSession.js';
 import { renameInSet, renameMapKey, renamed } from '../UsernameKeyed.js';
@@ -37,6 +38,8 @@ type HomeSession = Pick<PlayerSession,
 export interface HomeWorld {
   content: Pick<ContentStore, 'contentEpoch' | 'getWorld' | 'getTileType' | 'getHomePlan' | 'getItem'>;
   session(username: string): HomeSession | undefined;
+  /** The frozen save of an owner in another world. */
+  awaySave?(username: string): Readonly<PlayerSaveData> | undefined;
   /** The room their party stands in. Undefined in a dungeon. */
   roomOf(username: string): string | undefined;
   isOnline(username: string): boolean;
@@ -44,6 +47,8 @@ export interface HomeWorld {
   ties(a: string, b: string): { isFriend: boolean; isGuildmate: boolean };
   /** Either way. */
   isBlocked(a: string, b: string): boolean;
+  /** In another world. */
+  isAway?(username: string): boolean;
   hasUnreadInvite(username: string, from: string): boolean;
   invite(username: string, from: string, room: WorldTileDefinition | undefined): void;
   push(username: string, message: ServerHomesMessage | ServerHomeViewMessage | ServerHomeInvitedMessage): void;
@@ -57,6 +62,8 @@ export class Homes implements UsernameKeyed {
   /** Players with the homes window open, who hear of each change to their own home. */
   private readonly watching = new Set<string>();
   private readonly settled = new WeakMap<HomeState, number>();
+  /** What visitors see of a home in a frozen save, which stays as it is. */
+  private readonly awayCopies = new WeakMap<HomeState, HomeState>();
   private seenEpoch: number;
   private readonly editLimits = new RequestLimiter(HOME_EDIT_LIMIT);
   private readonly visitLimits = new RequestLimiter(HOME_VISIT_LIMIT);
@@ -85,6 +92,11 @@ export class Homes implements UsernameKeyed {
   open(username: string): ServerHomesMessage {
     this.watching.add(username);
     this.showWhoIsInside();
+    return this.page(username);
+  }
+
+  /** The page for staff who only look: no window counts as open. */
+  look(username: string): ServerHomesMessage {
     return this.page(username);
   }
 
@@ -158,6 +170,7 @@ export class Homes implements UsernameKeyed {
     if (!home) return NO_HOME;
     const { isFriend, isGuildmate } = this.world.ties(username, target);
     if (username === target || (!isFriend && !isGuildmate) || !this.admits(target, username)) return CANT_INVITE;
+    if (this.world.isAway?.(target)) return `${target} is away. Try again when they're back.`;
     if (!tryTake(this.inviteLimits, username)) return TOO_MANY_HOME_INVITES;
     if (!this.world.hasUnreadInvite(target, username)) this.world.invite(target, username, this.addressFor(target, home, this.world.roomOf(username)));
     this.world.push(username, { type: 'home_invited', username: target });
@@ -211,9 +224,18 @@ export class Homes implements UsernameKeyed {
   }
 
   private homeOf(username: string): HomeState | undefined {
-    const home = this.world.session(username)?.getHome();
+    const session = this.world.session(username);
+    const home = session ? session.getHome() : this.awayHomeOf(username);
     if (home && this.settled.get(home) !== this.world.content.contentEpoch) this.settle(home);
     return home;
+  }
+
+  private awayHomeOf(username: string): HomeState | undefined {
+    const frozen = this.world.awaySave?.(username)?.home;
+    if (!frozen) return undefined;
+    const copy = this.awayCopies.get(frozen) ?? readHome(frozen, username);
+    if (copy) this.awayCopies.set(frozen, copy);
+    return copy;
   }
 
   private settle(home: HomeState): void {
@@ -250,7 +272,7 @@ export class Homes implements UsernameKeyed {
 
   private canVisit(viewer: string, owner: string): boolean {
     if (viewer === owner || !this.world.isOnline(viewer) || !this.world.session(viewer)?.hasCharacter()) return false;
-    const planId = this.world.session(owner)?.getHome()?.planId;
+    const planId = this.homeOf(owner)?.planId;
     return this.plansAt(viewer).some(({ id }) => id === planId) && this.admits(viewer, owner);
   }
 
@@ -331,9 +353,10 @@ export class Homes implements UsernameKeyed {
 
   private homesHere(username: string): HomeHereRow[] {
     return [...new Set(this.world.friendsAndGuildmates(username))].filter(owner => this.canVisit(username, owner)).sort((a, b) => a.localeCompare(b)).map(owner => {
-      const session = this.world.session(owner)!;
-      const className = session.getClassName();
-      return { username: owner, ...(className ? { className } : {}), level: session.getLevel(), planName: this.planOf(session.getHome()!)!.name };
+      const session = this.world.session(owner);
+      const character = this.world.awaySave?.(owner)?.character;
+      const className = session ? session.getClassName() : character?.className;
+      return { username: owner, ...(className ? { className } : {}), level: session?.getLevel() ?? character?.level ?? 1, planName: this.planOf(this.homeOf(owner)!)!.name };
     });
   }
 

@@ -1,3 +1,4 @@
+import { isGuestName } from '@idle-party-rpg/shared';
 import type { ClientSocialState, PlayerListEntry } from '@idle-party-rpg/shared';
 import { escapeHtml } from './ItemIcon';
 
@@ -46,9 +47,16 @@ export function guildTagHtml(tag: string | undefined): string {
   return tag ? ` <span class="guild-tag">[${escapeHtml(tag)}]</span>` : '';
 }
 
+/** Splits off a guest's world, which stays readable wherever the name is shortened. */
+export function playerNameHtml(username: string): string {
+  if (!isGuestName(username)) return escapeHtml(username);
+  const dot = username.lastIndexOf('.');
+  return `<span class="guest-name"><span class="guest-name-own">${escapeHtml(username.slice(0, dot))}</span><wbr><span class="guest-name-world">${escapeHtml(username.slice(dot))}</span></span>`;
+}
+
 /** One line holding the name and its tag. Where both don't fit, the tag goes first, whole. */
 export function taggedNameHtml(username: string, tag: string | undefined): string {
-  const name = escapeHtml(username);
+  const name = playerNameHtml(username);
   if (!tag) return name;
   return `<span class="tagged-name"><span class="tagged-name-text">${name}</span>${guildTagHtml(tag)}</span>`;
 }

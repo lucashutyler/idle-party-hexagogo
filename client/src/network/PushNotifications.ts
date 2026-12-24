@@ -1,3 +1,4 @@
+import { isInstalledApp } from '../ui/installedApp';
 import type { GameClient } from './GameClient';
 
 /** Registers the service worker (app shell caching + Web Push). No-op in dev — a stale SW is worse than none. */
@@ -20,8 +21,7 @@ export function isPushSupported(): boolean {
 export function needsHomeScreenForPush(): boolean {
   const { userAgent, maxTouchPoints } = navigator;
   const isAppleTouch = /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
-  const isInstalled = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
-  return isAppleTouch && !isInstalled && !isPushSupported();
+  return isAppleTouch && !isInstalledApp() && !isPushSupported();
 }
 
 export function getPushPermission(): NotificationPermission | 'unsupported' {

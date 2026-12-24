@@ -363,8 +363,23 @@ export class WorldCache {
     });
   }
 
+  /** Only on a server with linked worlds: others send no gates. */
+  hasWorldGate(): boolean {
+    return [...this.tilesByGuid.values()].some(room => room.worldGate);
+  }
+
   hasGuildHall(): boolean {
     return [...this.tilesByGuid.values()].some(room => this.tileTypeDefs.get(room.type)?.guildHall);
+  }
+
+  /** Whether a notification is about something this world has none of. */
+  isEventAbsent(eventKey: string): boolean {
+    switch (eventKey) {
+      case 'guild_hall_left': return !this.hasGuildHall();
+      case 'home_invite': return ![...this.tilesByGuid.values()].some(room => hasHomes(room, this.tileTypeDefs.get(room.type)));
+      case 'visit_ended': return !this.hasWorldGate();
+      default: return false;
+    }
   }
 
   /** A guild hall among the rooms the player has found, one on their own map if there is any. */

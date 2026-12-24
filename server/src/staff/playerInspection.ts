@@ -7,6 +7,7 @@ import type { GuildData } from '../game/social/GuildStore.js';
 export interface InspectionContext {
   content: ContentStore;
   live: boolean;
+  awayIn?: string;
   isOnline: boolean;
   partyMembers: string[];
   guild: GuildData | null;
@@ -44,6 +45,7 @@ export function buildPlayerInspection(save: PlayerSaveData, ctx: InspectionConte
     username: save.username,
     takenAt: ctx.now,
     source: ctx.live ? 'live' : 'saved',
+    ...(ctx.awayIn ? { awayIn: ctx.awayIn } : {}),
     isOnline: ctx.isOnline,
     character: character ? {
       className: character.className,

@@ -34,8 +34,8 @@ export class LinkedServer {
     const [name, address, token] = [env.CONTENT_LINK_NAME, env.CONTENT_LINK_URL, env.CONTENT_LINK_TOKEN].map(value => value?.trim() ?? '');
     if (!address && !token) return {};
     if (!address || !token) return { problem: 'CONTENT_LINK_URL and CONTENT_LINK_TOKEN must both be set in this server\'s .env.' };
-    const url = URL.canParse(address) ? new URL(address) : null;
-    if (!url || !(url.protocol === 'https:' || (url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname)))) {
+    const url = serverAddress(address);
+    if (!url) {
       return { problem: 'CONTENT_LINK_URL in this server\'s .env must be an https address.' };
     }
     return { server: new LinkedServer(name || 'the linked server', url.origin, token) };
@@ -113,7 +113,14 @@ export class LinkedServer {
   }
 }
 
-async function readCapped(res: Response, maxBytes: number, name: string): Promise<Buffer> {
+/** An https address, or an http one of this machine. Null for anything else. */
+export function serverAddress(address: string): URL | null {
+  const url = URL.canParse(address) ? new URL(address) : null;
+  return url && (url.protocol === 'https:' || (url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname))) ? url : null;
+}
+
+/** Rejects with a {@link BundleError} naming the server once more than `maxBytes` have come in. */
+export async function readCapped(res: Response, maxBytes: number, name: string): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
   let total = 0;
   for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {

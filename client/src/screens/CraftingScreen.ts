@@ -47,6 +47,7 @@ import {
   openEnhancePicker,
   percentText,
 } from '../ui/EnhancePicker';
+import { guestOff } from '../ui/visiting';
 
 const PROGRESS_TICK_MS = 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -573,7 +574,7 @@ export class CraftingScreen implements Screen {
 
     const canAsk = !!recipe.enhance && eligibleCrafters(recipe, this.lastCrafters).length > 0;
     const askBtn = canAsk
-      ? `<button class="craft-ask-btn" data-recipe-id="${escapeHtml(recipe.id)}">Ask someone</button>`
+      ? `<button class="craft-ask-btn" data-recipe-id="${escapeHtml(recipe.id)}"${guestOff('commission')}>Ask someone</button>`
       : '';
     const queueLabel = recipe.enhance ? 'Choose' : makesRune(recipe, this.lookup) ? 'Pick room' : 'Queue';
 
@@ -683,7 +684,7 @@ export class CraftingScreen implements Screen {
           <div class="craft-queue-name">${escapeHtml(recipe.name)}${this.classTag(recipe)}</div>
           <div class="craft-queue-status">${escapeHtml(sub)}</div>
         </div>
-        <button class="craft-ask-btn" data-recipe-id="${escapeHtml(recipe.id)}"${crafters.length > 0 ? '' : ' disabled'}>Ask</button>
+        <button class="craft-ask-btn" data-recipe-id="${escapeHtml(recipe.id)}"${guestOff('commission') || (crafters.length > 0 ? '' : ' disabled')}>Ask</button>
       </div>`;
     }).join('');
     return `<div class="craft-commission-group">

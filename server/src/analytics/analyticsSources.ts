@@ -8,7 +8,7 @@ import { DEV_BOT_EMAIL_DOMAIN } from '../game/DevSeed.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { FriendInvites } from '../game/social/FriendInvites.js';
 import { baseItemId } from '@idle-party-rpg/shared';
-import type { GoldPlace } from '@idle-party-rpg/shared';
+import type { ClassName, GoldPlace } from '@idle-party-rpg/shared';
 
 /** Reads the live game for analytics. */
 export function createAnalyticsSources(
@@ -17,7 +17,7 @@ export function createAnalyticsSources(
   return {
     playerFacts(username) {
       const pm = playerManager();
-      const session = pm?.getSessionByUsername(username);
+      const session = pm?.characterOf(username);
       if (!pm || !session) return null;
       return {
         level: session.getLevel(),
@@ -30,7 +30,7 @@ export function createAnalyticsSources(
       };
     },
     questFinishedAt(username, questId) {
-      const done = playerManager()?.getSessionByUsername(username)?.quests.getCompleted().find(quest => quest.questId === questId);
+      const done = playerManager()?.characterOf(username)?.quests.getCompleted().find(quest => quest.questId === questId);
       const at = done ? Date.parse(done.completedAt) : NaN;
       return Number.isFinite(at) ? at : null;
     },
@@ -49,11 +49,10 @@ export function createAnalyticsSources(
       }));
     },
     characters() {
-      return (playerManager()?.getAllSessions() ?? []).flatMap(session => {
-        const className = session.getClassName();
-        if (!className || !accountStore.findByUsername(session.username)) return [];
-        return [{ username: session.username, level: session.getLevel(), className }];
-      });
+      const pm = playerManager();
+      const here = (pm?.getAllSessions() ?? []).map(session => ({ username: session.username, level: session.getLevel(), className: session.getClassName() }));
+      const away = (pm?.away.all() ?? []).map(({ username, character }) => ({ username, level: character?.level ?? 1, className: character?.className }));
+      return [...here, ...away].flatMap(({ username, level, className }) => (className && accountStore.findByUsername(username) ? [{ username, level, className: className as ClassName }] : []));
     },
   };
 }
@@ -93,6 +92,11 @@ export function createOutcomeSources(
         for (const [itemId, amount] of Object.entries(session.getInventory())) count(itemId, 'held', amount);
         for (const itemId of session.getEquippedItemIds()) count(itemId, 'worn', 1);
       }
+      for (const { username, character } of playerManager()?.away.all() ?? []) {
+        if (!character || isLeftOut(username)) continue;
+        for (const [itemId, amount] of Object.entries(character.inventory ?? {})) count(itemId, 'held', amount);
+        for (const itemId of new Set(Object.values(character.equipment ?? {}))) if (itemId) count(itemId, 'worn', 1);
+      }
       return totals;
     },
     goldHeld(isLeftOut) {
@@ -101,6 +105,7 @@ export function createOutcomeSources(
       if (!pm) return held;
       const count = (place: GoldPlace, owner: string, gold = 0): void => { if (gold > 0 && !isLeftOut(owner)) held[place] += gold; };
       for (const session of pm.getAllSessions()) count('purses', session.username, session.getGold());
+      for (const { username, character } of pm.away.all()) count('purses', username, character?.gold);
       for (const { members, bank, warRewards } of pm.guilds.getAll()) {
         if (members.every(member => isLeftOut(member.username))) continue;
         const waiting = warRewards?.find(({ itemId }) => itemId === null)?.amount ?? 0;
