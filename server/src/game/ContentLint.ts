@@ -12,6 +12,7 @@ import {
   isAuthoredMonsterLevel,
   isGridShape,
   isGuildHallType,
+  isRoomGateEmpty,
   isTileTraversable,
   loreProblems,
   prepareScenery,
@@ -209,6 +210,9 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const cutOff = roomsCutOff(snapshot);
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', cutOff);
   add('inn-cut-off', 'rooms', 'Inns no path or door leads to, so nobody can find them', cutOff.filter(room => room.inn));
+  const gates = world.tiles.filter(room => room.worldGate);
+  add('world-gate-cut-off', 'rooms', 'World gates no path or door leads to, so nobody can find them', cutOff.filter(room => room.worldGate));
+  add('world-gate-locked', 'rooms', 'World gates with entry requirements, so players who don\'t meet them can\'t visit another world', gates.filter(room => !isRoomGateEmpty(resolveTileRequirements(room, typeOf.get(room.type)))));
   add('home-cut-off', 'rooms', 'Rooms with homes no path or door leads to, so nobody can move in', cutOff.filter(room => room.homePlanIds && !halls.includes(room)));
   add('hall-cut-off', 'rooms', 'Guild halls no path or door leads to, so no guild can get in', cutOff.filter(room => halls.includes(room)));
   const passiveIds = new Set(monsters.filter(m => m.passive).map(m => m.id));

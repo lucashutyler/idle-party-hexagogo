@@ -55,7 +55,7 @@ import { serverInfo } from '../serverInfo.js';
 import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, dungeonRoguelikeProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
-import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseHomePlanIds, parseInn, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseHomePlanIds, parseInn, parseWorldGate, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -631,6 +631,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: roomInn.error });
       return;
     }
+    const gate = parseWorldGate(req.body.worldGate);
+    if ('error' in gate) {
+      res.status(400).json({ error: gate.error });
+      return;
+    }
     const roomHomes = parseHomePlanIds(req.body.homePlanIds);
     if ('error' in roomHomes) {
       res.status(400).json({ error: roomHomes.error });
@@ -657,7 +662,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, inn: roomInn.inn, homePlanIds: roomHomes.homePlanIds, effects: roomEffects.effects, harvest: roomHarvest.harvest, defendable: guildBattle.defendable };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, inn: roomInn.inn, worldGate: gate.worldGate, homePlanIds: roomHomes.homePlanIds, effects: roomEffects.effects, harvest: roomHarvest.harvest, defendable: guildBattle.defendable };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);

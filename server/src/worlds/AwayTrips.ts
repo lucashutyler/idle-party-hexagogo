@@ -179,6 +179,7 @@ export class AwayTrips {
       state: visit.state === 'away' ? 'away' : 'returning',
       canAbandon: visit.state === 'away' && silentSince !== undefined && now() - silentSince >= GIVE_UP_AFTER_MS,
       copyFrom: visit.checkpointAt ?? visit.startedAt,
+      ...(visit.checkpointAt === undefined ? { isAsLeft: true } : {}),
       ...(silentSince !== undefined ? { silentSince } : {}),
       ...(this.inDungeon.has(visit.id) ? { inDungeon: true } : {}),
     };

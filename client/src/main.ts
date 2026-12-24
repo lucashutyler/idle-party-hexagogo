@@ -20,6 +20,7 @@ import './styles/popups.css';
 import './styles/dungeon-finder.css';
 import './styles/inn.css';
 import './styles/homes.css';
+import './styles/worlds.css';
 import './styles/market.css';
 import './styles/arena.css';
 import './styles/theme.css';

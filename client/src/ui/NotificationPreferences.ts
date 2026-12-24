@@ -16,6 +16,7 @@ import type { DiscordStatus } from './DiscordSettings';
 import { deferWhilePressed } from './render';
 import { keepPlace } from './sameControl';
 import { subscribeToPush, unsubscribeFromPush, getPushPermission, isPushSupported, needsHomeScreenForPush, isPushConfiguredOnServer } from '../network/PushNotifications';
+import { guestRefusal } from './visiting';
 
 const CHANNEL_LABELS: Record<NotificationChannel, string> = {
   in_app: 'In-App',
@@ -219,6 +220,15 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
     const cadenceChannels: OutsideChannel[] = isUsable ? ['browser_push', 'email', 'discord'] : ['browser_push', 'email'];
     deferWhilePressed(digest, () => keepPlace(digest, () => renderDigestSettings(digest, prefs, send, cadenceChannels)));
   });
+
+  const guest = guestRefusal('push');
+  if (guest !== null) {
+    for (const channel of ['browser_push', 'email', 'discord'] as const) disabledReasons[channel] = 'Not for guests';
+    problemBox.hidden = false;
+    problemBox.textContent = guest;
+    paintGrid();
+    return;
+  }
 
   const pushCheck = disabledReasons.browser_push
     ? Promise.resolve()

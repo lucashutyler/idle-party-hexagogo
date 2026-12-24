@@ -1,6 +1,7 @@
 import type { ServerGuildWarMessage, ServerStateMessage } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
+import { guestRefusal } from './visiting';
 
 const ASK_GAP_MS = 1500;
 const ANSWER_TIMEOUT_MS = 8000;
@@ -69,6 +70,11 @@ export class GuildWarFeed {
 
   /** Asks if there is nothing yet, or what there is has aged. Call it on every state push while showing it. */
   ensure(): void {
+    const refusal = guestRefusal('guild');
+    if (refusal !== null) {
+      this.problem = refusal;
+      return;
+    }
     const fresh = this.data !== null && Date.now() - this.answeredAt < ANSWER_LASTS_MS && stampOf(this.gameClient.lastState) === this.stamp;
     const settling = (this.waiting || this.problem !== '') && Date.now() - this.askedAt < ANSWER_TIMEOUT_MS;
     if (fresh || this.timer || settling) return;

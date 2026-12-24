@@ -2,6 +2,7 @@ import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanDefendable, cleanInn, cleanRo
 import type {
   DefendableRoom, EncounterTableEntry, HarvestOverride, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomInn, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
+import { WORLD_GATE_SHAPE_ERROR } from './contentChecks.js';
 
 type Raw = Record<string, unknown>;
 
@@ -53,6 +54,12 @@ export function parseInn(raw: unknown): { inn: RoomInn | undefined } | { error: 
   if (raw === undefined || raw === null) return { inn: undefined };
   const problems = innProblems(raw);
   return problems.length > 0 ? { error: problems.join(' ') } : { inn: cleanInn(raw as RoomInn) };
+}
+
+/** Whether a request body makes the room a world gate: undefined for none. */
+export function parseWorldGate(raw: unknown): { worldGate: true | undefined } | { error: string } {
+  if (raw === undefined || raw === null) return { worldGate: undefined };
+  return raw === true ? { worldGate: true } : { error: WORLD_GATE_SHAPE_ERROR };
 }
 
 /** A room's homes from a request body: undefined for none. */
@@ -134,6 +141,12 @@ function cleanRoomInn(raw: unknown): RoomInn | null {
   return parsed.inn ?? null;
 }
 
+function cleanWorldGate(raw: unknown): true | null {
+  const parsed = parseWorldGate(raw);
+  if ('error' in parsed) throw new BadWorldEdit(parsed.error);
+  return parsed.worldGate ?? null;
+}
+
 function cleanHomePlanIds(raw: unknown): string[] | null {
   const parsed = parseHomePlanIds(raw);
   if ('error' in parsed) throw new BadWorldEdit(parsed.error);
@@ -171,6 +184,7 @@ function cleanFields(raw: Raw): RoomFields {
       case 'harvest': out[field] = cleanHarvest(value); break;
       case 'waypoint': out[field] = cleanWaypoint(value); break;
       case 'inn': out[field] = cleanRoomInn(value); break;
+      case 'worldGate': out[field] = cleanWorldGate(value); break;
       case 'homePlanIds': out[field] = cleanHomePlanIds(value); break;
       case 'transitions': out[field] = normalizeTransitions(value) ?? null; break;
       default:

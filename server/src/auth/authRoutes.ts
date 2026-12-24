@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import type { FriendInviteLookup } from '@idle-party-rpg/shared';
+import type { AwayInfo, FriendInviteLookup, VisitingInfo } from '@idle-party-rpg/shared';
 import type { Account, AccountStore } from './AccountStore.js';
 import type { ProvedLogin, TokenStore } from './TokenStore.js';
 import type { InviteListStore } from './InviteListStore.js';
@@ -45,8 +45,8 @@ interface AuthRouteOptions {
   worldPlaces: Pick<WorldPlaces, 'admits'>;
   /** Players between worlds. */
   whereabouts?: {
-    visiting(username: string): { homeName: string; homeUrl: string } | undefined;
-    away(username: string): string | undefined;
+    visiting(username: string): VisitingInfo | undefined;
+    away(username: string): AwayInfo | undefined;
   };
 }
 
@@ -402,12 +402,12 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
       return;
     }
 
-    const worldName = account?.username ? whereabouts?.away(account.username) : undefined;
+    const away = account?.username ? whereabouts?.away(account.username) : undefined;
     res.json({
       authenticated: true,
       email: req.session.email,
       username: account?.username ?? null,
-      ...(worldName ? { away: { worldName } } : {}),
+      ...(away ? { away } : {}),
     });
   });
 

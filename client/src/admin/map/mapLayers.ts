@@ -9,6 +9,7 @@ export const MAP_LAYERS = [
   { id: 'transitions', label: 'Transitions', title: 'Rooms linked to other rooms', on: true },
   { id: 'waypoints', label: 'Waypoints', title: 'Rooms players can fast travel to', on: true },
   { id: 'inns', label: 'Inns', title: 'Rooms with an inn: a notice board for finding a party, which all inns share, and a place players can make their town', on: true },
+  { id: 'worldGates', label: 'World gates', title: 'Rooms where players can visit linked worlds', on: true },
   { id: 'homes', label: 'Homes', title: 'Rooms with homes players can move into', on: true },
   { id: 'harvest', label: 'Harvest', title: 'Rooms with a harvest node of their own, and 🚫 where a room turns its type\'s node off', on: false },
   { id: 'guildRooms', label: 'Guild rooms', title: 'Rooms guilds fight over', on: true },

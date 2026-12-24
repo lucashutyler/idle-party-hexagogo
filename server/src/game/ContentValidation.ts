@@ -69,6 +69,7 @@ import {
   monsterScalingProblems,
   setElementResistProblems,
   zoneProblems,
+  WORLD_GATE_SHAPE_ERROR,
 } from '../admin/contentChecks.js';
 import { findEmoteIssues } from './EmoteContent.js';
 import type { ContentSection } from './ContentSections.js';
@@ -509,6 +510,10 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) {
         problems.push(`Room '${tile.name}' (${tile.id}) is an inn but can't be walked into.`);
       }
+    }
+    if (tile.worldGate !== undefined) {
+      if (tile.worldGate !== true) problems.push(`Room '${tile.name}' (${tile.id}) ${WORLD_GATE_SHAPE_ERROR}`);
+      if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) problems.push(`Room '${tile.name}' (${tile.id}) is a world gate but can't be walked into.`);
     }
     if (tile.homePlanIds !== undefined) {
       problems.push(...roomHomePlansProblems(tile.homePlanIds).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));

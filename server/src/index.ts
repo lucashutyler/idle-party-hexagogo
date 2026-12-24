@@ -353,8 +353,14 @@ app.use('/auth', createAuthRoutes({
   friendInvites,
   worldPlaces,
   whereabouts: {
-    visiting: username => visits?.homeOf(username),
-    away: username => visits?.worldOf(username),
+    visiting: (username) => {
+      const home = visits?.homeOf(username);
+      return home && visits ? { ...home, worldName: visits.worldName } : undefined;
+    },
+    away: (username) => {
+      const worldName = visits?.worldOf(username);
+      return worldName && visits ? { worldName, homeName: visits.worldName } : undefined;
+    },
   },
 }));
 app.use('/auth/visit', whenVisitsRun);
@@ -389,7 +395,7 @@ app.get('/api/world', requireAuth, (req, res) => {
     res.status(404).json({ error: 'No session' });
     return;
   }
-  const worldData = session.getWorldData();
+  const worldData = session.getWorldData({ worldGates: linkSettings.links.length > 0 });
   const shops = Object.fromEntries(
     Object.values(gameLoop.contentStore.getAllShops()).map(shop => [shop.id, toShopSummary(shop)]),
   );
@@ -590,7 +596,7 @@ server.on('upgrade', async (req, socket, head) => {
     return;
   }
 
-  if (isGuestName(username) && !visits?.isGuestOf(username, signedIn.visitId, { playing: true })) {
+  if (isGuestName(username) && !visits?.isGuestOf(username, signedIn.visitId, { playing: false })) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     socket.destroy();
     return;
@@ -665,7 +671,8 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'request_worlds') {
         const listed = homeName === undefined && visits ? visits.trips.worldsFor(username) : Promise.resolve([]);
-        listed.then(worlds => ws.send(JSON.stringify({ type: 'worlds', worlds } satisfies ServerWorldsMessage)))
+        const hasDeals = playerManager.hasOpenDeals(username);
+        listed.then(worlds => ws.send(JSON.stringify({ type: 'worlds', worlds, ...(hasDeals ? { hasDeals } : {}) } satisfies ServerWorldsMessage)))
           .catch(err => console.error('[Worlds] The worlds could not be listed:', err));
         return;
       }

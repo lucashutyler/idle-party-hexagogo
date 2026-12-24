@@ -41,6 +41,17 @@ describe('the doors', () => {
     await expect(two.west.connect(GUEST)).rejects.toThrow(PlayerBarredError);
   });
 
+  it('let a guest on the way home as far as being told that they are away', async () => {
+    const { visits } = two.west;
+    const { id } = visits.records.guests[0];
+    two.west.losesCall = call => (call.startsWith('POST') ? 'there' : undefined);
+    await home();
+    expect(visits.records.guests[0].state).toBe('returning');
+    expect(visits.isGuestOf(GUEST, id, { playing: false })).toBe(true);
+    expect(visits.isGuestOf(GUEST, id, { playing: true })).toBe(false);
+    await expect(two.west.connect(GUEST)).rejects.toThrow(PlayerBarredError);
+  });
+
   it('stay shut for a guest whose save was left behind', async () => {
     const file = structuredClone(two.west.disk.players.get(GUEST)!);
     await home();

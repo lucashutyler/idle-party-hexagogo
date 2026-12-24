@@ -18,6 +18,7 @@ game-manager/dist/
 
 # Game state saves
 data/
+.dev-worlds/
 
 # Claude Code
 .claude/

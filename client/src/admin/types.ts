@@ -191,6 +191,7 @@ export type TabId =
   | 'cutscenes'
   | 'lore'
   | 'themes'
+  | 'worlds'
   | 'cosmetics'
   | 'seasons'
   | 'arenas'
@@ -222,6 +223,7 @@ export const TABS: TabDef[] = [
   { id: 'broadcast',  label: 'Broadcast',  icon: '◉' },
   { id: 'market',     label: 'Market',     icon: '⇄' },
   { id: 'invite-list', label: 'New players', icon: '✉' },
+  { id: 'worlds',     label: 'Worlds',     icon: '⇆' },
   { id: 'monsters',   label: 'Monsters',   icon: '☠' },
   { id: 'items',      label: 'Items',      icon: '❖' },
   { id: 'sets',       label: 'Sets',       icon: '✦' },

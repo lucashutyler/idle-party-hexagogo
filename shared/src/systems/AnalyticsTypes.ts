@@ -8,6 +8,8 @@ export const ANALYTICS_VIEWS = {
   'username:full': 'Choose a username: turned away, the world is full',
   'class-select': 'Choose a class',
   offline: 'Offline',
+  away: 'Character is in another world',
+  visit: 'Arriving from another world',
   suspended: 'Suspended',
   combat: 'Battle',
   map: 'Map',
@@ -82,6 +84,7 @@ export const ANALYTICS_VIEWS = {
   trade: 'Trade',
   world: 'World view',
   waypoints: 'Waypoints',
+  world_gate: 'World gate',
 } as const;
 
 function hasKey(table: object, value: unknown): boolean {
@@ -98,6 +101,8 @@ export function isAnalyticsView(value: unknown): value is AnalyticsView {
 export const ANALYTICS_ACTIONS = {
   move: 'Travel to a room',
   stop_travel: 'Stop travelling',
+  visit_world: 'Visit another world',
+  leave_visit: 'Return from another world',
   run: 'Run from a fight',
   set_auto_run: 'Change auto-run',
   enter_dungeon: 'Enter a dungeon',
