@@ -9,7 +9,7 @@ import { hallTitle } from './guildHall';
 import { escapeHtml } from './ItemIcon';
 import { showMapToast } from './MapToast';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
-import { deferWhilePressed, setHtml } from './render';
+import { deferWhilePressed } from './render';
 
 const ANSWER_TIMEOUT_MS = 8000;
 const NO_ANSWER = "The guild hall didn't answer. Close this and try again.";
@@ -74,6 +74,7 @@ export class HallFloorWindow {
       this.gameClient.onServerError((message, code) => {
         if (code !== 'hall_refused') return;
         showMapToast(document.body, message);
+        this.editor?.refused();
         if (!this.hall) this.close();
       }),
       this.gameClient.onConnection((connected) => { if (connected) this.ask(); }),
@@ -117,7 +118,7 @@ export class HallFloorWindow {
     this.problem = '';
     this.hall = hall;
     this.defs = itemDefinitions ?? {};
-    this.editor?.checkHeld();
+    this.editor?.update();
     this.render();
   }
 
@@ -146,7 +147,7 @@ export class HallFloorWindow {
     const price = plan.price > 0 ? `The guild bank pays ${plan.price.toLocaleString()} gold` : 'Free';
     const ok = await confirmDialog({
       title: `Lay ${plan.name}?`,
-      body: this.hall?.furnish?.laid ? `${price}. It takes the place of the floor of now, and the guild gets nothing back for that. Furniture that doesn't fit is stored.` : `${price}.`,
+      body: this.hall?.furnish?.laid ? `${price}. It replaces the current floor, and the guild gets no gold back. Furniture that doesn't fit is stored.` : `${price}.`,
       confirmLabel: 'Lay it',
     });
     if (ok && this.overlay) this.send({ type: 'lay_guild_hall_floor', guildId: this.guildId, planId, seenPrice: plan.price });
@@ -166,7 +167,7 @@ export class HallFloorWindow {
     overlay.querySelector('.home-modal')!.setAttribute('aria-label', title);
     const part = (selector: string, html: () => string): void => {
       const el = overlay.querySelector<HTMLElement>(selector)!;
-      deferWhilePressed(el, () => { setHtml(el, html()); });
+      deferWhilePressed(el, () => { this.editor?.paint(el, html()); });
     };
     part('.home-main', () => this.mainHtml());
     part('.home-places', () => this.plansHtml());

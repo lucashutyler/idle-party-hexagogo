@@ -146,10 +146,11 @@ export class RoguelikeRuns {
       for (const [itemId, quantity] of items) {
         const fits = Math.min(quantity, Math.max(0, MAX_STACK - session.getInventoryCount(itemId)));
         for (let i = 0; i < fits; i++) session.grantRewardItem(itemId);
-        if (fits > 0) {
-          for (const [monsterId, counts] of Object.entries(pot.drops ?? {})) session.noteDrops(monsterId, itemId, counts[itemId] ?? 0);
+        for (const [monsterId, counts] of Object.entries(pot.drops ?? {})) session.noteDrops(monsterId, itemId, counts[itemId] ?? 0);
+        if (quantity > fits) {
+          overflow.items[itemId] = quantity - fits;
+          session.noteRewardMailed(itemId, quantity - fits);
         }
-        if (quantity > fits) overflow.items[itemId] = quantity - fits;
       }
       const won = [...(pot.gold > 0 ? [`+${pot.gold} Gold`] : []), ...items.map(([itemId, quantity]) => this.label(itemId, quantity))];
       if (won.length > 0) session.addLogEntry(`The pot from ${from} is yours: ${won.join(', ')}`, 'loot');

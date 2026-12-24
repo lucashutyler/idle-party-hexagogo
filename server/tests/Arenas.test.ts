@@ -34,6 +34,7 @@ let failSaves: boolean;
 let onLog: () => void;
 let reports: ArenaMatchReport[];
 let news: ArenaTeamNews[];
+let over: string[][];
 let queue: DuelQueue;
 let arenas: Arenas;
 
@@ -47,6 +48,7 @@ async function boot(): Promise<void> {
     isBlocked: (a, b) => blocks.has([a, b].sort().join('-')),
     lastSeenAt: name => players[name]?.seenAt ?? 0,
     tellTeam: item => { news.push(item); },
+    proposalOver: (teamId, members) => { over.push([teamId, ...members]); },
     fighter: (username) => {
       const player = players[username];
       if (!player || player.gone) return undefined;
@@ -104,6 +106,7 @@ beforeEach(async () => {
   onLog = () => {};
   reports = [];
   news = [];
+  over = [];
   queue = new DuelQueue();
   await boot();
   await arenas.tick();
@@ -163,9 +166,10 @@ describe('signing up', () => {
     expect(told()).toEqual([['taken_back', 'Ada', 'Bo']]);
     arenas.withdraw('Bo', ask('Ada', 'Bo').id);
     expect(told()).toEqual([['declined', 'Bo', 'Ada']]);
-    ask('Ada', 'Bo');
+    const replaced = ask('Ada', 'Bo');
     ask('Ada', 'Cy');
     expect(told()).toEqual([['taken_back', 'Ada', 'Bo']]);
+    expect(over.at(-1)).toEqual([replaced.id, 'Ada', 'Bo']);
     const team = ask('Bo', 'Ada');
     made(arenas.answer('Ada', team.id, true));
     expect(told()).toEqual([['started', 'Ada', 'Bo'], ['joined_another', 'Ada', 'Cy']]);
@@ -714,7 +718,7 @@ describe('what others see', () => {
     expect(viewOf('Zoe').myTeam).toMatchObject({ captain: 'Zoe' });
     expect(viewOf('b1').myTeam!.matches[0].foe).toEqual(['Zoe', 'a2']);
     await arenas.flush();
-    expect(JSON.stringify(file)).not.toContain('a1"');
+    expect(JSON.stringify(file)).not.toContain('"a1"');
   });
 
   it('keeps a team through a rename and a crash right after it', async () => {

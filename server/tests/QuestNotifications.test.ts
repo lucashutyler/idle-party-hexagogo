@@ -62,4 +62,19 @@ describe('quest notifications', () => {
     w.pm.tickWeeklyQuests(start + 180_000);
     expect(w.inbox()).toEqual(['quest_weekly_open: Look Around is available again.']);
   });
+
+  it('say nothing of a weekly quest the player\'s standing now shuts them out of', async () => {
+    const w = await world();
+    w.session.setNotificationPreferences(ON);
+    const owls = { id: 'owls', name: 'Owls', description: '', min: -100, max: 100, killFloor: -100, killCap: 100, tiers: [{ name: 'Foe', at: -100 }, { name: 'Friend', at: 10 }] };
+    const gated = { ...TOUR, requiredReputation: { factionId: 'owls', tier: 1 } };
+    let standing = 10;
+    Object.assign(w.content, { getQuestCatalog: () => ({ tour: gated }) });
+    vi.spyOn(w.session, 'reputationContext', 'get').mockImplementation(() => ({ factionOf: () => owls, standings: { owls: standing } }) as never);
+    const start = Date.now();
+    vi.spyOn(w.session.quests, 'getWeeklyCompletions').mockReturnValue({ tour: new Date(start - WEEKLY_COOLDOWN_MS + 1000).toISOString() });
+    expect(w.session.weekliesReopened(start, start + 2000)).toEqual([gated]);
+    standing = 0;
+    expect(w.session.weekliesReopened(start, start + 2000)).toEqual([]);
+  });
 });

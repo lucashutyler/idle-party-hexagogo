@@ -73,6 +73,45 @@ beforeEach(async () => {
 });
 afterEach(async () => { await client.close(); });
 
+describe('a fixed floor without an encounterTable', () => {
+  const bare = { id: 'cellar', name: 'Cellar', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 } }] };
+
+  it('is refused by name', async () => {
+    expect(JSON.stringify(await upsert('dungeons', bare))).toMatch(/'cellar' floor 0 .*needs an encounterTable/);
+    expect(await upsert('dungeons', { ...bare, floors: [{ ...bare.floors[0], encounterTable: [] }] })).toMatchObject({ success: true });
+  });
+
+  it('is named by the check of a draft that has one, and stops no encounter delete', async () => {
+    const snapshot = await versions.loadSnapshot(versionId);
+    (snapshot.dungeons ??= []).push(bare as never);
+    versionId = (await versions.createDraft('Bare', null, snapshot)).id;
+    expect(JSON.stringify((await call('validate_draft')).problems)).toContain("'cellar' floor 0 (floorNumber 1) has no encounterTable");
+    await upsert('encounters', encounter('unused'));
+    expect(await call('delete_content', { type: 'encounters', id: 'unused' })).toMatchObject({ success: true });
+    expect(() => links.removeBrokenLinks(snapshot)).not.toThrow();
+  });
+});
+
+describe('a zone without an encounterTable', () => {
+  const bare = { id: 'moor', displayName: 'Moor', levelRange: [1, 2] };
+
+  it('is refused by name', async () => {
+    expect(JSON.stringify(await upsert('zones', bare))).toMatch(/'moor' needs an encounterTable/);
+    expect(await upsert('zones', { ...bare, encounterTable: [] })).toMatchObject({ success: true });
+  });
+
+  it('is named by the check of a draft that has one, and by a merge, and stops no encounter delete', async () => {
+    const snapshot = await versions.loadSnapshot(versionId);
+    snapshot.zones.push(bare as never);
+    versionId = (await versions.createDraft('Bare', null, snapshot)).id;
+    expect(await problems()).toContain("Zone 'moor' has no encounterTable");
+    expect(JSON.stringify(await call('merge_zones', { into: { id: 'fen', displayName: 'Fen' }, from: ['moor'] }))).toMatch(/moor.{1,3} has no encounterTable/);
+    await upsert('encounters', encounter('unused'));
+    expect(await call('delete_content', { type: 'encounters', id: 'unused' })).toMatchObject({ success: true });
+    expect(() => links.removeBrokenLinks(snapshot)).not.toThrow();
+  });
+});
+
 describe('authoring a roguelike dungeon through MCP', () => {
   it('takes the example in the cheat sheet as it stands, and only misses what it names', async () => {
     expect(roguelikeProblems(example)).toEqual([]);

@@ -194,7 +194,7 @@ async function busyWorld(): Promise<World> {
   w.session('Dee').blockUser(OLD, 'all');
   pm.away.set({ ...w.session('Gil').toSaveData(), username: 'Abroad', blockedUsers: { [OLD]: 'all' } });
   w.session('Bo').setChatFocus({ channelType: 'dm', channelId: OLD });
-  pm.homes['visits'].set('Bo', OLD).set(OLD, 'Gil');
+  pm.homes['visits'].set('Bo', { owner: OLD, inside: OLD }).set(OLD, { owner: 'Gil', inside: '' });
   pm.homes['watching'].add(OLD);
   pm.hallFloors['viewers'].set(OLD, { guildId: 'g', sent: '' });
   pm.hallFloors['editLimits'].take(OLD);

@@ -88,9 +88,11 @@ test('a player moves in, furnishes the home and has a friend round', async ({ pa
   await scrollTo(home.locator('.home-floor').first());
   await page.screenshot(shot('homes-placing'));
   await expectNoAxeProblems(page, 'placing furniture', ['.home-modal']);
-  await put.click();
+  await put.press('Enter');
   const table = home.getByRole('button', { name: new RegExp(`^${HOMES.table.name}, column`) });
   await expect(table).toHaveCount(1);
+  await expect(home.getByRole('status')).toContainText(`Placed ${HOMES.table.name}, column`);
+  await expect(table).toBeFocused();
 
   await home.getByRole('button', { name: `Place ${HOMES.stool.name}` }).press('Enter');
   const square = home.locator('[data-square="5,3"]');
@@ -119,6 +121,7 @@ test('a player moves in, furnishes the home and has a friend round', async ({ pa
   await expect(guest.locator('.player-options-title')).toHaveText(`${nameOf('homebody')}'s home`);
   await expect(visited).toContainText(`In this home: ${HOMES.table.name}, ${HOMES.stool.name}`);
   await expect(home).toContainText(`Here now: ${nameOf('houseguest')}`);
+  await expect(visited).toContainText(`Here now: ${nameOf('homebody')}`);
   await guest.screenshot(shot('homes-visit'));
   await expectNoSidewaysScroll(guest);
   await expectNoAxeProblems(guest, 'a home on a visit', ['.home-modal']);
@@ -137,6 +140,7 @@ test('a player moves in, furnishes the home and has a friend round', async ({ pa
   await visitFromProfile(guest);
   await expect(visited).toContainText(`In this home: ${HOMES.stool.name}`);
   await visitors.selectOption('nobody');
+  await expect(home.getByRole('button', { name: 'Invite' })).toHaveCount(0);
   await expect(visited).toContainText('You have no home yet');
   await expect(visited.getByRole('button', { name: /^Visit / })).toHaveCount(0);
   await visitors.selectOption('friends');

@@ -13,8 +13,8 @@ const row = (page: Page, text: string | RegExp): Locator => market(page).locator
 async function check(page: Page, name: string, within: string[] = []): Promise<void> {
   await expectNoAxeProblems(page, name, within);
   await expectNoSidewaysScroll(page);
-  const small = !isPhone() ? [] : await page.locator('.market-body :is(button, select, input):visible, .market-sell :is(button, input):visible').evaluateAll(els =>
-    els.filter(el => el.getBoundingClientRect().height < 43.5).map(el => `${el.textContent} ${el.getBoundingClientRect().height}`));
+  const small = !isPhone() ? [] : await page.evaluate(() =>
+    [...document.querySelectorAll('.market-body :is(button, select, input), .market-sell :is(button, input)')].filter(el => el.checkVisibility() && el.getBoundingClientRect().height < 43.5).map(el => `${el.textContent} ${el.getBoundingClientRect().height}`));
   expect.soft(small, `too small to tap in ${name}`).toEqual([]);
   await page.screenshot({ path: test.info().outputPath(`${name.replaceAll(' ', '-')}.png`) });
   if (!isPhone()) return;
