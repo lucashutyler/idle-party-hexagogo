@@ -177,3 +177,8 @@
   line-height: 1.4;
   color: var(--text-1);
 }
+
+.offline-home {
+  min-height: 44px;
+  margin-top: 8px;
+}

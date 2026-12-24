@@ -3,7 +3,7 @@ import { GameClient } from './network/GameClient';
 import { WorldCache } from './network/WorldCache';
 import { getSession, loginWithEmail, logout, lookUpInvite, verifyToken, setUsername } from './network/AuthClient';
 import type { LoginStatusResult, SessionInfo } from './network/AuthClient';
-import { forgetHome, openWorld, rememberHome, takePass } from './network/worldVisits';
+import { forgetHome, openWorld, rememberedHome, rememberHome, takePass } from './network/worldVisits';
 import { startActivityTracking } from './network/ActivityTracker';
 import { EmailSignIn } from './network/EmailSignIn';
 import { captureInviteCode, forgetInviteCode, openedInvite, openedInviteAnswer, pendingInviteCode } from './network/pendingInvite';
@@ -282,7 +282,7 @@ export class App {
       }
     } catch {
       // Server unreachable
-      this.screenManager.switchTo(this.viewId ? 'offline' : 'login');
+      this.screenManager.switchTo(this.viewId || rememberedHome() ? 'offline' : 'login');
     }
   }
 

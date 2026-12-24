@@ -141,6 +141,18 @@ test('a hero is called back from home', async ({ page, context }) => {
   await page.waitForURL(url => url.origin === east, { timeout: 60_000 });
 });
 
+test('a visitor finds the way home when the other world does not answer', async ({ page }) => {
+  await page.addInitScript(([homeUrl]) => {
+    localStorage.setItem('visitedFrom', JSON.stringify({ homeName: 'Eastmarch', homeUrl, worldName: 'Westmarch' }));
+  }, [east]);
+  await page.route('**/auth/session', route => route.abort());
+  await page.goto(west);
+  const offline = page.locator('#screen-offline');
+  await expect(offline.getByRole('button', { name: 'Go to Eastmarch' })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectNoAxeProblems(page, 'the offline page of a visitor');
+});
+
 test('the away page says what it costs to give up on a silent world', async ({ page }) => {
   await page.route('**/auth/session', route => route.fulfill({ json: { authenticated: true, username: HERO, away: { worldName: 'Westmarch', homeName: 'Eastmarch' } } }));
   await page.route('**/api/worlds/away', route => route.fulfill({
