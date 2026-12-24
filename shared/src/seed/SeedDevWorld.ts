@@ -824,6 +824,7 @@ export function generateDevWorld(opts: GenerateOptions = {}): DevWorldOutput {
   placeRaidEntrance(tiles);
   placeGuildRooms(tiles);
   placeInn(tiles);
+  placeWorldGate(tiles);
 
   const raid = devRaidContent();
   return {
@@ -847,6 +848,12 @@ function placeGuildRooms(tiles: WorldTileDefinition[]): void {
 function placeInn(tiles: WorldTileDefinition[]): void {
   const room = tiles.find(t => t.type === TileType.Town && t.zone !== BRIDGE_ZONE_ID && !t.dungeonId);
   if (room) room.inn = { open: true, name: 'The Dozing Lantern' };
+}
+
+/** Only shows on a server with linked worlds. */
+function placeWorldGate(tiles: WorldTileDefinition[]): void {
+  const room = tiles.find(t => t.type === TileType.Town && t.zone !== BRIDGE_ZONE_ID && !t.dungeonId && !t.inn);
+  if (room) room.worldGate = true;
 }
 
 /**

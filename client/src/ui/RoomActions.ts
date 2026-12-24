@@ -14,14 +14,14 @@ import type {
 import { levelBandText } from './roomLevels';
 import type { LevelBand } from './roomLevels';
 
-export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'inn' | 'homes' | 'hall' | 'waypoint' | 'harvest';
+export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'inn' | 'gate' | 'homes' | 'hall' | 'waypoint' | 'harvest';
 
 export interface RoomAction {
   kind: RoomActionKind;
   icon: string;
   name: string;
   detail?: string;
-  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for an inn, homes, a guild hall, a waypoint or a harvest node. */
+  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for an inn, a world gate, homes, a guild hall, a waypoint or a harvest node. */
   targetId: string;
   questReady?: boolean;
   questAvailable?: boolean;
@@ -71,7 +71,7 @@ export interface RoomActionLookups {
   isLevelDanger?(band: LevelBand): boolean;
 }
 
-export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'inn' | 'homePlanIds' | 'harvest'>
+export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'inn' | 'worldGate' | 'homePlanIds' | 'harvest'>
   & Partial<Pick<WorldTileDefinition, 'type'>>;
 
 export const ROOM_ICONS = {
@@ -82,6 +82,7 @@ export const ROOM_ICONS = {
   players: '👥',
   bind: '📍',
   inn: '🛏️',
+  gate: '🌐',
   homes: '🏠',
   waypoint: '💠',
   harvest: '🧺',
@@ -103,7 +104,7 @@ const MAX_COMPACT_ICONS = 3;
 
 const NO_QUEST_MARKS: QuestMarks = { ready: new Set(), available: new Set(), main: new Set() };
 
-/** Everything a room offers, in display order: NPC, shop, inn, homes, guild hall, dungeon, waypoint, harvest node, then one entry per exit. */
+/** Everything a room offers, in display order: NPC, shop, inn, world gate, homes, guild hall, dungeon, waypoint, harvest node, then one entry per exit. */
 export function getRoomActions(
   room: RoomContents,
   lookups: RoomActionLookups,
@@ -119,6 +120,7 @@ export function getRoomActions(
 
   const inn = innOf(room);
   if (inn) actions.push({ kind: 'inn', icon: ROOM_ICONS.inn, name: inn.name ?? 'Inn', targetId: '' });
+  if (room.worldGate) actions.push({ kind: 'gate', icon: ROOM_ICONS.gate, name: 'World gate', targetId: '' });
   if (hasHomes(room, room.type ? lookups.getTileTypeDef?.(room.type) : undefined)) actions.push({ kind: 'homes', icon: ROOM_ICONS.homes, name: 'Homes', targetId: '' });
   if (lookups.hasHallFloor?.()) actions.push({ kind: 'hall', icon: ROOM_ICONS.furniture, name: 'Look around', targetId: '' });
 
@@ -153,10 +155,10 @@ export function getRoomActions(
 /** Offers to make the town or inn the party stands in where town portals and Return to town lead; empty when it already is. */
 export function bindAction(
   room: Pick<WorldTileDefinition, 'id' | 'type' | 'name' | 'inn'>,
-  state: Pick<ServerStateMessage, 'character' | 'dungeon'>,
+  state: Pick<ServerStateMessage, 'character' | 'dungeon' | 'visiting'>,
 ): RoomAction[] {
   const boundRoomId = state.character?.boundRoomId;
-  if (!isTownLike(room) || state.dungeon || !boundRoomId || boundRoomId === room.id) return [];
+  if (!isTownLike(room) || state.dungeon || state.visiting || !boundRoomId || boundRoomId === room.id) return [];
   return [{ kind: 'bind', icon: ROOM_ICONS.bind, name: townNameOf(room), targetId: room.id, ...(innOf(room) ? { atInn: true } : {}) }];
 }
 
@@ -184,6 +186,7 @@ export function actionLabel(action: RoomAction): string {
     case 'travel': return action.unknownDoor ? "Travel to a room you haven't found" : `Travel to ${action.name}`;
     case 'bind': return action.atInn ? 'Stay at this inn' : 'Make this your town';
     case 'inn': return action.name;
+    case 'gate': return 'World gate';
     case 'homes': return 'Homes';
     case 'hall': return 'Look around';
     case 'waypoint': return 'Travel by waypoint';
@@ -208,6 +211,7 @@ export function actionShortLabel(action: RoomAction): string {
     case 'travel': return 'Travel';
     case 'bind': return action.atInn ? 'Stay' : 'My town';
     case 'inn': return 'Inn';
+    case 'gate': return 'Gate';
     case 'homes': return 'Homes';
     case 'hall': return 'Look';
     case 'waypoint': return 'Waypoint';

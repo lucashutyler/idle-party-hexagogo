@@ -18,7 +18,7 @@ This repo is the engine, not the world. Anyone can use it to build and run a wor
 - **Your content, no code.** Maps, monsters, items, skills, quests, dungeons, shops, cutscenes, lore, cosmetics, seasons, arenas, factions, homes, emotes and art are all data, edited in the built-in World Manager.
 - **Safe changes.** Draft, check, publish, then deploy to a running game without a restart.
 - **AI-friendly.** A built-in [MCP server](docs/architecture/mcp.md) lets AI assistants write content in a draft, then publish and deploy it. Artwork uploads go live at once.
-- **Yours to host.** One Node.js server and a folder of JSON files. No database needed.
+- **Yours to host.** One Node.js server and a folder of JSON files. No database needed. Link a few servers, and players can [visit the other worlds](docs/hosting.md#link-worlds) with their own character.
 
 A new server starts with a small sample world to play in and replace.
 

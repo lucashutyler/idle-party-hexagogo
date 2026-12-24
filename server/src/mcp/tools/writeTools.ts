@@ -169,6 +169,8 @@ const TILE_INPUT_SHAPE = {
     name: z.string().min(1).max(MAX_INN_NAME).optional().describe("Absent = the room's own name."),
   }).optional()
     .describe('Makes the room an inn, such as {open: true, name: "The Lantern"}. Players there read and post on the notice board for finding a party, which all inns share. They can also make it their town, where Return to town and town portals lead. Needs a walkable room.'),
+  worldGate: z.literal(true).optional()
+    .describe('Makes the room a world gate, such as {worldGate: true}: players there can visit the worlds this server is linked with. It names no world: links are in the server\'s settings, and without any no player sees the gate. Needs a walkable room.'),
   homePlanIds: z.array(z.string().min(1)).min(1).max(MAX_ROOM_HOME_PLANS).optional()
     .describe('Ids of homePlans entries this room has, such as ["example_attic"]. Needs a walkable room. Plans of kind \'player\' are homes, not allowed in a guild hall: the room is the address, where players live and visit, and one plan can be in several rooms. In a guild hall only plans of kind \'guild\', the floors guilds can lay there.'),
   effects: z.union([z.literal('none'), z.array(ROOM_EFFECT_SCHEMA).max(MAX_ROOM_EFFECTS)]).optional()
@@ -225,6 +227,7 @@ interface UpsertTileInput {
   transitions?: MapTransitionLink[];
   waypoint?: RoomWaypoint;
   inn?: RoomInn;
+  worldGate?: true;
   homePlanIds?: string[];
   effects?: RoomEffectsOverride;
   harvest?: HarvestOverride;
@@ -499,7 +502,7 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'upsert_tiles',
     {
-      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, inn, homePlanIds, effects, harvest, defendable, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
+      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, inn, worldGate, homePlanIds, effects, harvest, defendable, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
       inputSchema: {
         versionId: z.string(),
         tiles: z.array(z.object(TILE_INPUT_SHAPE)),

@@ -13,6 +13,8 @@ export interface ConfirmListItem {
 export interface ConfirmDialogOptions {
   title: string;
   body?: string;
+  /** Short lines that each start with a bold label. */
+  facts?: { label: string; text: string }[];
   /** What the action covers, in a list that scrolls on its own. */
   list?: ConfirmListItem[];
   /** A line of its own under the body; `danger` shows it as a warning. */
@@ -46,6 +48,11 @@ function confirmListHtml(list: readonly ConfirmListItem[] | undefined): string {
   return `<ul class="confirm-list" tabindex="0">${rows}</ul>`;
 }
 
+function confirmFactsHtml(facts: ConfirmDialogOptions['facts']): string {
+  if (!facts?.length) return '';
+  return `<ul class="confirm-facts">${facts.map(({ label, text }) => `<li><strong>${escapeHtml(label)}:</strong> ${escapeHtml(text)}</li>`).join('')}</ul>`;
+}
+
 /** Resolves true on confirm; false on cancel, the backdrop, Back or Escape. */
 export function confirmDialog(opts: ConfirmDialogOptions): Promise<boolean> {
   return new Promise((resolve) => {
@@ -55,6 +62,7 @@ export function confirmDialog(opts: ConfirmDialogOptions): Promise<boolean> {
       <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-label="${escapeHtml(opts.title)}">
         <div class="confirm-title">${escapeHtml(opts.title)}</div>
         ${opts.body ? `<div class="confirm-body">${escapeHtml(opts.body)}</div>` : ''}
+        ${confirmFactsHtml(opts.facts)}
         ${confirmListHtml(opts.list)}
         ${confirmNoteHtml(opts.note)}
         <div class="confirm-actions">

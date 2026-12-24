@@ -874,6 +874,10 @@ const sharedComponents = {
             name: { type: 'string', maxLength: MAX_INN_NAME, description: "The inn's name. Absent = the room's own name.", example: 'The Lantern' },
           },
         },
+        worldGate: {
+          type: 'boolean', enum: [true],
+          description: 'Makes the room a world gate: players there can visit the worlds this server is linked with. Without links in its settings no player sees it. Needs a walkable room. Absent = no gate.',
+        },
         homePlanIds: {
           type: 'array', minItems: 1, maxItems: MAX_ROOM_HOME_PLANS, items: { type: 'string' },
           description: "Homes players can move into here, or in a guild hall (plans of kind 'guild' only) the floors guilds can lay. Needs a walkable room. Absent = none.",

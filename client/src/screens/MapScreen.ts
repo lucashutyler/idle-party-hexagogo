@@ -55,6 +55,7 @@ import type { MapSearch } from '../ui/MapSearch';
 import type { WorldView } from '../ui/WorldView';
 import { closeHallFloor, openHallFloor } from '../ui/openHallFloor';
 import { closeHomes, openHomes } from '../ui/openHomes';
+import type { GateWindow } from '../ui/GateWindow';
 import type { InnWindow } from '../ui/InnWindow';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
 import { metMonsterNames } from '../ui/metMonsters';
@@ -136,6 +137,7 @@ export class MapScreen implements Screen {
   private mapSearch?: MapSearch;
   private waypointList?: WaypointList;
   private innWindow?: InnWindow;
+  private gateWindow?: GateWindow;
   private codexAskedAt: number | null = null;
   private unsubscribeCodex?: () => void;
   private unsubscribeGuildRooms?: () => void;
@@ -511,6 +513,7 @@ export class MapScreen implements Screen {
     this.mapSearch?.close();
     this.waypointList?.close();
     this.innWindow?.close();
+    this.gateWindow?.close();
     closeHomes();
     closeHallFloor();
     if (this.viewBanner) release(this.viewBanner);
@@ -1255,6 +1258,7 @@ export class MapScreen implements Screen {
       case 'travel': void this.travelThrough(action, false); break;
       case 'bind': this.bindHere(action.targetId); break;
       case 'inn': void this.openInn(); break;
+      case 'gate': void this.openGate(); break;
       case 'homes': void openHomes(this.gameClient, { showRoom: roomId => this.openRoom(roomId) }); break;
       case 'hall': {
         const guildId = this.gameClient.lastState?.guildHall?.guildId;
@@ -1276,6 +1280,18 @@ export class MapScreen implements Screen {
       this.innWindow ??= new loaded.InnWindow(this.gameClient, this.worldCache, (username, anchor) => { this.onUserClickCallback?.(username, anchor); });
     }
     if (this.active) this.innWindow.open();
+  }
+
+  private async openGate(): Promise<void> {
+    if (!this.gateWindow) {
+      const loaded = await import('../ui/GateWindow').catch(() => null);
+      if (!loaded) {
+        this.showMoveToast(OFFLINE_NOTICE);
+        return;
+      }
+      this.gateWindow ??= new loaded.GateWindow(this.gameClient, this.worldCache);
+    }
+    if (this.active) this.gateWindow.open();
   }
 
   private async openWaypoints(): Promise<void> {

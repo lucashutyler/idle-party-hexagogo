@@ -1103,7 +1103,7 @@ export class PlayerSession {
    * Get all world tiles with zone display names populated.
    * Client determines fog of war rendering using state.unlocked.
    */
-  getWorldData(): {
+  getWorldData({ worldGates = false }: { worldGates?: boolean } = {}): {
     startTile: { col: number; row: number };
     defaultMapId: string;
     maps: WorldMapMeta[];
@@ -1121,10 +1121,11 @@ export class PlayerSession {
       startTile: world.startTile,
       defaultMapId: world.defaultMapId,
       maps: world.maps,
-      tiles: world.tiles.map(({ defendable: _secret, ...wt }) => {
+      tiles: world.tiles.map(({ defendable: _secret, worldGate, ...wt }) => {
         const zone = getZone(wt.zone, allZones);
         return {
           ...withoutHarvestLoot(wt),
+          ...(worldGate && worldGates ? { worldGate } : {}),
           zoneName: zone?.displayName ?? wt.zone,
           noXp: noXp.has(wt.id) ? true : undefined,
           levels: levels.rooms.get(wt.id),

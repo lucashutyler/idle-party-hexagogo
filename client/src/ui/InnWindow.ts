@@ -11,6 +11,7 @@ import { showMapToast } from './MapToast';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { partyInviteProblem, requestJoinWithConfirm } from './partyInviteActions';
 import { deferWhilePressed, setHtml } from './render';
+import { guestOff } from './visiting';
 
 const ANSWER_TIMEOUT_MS = 8000;
 const NO_ANSWER = 'The board didn\'t answer. Try Refresh.';
@@ -341,7 +342,7 @@ export class InnWindow {
     }
     if (!canPost) return '<p class="inn-note">Only your party\'s owner or leaders can put up its notice.</p>';
     return `<p class="inn-note">Looking for a party, or for more players? A notice stays up for 3 days, and players at every inn see it.</p>
-      <button type="button" class="social-action-btn add-friend inn-write" data-inn="write">Put up a notice</button>`;
+      <button type="button" class="social-action-btn add-friend inn-write" data-inn="write"${guestOff('inn')}>Put up a notice</button>`;
   }
 
   private emptyText(): string {

@@ -998,6 +998,11 @@ export class PlayerManager {
     this.market.takeDownAll(username);
   }
 
+  /** Something `endDeals` would end. */
+  hasOpenDeals(username: string): boolean {
+    return this.trades.getPlayerTrades(username).length > 0 || this.market.system.listedBy(username).length > 0;
+  }
+
   /** What every new session needs, wherever it comes from. */
   private addSession(session: PlayerSession, claimedGiftIds: readonly string[] = []): void {
     const { username } = session;

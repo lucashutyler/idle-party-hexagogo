@@ -82,6 +82,7 @@ import { GameRulesTab } from './tabs/GameRulesTab';
 import { CutscenesTab } from './tabs/CutscenesTab';
 import { LoreTab } from './tabs/LoreTab';
 import { ThemesTab } from './tabs/ThemesTab';
+import { WorldsTab } from './tabs/WorldsTab';
 import { CosmeticsTab } from './tabs/CosmeticsTab';
 import { SeasonsTab } from './tabs/SeasonsTab';
 import { ArenasTab } from './tabs/ArenasTab';
@@ -142,6 +143,7 @@ export class AdminApp implements AdminContext {
     'cutscenes':  new CutscenesTab(),
     'lore':       new LoreTab(),
     'themes':     new ThemesTab(),
+    'worlds':     new WorldsTab(),
     'cosmetics':  new CosmeticsTab(),
     'seasons':    new SeasonsTab(),
     'arenas':     new ArenasTab(),

@@ -33,6 +33,7 @@ import { openRedeemCode } from '../ui/RedeemCodeWindow';
 import { noteScreenOpened } from '../ui/screenOpened';
 import { changeLocale, currentLocale, localeChoices, t, tHtml } from '../i18n';
 import type { TextKey } from '../i18n/format';
+import { markGuestOff } from '../ui/visiting';
 
 function settingsRow(id: string, glyph: string, title: string, sub: string, extraClass = '', attrs = ''): string {
   return `
@@ -119,7 +120,7 @@ export class SettingsScreen implements Screen {
   private onOpenLeaderboard?: () => void;
   private arena?: { exists: () => boolean; open: () => void };
 
-  constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false, private hasInn: () => boolean = () => false, private hasHomes: () => boolean = () => false) {
+  constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false, private hasInn: () => boolean = () => false, private hasHomes: () => boolean = () => false, private hasWorldGate: () => boolean = () => false) {
     const el = document.getElementById(containerId);
     if (!el) throw new Error(`Screen container #${containerId} not found`);
     this.container = el;
@@ -182,13 +183,18 @@ export class SettingsScreen implements Screen {
     this.onOpenLeaderboard = open;
   }
 
+  /** A guest's own world keeps what is tied to an account. */
+  setVisiting(): void {
+    markGuestOff(this.container.querySelector('#btn-redeem-code'), 'gift');
+  }
+
   setArena(arena: { exists: () => boolean; open: () => void }): void {
     this.arena = arena;
   }
 
   openHelp(): void {
     if (this.helpOverlay) bringToFront(this.helpOverlay);
-    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(helpTopics(this.hasDice(), this.hasInn(), this.hasHomes())), () => this.closeHelp(), 'help');
+    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(helpTopics(this.hasDice(), this.hasInn(), this.hasHomes(), this.hasWorldGate())), () => this.closeHelp(), 'help');
     noteScreenOpened('help');
   }
 

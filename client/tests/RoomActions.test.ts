@@ -222,6 +222,13 @@ it('offers homes only in a room that has some', () => {
   expect(getRoomActions({ homePlanIds: [] }, lookups)).toEqual([]);
 });
 
+it('a world gate goes by one name everywhere', () => {
+  const lookups = { getNpc: () => undefined, getShop: () => undefined, getDungeon: () => undefined, getTileByGuid: () => undefined, getMaps: () => [] };
+  const [gate] = getRoomActions({ worldGate: true }, lookups);
+  expect(gate).toMatchObject({ kind: 'gate', icon: '🌐' });
+  expect([actionLabel(gate), actionShortLabel(gate)]).toEqual(['World gate', 'Gate']);
+});
+
 describe('inns', () => {
   const lookups = { getNpc: () => undefined, getShop: () => undefined, getDungeon: () => undefined, getTileByGuid: () => undefined, getMaps: () => [] };
 

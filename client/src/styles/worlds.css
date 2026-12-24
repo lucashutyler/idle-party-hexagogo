@@ -1,0 +1,179 @@
+/* Travel between worlds: the gate's window, the bar on a visit, and the pages shown while nobody can play here. */
+.gate-modal .player-options-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gate-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.gate-note {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.gate-worlds .social-action-btn {
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gate-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gate-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  overflow-wrap: anywhere;
+}
+.gate-row-name {
+  font-weight: 800;
+}
+.gate-row-status {
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.confirm-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.confirm-facts strong {
+  color: var(--text-1);
+}
+
+:root[data-visiting]:not([data-view-only]) {
+  --safe-top: var(--visiting-bar-height, calc(44px + env(safe-area-inset-top, 0px)));
+}
+.visiting-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 99999;
+  box-sizing: border-box;
+  min-height: calc(44px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) var(--safe-right) 0 calc(12px + var(--safe-left));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #123c5a;
+  color: #fff;
+  font: 700 14px/1.2 var(--font-body);
+}
+.visiting-bar-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.visiting-bar-long {
+  font-size: 12px;
+}
+.visiting-bar button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.visiting-bar button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -4px;
+}
+:root[data-view-only] .visiting-bar { display: none; }
+
+[data-guest-off] {
+  opacity: 0.55;
+}
+
+.offline-content.world-screen {
+  overflow: hidden auto;
+  justify-content: safe center;
+}
+.world-screen-icon {
+  font-size: 56px;
+  line-height: 1;
+}
+.world-screen-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 420px;
+}
+.world-screen :is(.offline-title, .offline-status) {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.world-screen-body .offline-title {
+  color: var(--text-1);
+}
+.world-screen-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.world-screen-actions button {
+  width: 100%;
+  max-width: 320px;
+  min-height: 48px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.world-screen-actions button[aria-disabled="true"] {
+  opacity: 0.6;
+}
+.world-screen-link {
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: 700 var(--fs-sm)/1.3 var(--font-body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.world-screen-note {
+  max-width: 420px;
+  min-height: 1.4em;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text-1);
+}

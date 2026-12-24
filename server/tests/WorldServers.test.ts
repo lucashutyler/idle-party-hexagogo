@@ -82,7 +82,7 @@ describe('two servers', () => {
     expect(url).toMatch(new RegExp(`^${west.url}/visit#`));
     await until('the old socket to close', () => browser.closedWith !== undefined);
     expect(browser.closedWith).toBe(4011);
-    expect((await browser.fetch(east, '/auth/session')).body).toMatchObject({ username: 'Ann', away: { worldName: 'Westmarch' } });
+    expect((await browser.fetch(east, '/auth/session')).body).toMatchObject({ username: 'Ann', away: { worldName: 'Westmarch', homeName: 'Eastwatch' } });
     await browser.open(east);
     await until('home to turn the socket away', () => browser.closedWith === 4011);
 
@@ -90,7 +90,7 @@ describe('two servers', () => {
     expect(await browser.fetch(west, '/auth/visit', { pass, enter: false })).toMatchObject({ status: 200, body: { username: 'Ann.east', homeName: 'Eastwatch', worldName: 'Westmarch' } });
     expect((await browser.fetch(west, '/auth/visit', { pass, enter: true })).status).toBe(200);
     expect((await new Browser().fetch(west, '/auth/visit', { pass, enter: true })).status).toBe(410);
-    expect((await browser.fetch(west, '/auth/session')).body).toEqual({ authenticated: true, username: 'Ann.east', visiting: { homeName: 'Eastwatch', homeUrl: east.url } });
+    expect((await browser.fetch(west, '/auth/session')).body).toEqual({ authenticated: true, username: 'Ann.east', visiting: { homeName: 'Eastwatch', homeUrl: east.url, worldName: 'Westmarch' } });
 
     await browser.open(west);
     const state = await browser.next('state');

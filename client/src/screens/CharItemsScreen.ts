@@ -67,6 +67,7 @@ import { deferWhilePressed, setHtml } from '../ui/render';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { pausedLimit } from '../ui/QuestLogModel';
 import { xpGaugeLines, xpSinceLine } from '../ui/XpGaugeText';
+import { guestOff } from '../ui/visiting';
 
 /** First row of the gear grid. */
 const LEFT_SLOTS: EquipSlot[] = ['head', 'shoulders', 'chest', 'gloves', 'foot', 'mainhand'];
@@ -362,7 +363,7 @@ export class CharItemsScreen implements Screen {
             <div class="items-search-sort">
               <div class="hero-inv-head">
                 <div class="items-section-label">Inventory <span class="items-section-count"></span></div>
-                <button type="button" class="social-action-btn hero-market-btn">Market</button>
+                <button type="button" class="social-action-btn hero-market-btn"${guestOff('market')}>Market</button>
               </div>
               <input type="text" class="items-search-input" placeholder="Search..." aria-label="Search items" enterkeyhint="search" />
               <select class="items-sort-select" aria-label="Sort items">
@@ -1646,7 +1647,7 @@ export class CharItemsScreen implements Screen {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
         actionsHtml += `<button class="popup-action-sell" data-item="${escapeHtml(itemId)}">${this.sellLabel(def)}</button>`;
-        if (count > 0) actionsHtml += '<button class="popup-action-market">Sell on Market</button>';
+        if (count > 0) actionsHtml += `<button class="popup-action-market"${guestOff('market')}>Sell on Market</button>`;
         if (count > 0 && canSalvage(def, this.itemDefs)) actionsHtml += '<button class="popup-action-salvage">Salvage</button>';
         actionsHtml += `<button class="popup-action-destroy danger" data-item="${escapeHtml(itemId)}" data-max="${count}">Destroy</button>`;
       }

@@ -1,4 +1,4 @@
-import type { FriendInviteLookup } from '@idle-party-rpg/shared';
+import type { AwayInfo, FriendInviteLookup, VisitingInfo } from '@idle-party-rpg/shared';
 
 const API_BASE = '/auth';
 
@@ -7,6 +7,10 @@ export interface SessionInfo {
   email?: string;
   username?: string | null;
   deactivated?: boolean;
+  /** A guest from another world, without an account here. */
+  visiting?: VisitingInfo;
+  /** The player's character is in another world. */
+  away?: AwayInfo;
 }
 
 export interface LoginResult {

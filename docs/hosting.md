@@ -79,6 +79,7 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `DISCORD_MESSAGES_PER_DAY` | The most Discord messages sent in 24 hours, to all players together (default: 1000). `0` turns Discord off. The weekly summary uses at most half of it | No |
 | `ADMIN_EMAILS` | Comma-separated emails that are automatically **super admins** — the bootstrap set for the World Manager. Super admins grant `admin`/`superadmin` to everyone else from the dashboard. | Yes |
 | `CONTENT_LINK_NAME`, `CONTENT_LINK_URL`, `CONTENT_LINK_TOKEN` | Another server to bring content versions from (see [Move content between servers](#move-content-between-servers)) | No |
+| `WORLD_ID`, `SERVER_NAME`, `WORLD_LINKS`, `WORLD_GUEST_LIMIT` | Other worlds that players can visit (see [Link worlds](#link-worlds)) | No |
 | `INVITE_ONLY` | `true` restricts sign-in to admins, the admin-managed invite list and new players with a player's invite link | No |
 
 ### Limit on players
@@ -86,6 +87,21 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 A world takes in new players until 1000 characters are online or were played in the last 30 days. After that, new players need an invite link from a player, or their address on the invite list. Everyone who has a character can still sign in.
 
 This applies from the first start. To change either number, or have no limit, sign in as a super admin and open **New players** in the World Manager; no restart is needed. If your world may already be near 1000 active players, look there right after updating.
+
+### Link worlds
+
+Players can visit another of your servers with their own character and come back with what they earned there.
+
+**Only link worlds you run yourself.** A linked world is trusted with its guests' progress: whatever it sends back is what the player has.
+
+1. Give each server a host name of its own, over https, and a clock that is set by itself (NTP): calls with a time that is off by minutes are refused.
+2. In each `.env`, set `WORLD_ID` (1 to 8 lowercase letters or digits, never to be changed), `SERVER_NAME` and `WORLD_LINKS`, a JSON list with the other world's `id`, `name`, `url` and a `secret` of at least 32 characters that is the same on both sides. `WORLD_GUEST_LIMIT` is how many guests may be there at a time (default: 100). Restart both.
+3. Put the same content version on both, with **World gate** ticked for at least one room in the Map Editor.
+4. Look at **Worlds** in the World Manager. It says "Open", or what is in the way.
+
+- **New content**: deploy the same version to both worlds, then look at the Worlds page. While they differ nobody can travel, and after a day guests are sent home.
+- **Backups**: never delete or restore `data/world-visits` apart from the player files. Together they say in which world a character is, and a mix from two moments could lose one or make a second.
+- **Deleting an account** also means deleting `Name.<id>.json` on the linked worlds, for example `Ann.east.json`.
 
 ### Notification emails, push and Discord
 

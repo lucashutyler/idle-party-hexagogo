@@ -363,6 +363,11 @@ export class WorldCache {
     });
   }
 
+  /** Only on a server with linked worlds: others send no gates. */
+  hasWorldGate(): boolean {
+    return [...this.tilesByGuid.values()].some(room => room.worldGate);
+  }
+
   hasGuildHall(): boolean {
     return [...this.tilesByGuid.values()].some(room => this.tileTypeDefs.get(room.type)?.guildHall);
   }

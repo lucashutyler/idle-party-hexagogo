@@ -64,6 +64,6 @@ jobs:
           name: browser-test-results-${{ matrix.screen }}
           path: |
             e2e/.results
-            e2e/.run/*/game.log
+            e2e/.run/*/*.log
           include-hidden-files: true
           retention-days: 7

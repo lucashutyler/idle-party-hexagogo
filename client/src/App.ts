@@ -2,7 +2,8 @@ import type { CodexCutscene } from '@idle-party-rpg/shared';
 import { GameClient } from './network/GameClient';
 import { WorldCache } from './network/WorldCache';
 import { getSession, loginWithEmail, logout, lookUpInvite, verifyToken, setUsername } from './network/AuthClient';
-import type { LoginStatusResult } from './network/AuthClient';
+import type { LoginStatusResult, SessionInfo } from './network/AuthClient';
+import { forgetHome, openWorld, rememberHome, takePass } from './network/worldVisits';
 import { startActivityTracking } from './network/ActivityTracker';
 import { EmailSignIn } from './network/EmailSignIn';
 import { captureInviteCode, forgetInviteCode, openedInvite, openedInviteAnswer, pendingInviteCode } from './network/pendingInvite';
@@ -21,6 +22,8 @@ import { SocialScreen } from './screens/SocialScreen';
 import { CraftingScreen } from './screens/CraftingScreen';
 import { ClassSelectScreen } from './screens/ClassSelectScreen';
 import { SuspensionScreen } from './screens/SuspensionScreen';
+import { AwayScreen } from './screens/AwayScreen';
+import { VisitScreen } from './screens/VisitScreen';
 import { BottomNav } from './ui/BottomNav';
 import type { NavTabConfig } from './ui/BottomNav';
 import { UtilityStrip } from './ui/UtilityStrip';
@@ -33,6 +36,7 @@ import { PersistentXpBar } from './ui/PersistentXpBar';
 import { TitleFlasher } from './ui/TitleFlasher';
 import { loadServerInfo, showTestServer } from './ui/testServer';
 import { TopHud } from './ui/TopHud';
+import { installGuestGuard, setVisitingFrom, showVisitingBar } from './ui/visiting';
 import { VIEW_ONLY_TABS_HIDDEN, ViewBanner, lockPageForViewing, viewIdFromAddress } from './ui/viewOnly';
 import { NotificationCenter } from './ui/NotificationCenter';
 import { pushTargets } from './network/PushTargets';
@@ -94,6 +98,10 @@ export class App {
   private usernameScreen!: UsernameScreen;
   private offlineScreen!: OfflineScreen;
   private suspensionScreen!: SuspensionScreen;
+  private awayScreen!: AwayScreen;
+  private visitScreen!: VisitScreen;
+  /** Set for a guest from another world. */
+  private visiting: SessionInfo['visiting'];
   private navEl!: HTMLElement;
   private xpBarEl!: HTMLElement;
   private stripEl!: HTMLElement;
@@ -171,6 +179,18 @@ export class App {
     this.suspensionScreen = new SuspensionScreen('screen-suspended');
     this.screenManager.register('suspended', document.getElementById('screen-suspended')!, this.suspensionScreen);
 
+    this.awayScreen = new AwayScreen('screen-away', {
+      home: () => window.location.replace('/'),
+      signOut: () => { void this.signOutAway(); },
+    });
+    this.screenManager.register('away', document.getElementById('screen-away')!, this.awayScreen);
+
+    this.visitScreen = new VisitScreen('screen-visit', {
+      entered: () => window.location.replace('/'),
+      signIn: () => { void this.showLogin(); },
+    });
+    this.screenManager.register('visit', document.getElementById('screen-visit')!, this.visitScreen);
+
     // Verify screen (magic link landing)
     this.verifyScreen = new VerifyScreen('screen-verify', (token) => {
       this.handleVerify(token);
@@ -220,6 +240,16 @@ export class App {
       return;
     }
 
+    if (window.location.pathname === '/visit') {
+      const pass = takePass();
+      if (pass) {
+        this.screenManager.switchTo('visit');
+        await this.visitScreen.arrive(pass);
+        return;
+      }
+      history.replaceState(null, '', '/');
+    }
+
     if (this.viewId) {
       lockPageForViewing();
     } else {
@@ -235,6 +265,11 @@ export class App {
         this.showSuspensionScreen(session.email);
         return;
       }
+      if (session.away) {
+        this.showAway(session);
+        return;
+      }
+      this.visiting = session.visiting;
       if (session.authenticated && session.username) {
         // Already fully logged in — connect WS and enter game
         await this.connectAndEnterGame();
@@ -243,13 +278,47 @@ export class App {
         this.screenManager.switchTo('username');
       } else {
         // Not authenticated — show login
-        this.screenManager.switchTo('login');
-        await this.showOpenedInvite();
+        await this.showSignInOrWayHome();
       }
     } catch {
       // Server unreachable
       this.screenManager.switchTo(this.viewId ? 'offline' : 'login');
     }
+  }
+
+  private async showLogin(): Promise<void> {
+    history.replaceState(null, '', '/');
+    this.screenManager.switchTo('login');
+    await this.showOpenedInvite();
+  }
+
+  /** Somebody who came as a guest and is signed out here most likely wants to go back to their own world. */
+  private async showSignInOrWayHome(): Promise<void> {
+    if (pendingInviteCode() === undefined && this.visitScreen.offerWayHome()) this.screenManager.switchTo('visit');
+    else await this.showLogin();
+  }
+
+  private showAway(session: SessionInfo | null): void {
+    this.awayScreen.setPlayer({ username: session?.username ?? '', worldName: session?.away?.worldName ?? '', homeName: session?.away?.homeName ?? '' });
+    this.leaveShell();
+    this.screenManager.switchTo('away');
+  }
+
+  private async signOutAway(): Promise<void> {
+    await logout().catch(() => { /* the page says so when it comes back */ });
+    window.location.replace('/');
+  }
+
+  /** This page's character is in another world now, or back in its own. */
+  private async onAway({ url, asked }: { url?: string; asked: boolean }): Promise<void> {
+    dismissModals();
+    if (this.visiting) {
+      if (!openWorld(url ?? this.visiting.homeUrl)) window.location.replace('/');
+      return;
+    }
+    this.showAway(await getSession().catch(() => null));
+    // Only the page that asked: the address lets one browser tab in.
+    if (asked) openWorld(url);
   }
 
   /** On the sign-in screen: who the opened invite link is from. */
@@ -426,11 +495,17 @@ export class App {
     this.gameClient.onSuspension(() => {
       this.showSuspensionScreen();
     });
+    let isAway = false;
+    this.gameClient.onAway((trip) => {
+      isAway = true;
+      void this.onAway(trip);
+    });
 
     // Connect WS first (creates PlayerSession server-side), then load world data
     // (world endpoint requires the player session to exist)
     const connectResult = await this.gameClient.connect();
 
+    if (isAway) return;
     if (!connectResult.success) {
       if (connectResult.error === CONNECTION_ERROR) {
         this.screenManager.switchTo('offline');
@@ -471,9 +546,14 @@ export class App {
     try {
       const session = await getSession();
       if (!session.authenticated || !session.username) {
-        this.screenManager.switchTo('login');
+        await this.showSignInOrWayHome();
         return;
       }
+      if (session.away) {
+        this.showAway(session);
+        return;
+      }
+      this.visiting = session.visiting;
 
       await this.connectAndEnterGame();
     } catch {
@@ -486,6 +566,12 @@ export class App {
       localStorage.setItem('suspendedEmail', email);
     }
     this.suspensionScreen.setEmail(email ?? localStorage.getItem('suspendedEmail') ?? '');
+    this.leaveShell();
+    this.screenManager.switchTo('suspended');
+  }
+
+  /** Puts everything around the screens away. The page loads again before a game can start on it. */
+  private leaveShell(): void {
     this.navEl.style.display = 'none';
     this.stripEl.style.display = 'none';
     this.topHudEl.style.display = 'none';
@@ -500,7 +586,6 @@ export class App {
     this.removeShellListeners = undefined;
     this.cancelPrebuild?.();
     initNavigation(null);
-    this.screenManager.switchTo('suspended');
   }
 
   private async updateTheme(): Promise<void> {
@@ -511,14 +596,24 @@ export class App {
   private enterGame(): void {
     const viewing = this.viewId !== null;
     RETIRED_STORAGE_KEYS.forEach(key => localStorage.removeItem(key));
+    setVisitingFrom(this.gameClient.lastState?.visiting?.homeName);
+    if (this.visiting) {
+      rememberHome(this.visiting);
+      showVisitingBar(this.gameClient, this.visiting);
+      // What the window at a gate asks for is answered there.
+      this.gameClient.onServerError((message, code) => { if (code === 'world_refused') showMapToast(document.body, message); });
+    } else if (!viewing) {
+      forgetHome();
+    }
 
     const combatScreen = new CombatScreen('screen-combat', this.gameClient, this.worldCache);
     const mapScreen = new MapScreen('screen-map', this.gameClient, this.worldCache);
     const charItemsScreen = new CharItemsScreen('screen-items', this.gameClient, this.worldCache);
     const socialScreen = new SocialScreen('screen-social', this.gameClient, this.worldCache);
     const craftingScreen = new CraftingScreen('screen-craft', this.gameClient, this.worldCache);
-    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn(), () => this.worldCache.hasFoundHomes());
+    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn(), () => this.worldCache.hasFoundHomes(), () => this.worldCache.hasWorldGate());
 
+    settingsScreen.setVisiting();
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
     settingsScreen.setArena({ exists: () => this.worldCache.hasArenas(), open: () => socialScreen.openArena() });
 
@@ -730,6 +825,7 @@ export class App {
         onScreenOpened(null);
         screenSteps.destroy();
       },
+      installGuestGuard(),
       installNavDelegate(),
       installCodexDelegate((target) => {
         noteScreenOpened('codex');

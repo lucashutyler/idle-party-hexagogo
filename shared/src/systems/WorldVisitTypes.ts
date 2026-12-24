@@ -21,6 +21,7 @@ export const GUEST_REFUSALS = {
   invite: 'Send invite links from {home}.',
   theme: 'Send in themes from {home}.',
   class: 'Your class is set in {home}.',
+  gift: 'Use gift codes in {home}.',
   push: 'Notifications on this device come from {home}.',
   world: 'Return to {home} first.',
 } as const satisfies Record<string, string>;
@@ -36,6 +37,20 @@ export interface VisitingState {
   homeName: string;
   /** The two worlds no longer match, so the guest goes home within a day. */
   endsSoon?: true;
+}
+
+/** What `GET /auth/session` tells a guest's browser. */
+export interface VisitingInfo {
+  homeName: string;
+  /** Empty once the link is gone. */
+  homeUrl: string;
+  worldName: string;
+}
+
+/** What `GET /auth/session` tells a player whose character is in another world. */
+export interface AwayInfo {
+  worldName: string;
+  homeName: string;
 }
 
 export interface WorldRow {
@@ -58,6 +73,8 @@ export interface AwayStatus {
   canAbandon: boolean;
   /** How old the character would then be (epoch ms). */
   copyFrom: number;
+  /** There is no later copy than the character as it left. */
+  isAsLeft?: true;
   /** As of the last answer to a call back. */
   inDungeon?: true;
 }
@@ -82,6 +99,8 @@ export type ClientWorldMessage = ClientRequestWorldsMessage | ClientVisitWorldMe
 export interface ServerWorldsMessage {
   type: 'worlds';
   worlds: WorldRow[];
+  /** The player has trades or Market items open, which come back before a trip. */
+  hasDeals?: true;
 }
 
 /** The character is in another world now: open this address there. The socket closes with {@link WS_CLOSE_AWAY} after it. */

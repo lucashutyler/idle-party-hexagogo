@@ -79,7 +79,7 @@ describe('Help in Settings', () => {
     row.click();
     const sheet = document.querySelector('.help-modal')!;
     expect(sheet.getAttribute('aria-label')).toBe('Help');
-    expect(sheet.querySelectorAll('details.help-topic')).toHaveLength(HELP_TOPICS.length - 3);
+    expect(sheet.querySelectorAll('details.help-topic')).toHaveLength(HELP_TOPICS.length - 4);
     expect(opened).toHaveBeenCalledWith('help');
   });
 
@@ -91,8 +91,9 @@ describe('Help in Settings', () => {
     hasDice = true;
     mount().openHelp();
     expect(document.querySelector('[data-topic="dice"]')).not.toBeNull();
-    expect(helpTopics(true, true, true)).toEqual(HELP_TOPICS);
-    expect(helpTopics(true, true, false).some(({ id }) => id === 'homes')).toBe(false);
+    expect(helpTopics(true, true, true, true)).toEqual(HELP_TOPICS);
+    expect(helpTopics(true, true, false, true).some(({ id }) => id === 'homes')).toBe(false);
+    expect(helpTopics(true, true, true, false).some(({ id }) => id === 'worlds')).toBe(false);
   });
 
   it('has the inn topic only once the player has found one', () => {

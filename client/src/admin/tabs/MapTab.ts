@@ -1153,6 +1153,7 @@ export class MapTab implements Tab {
       glyph(layer, text, dx, dy);
     };
     spareGlyph('inns', def.inn ? ROOM_ICONS.inn : null);
+    spareGlyph('worldGates', def.worldGate ? ROOM_ICONS.gate : null);
     spareGlyph('homes', hasHomes(def, content?.tileTypes?.[def.type]) ? ROOM_ICONS.homes : null);
     spareGlyph('harvest', def.harvest === 'none' ? '🚫' : def.harvest && (def.harvest.icon ?? ROOM_ICONS.harvest));
   }
@@ -1392,6 +1393,11 @@ export class MapTab implements Tab {
           <input type="text" id="sidebar-inn-name" maxlength="${MAX_INN_NAME}" value="${escapeHtml(tile.inn?.name ?? '')}"${disabled}>
         </label>
         <div class="admin-form-hint">Inns share a notice board for finding a party. Players can also make one their town, where Return to town and town portals lead.</div>
+        <label class="admin-form-checkbox">
+          <input type="checkbox" id="sidebar-world-gate" ${tile.worldGate ? 'checked' : ''}${disabled}>
+          World gate
+        </label>
+        <div class="admin-form-hint">Players can visit linked worlds from here. Needs linked worlds in this server's settings.</div>
         <fieldset class="admin-form-fieldset" id="sidebar-homes">
           <legend>${isHall ? 'Floors for the guild hall' : 'Homes'}</legend>
           ${homePlans.length > 0 ? homePlans.map(plan => `<label class="admin-form-checkbox">
@@ -1489,6 +1495,13 @@ export class MapTab implements Tab {
     };
     innCheck?.addEventListener('change', applyInn);
     innName?.addEventListener('input', applyInn);
+    document.getElementById('sidebar-world-gate')?.addEventListener('change', (e) => {
+      if (!this.selectedTile) return;
+      if ((e.target as HTMLInputElement).checked) this.selectedTile.worldGate = true;
+      else delete this.selectedTile.worldGate;
+      this.scheduleSave(ctx);
+      this.draw(ctx);
+    });
     const homes = document.getElementById('sidebar-homes');
     homes?.addEventListener('change', () => {
       if (!this.selectedTile) return;

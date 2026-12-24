@@ -150,6 +150,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'worlds',
+    title: 'Other worlds',
+    body: [
+      'A globe on the Map marks a world gate. Stand in its room and choose World gate to visit another world and play with the people there. You travel alone: level, gear, gold and crafting come with you, both ways. Party, hires, quests, friends, guild and mail stay behind.',
+      'As a guest you can\'t trade, send gifts or join a guild, and what you earn doesn\'t count for your own guild or season. Places that need standing with a faction may be shut to you. Guild chat at home isn\'t kept for you meanwhile, but gifts are.',
+      'Choose Return at the top of the screen to go back. After 7 days without playing you are sent back with everything you have.',
+    ],
+  },
+  {
     id: 'guilds',
     title: 'Guilds',
     body: [
@@ -265,9 +274,9 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
-/** Topics for this world: dice are only mentioned where a shop has a table, and inns and homes once the player has found one. */
-export function helpTopics(hasDice: boolean, hasInn: boolean, hasHomes: boolean): readonly HelpTopic[] {
-  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn) && (id !== 'homes' || hasHomes));
+/** Topics for this world: dice are only mentioned where a shop has a table, inns and homes once the player has found one, and other worlds where a gate leads to some. */
+export function helpTopics(hasDice: boolean, hasInn: boolean, hasHomes: boolean, hasWorldGate: boolean): readonly HelpTopic[] {
+  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn) && (id !== 'homes' || hasHomes) && (id !== 'worlds' || hasWorldGate));
 }
 
 /** One closed-by-default section per topic; the first starts open. */

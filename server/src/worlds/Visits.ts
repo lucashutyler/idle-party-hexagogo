@@ -1,6 +1,7 @@
 import { GAME_VERSION, isGuestName } from '@idle-party-rpg/shared';
 import type { VisitingState } from '@idle-party-rpg/shared';
 import { z } from 'zod';
+import { CONTENT_SECTION_LABELS } from '../game/ContentSections.js';
 import type { ContentSection } from '../game/ContentSections.js';
 import { MCP_SCHEMA_VERSION } from '../mcp/schemaVersion.js';
 import { AwayTrips } from './AwayTrips.js';
@@ -280,9 +281,10 @@ export class Visits {
         const last = links.lastStatus(id);
         const silentSince = links.silentSince(id);
         const differsSince = this.records.differsSince[id];
+        const state = last && this.compare(last.status);
         return {
           id, name, url,
-          ...(last ? { ...this.compare(last.status), lastContactAt: last.at, playersOnline: last.status.playersOnline, full: last.status.full } : { state: silentSince === undefined ? 'checking' : 'silent' }),
+          ...(last ? { ...state, ...(state?.state === 'other_content' ? { differing: state.sections.map(section => CONTENT_SECTION_LABELS[section]) } : {}), lastContactAt: last.at, playersOnline: last.status.playersOnline, full: last.status.full } : { state: silentSince === undefined ? 'checking' : 'silent' }),
           ...(silentSince !== undefined ? { silentSince } : {}),
           ...(differsSince !== undefined ? { differsSince } : {}),
           guests: this.records.guests.filter(visit => visit.worldId === id && visit.state !== 'ended').length,

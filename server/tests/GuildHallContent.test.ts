@@ -91,7 +91,7 @@ describe('through the MCP server', () => {
     const broken = await snapshot();
     const hall = broken.world.tiles.find(t => t.col === SPOT.col && t.row === SPOT.row)!;
     expect((await problems()).filter(p => p.includes('guild hall'))).toEqual([]);
-    Object.assign(hall, { shopId: 's', npcId: 'n', dungeonId: 'd', waypoint: { name: 'W' }, inn: { open: true }, defendable: true, harvest: { loot: [] } });
+    Object.assign(hall, { shopId: 's', npcId: 'n', dungeonId: 'd', waypoint: { name: 'W' }, inn: { open: true }, worldGate: true, defendable: true, harvest: { loot: [] } });
     const { id: _id, ...second } = hall;
     broken.world.maps.push({ id: 'annex', name: 'Annex', startTile: { col: 0, row: 0 } });
     broken.world.tiles.push({ ...second, id: 'annex-hall', mapId: 'annex', col: 0, row: 0 });
@@ -99,7 +99,7 @@ describe('through the MCP server', () => {
     await server.loop.versionStore.saveSnapshot(versionId, broken);
     const found = (await problems()).filter(p => p.includes('is a guild hall')).join('\n');
     expect((await problems()).join('\n')).toMatch(/Warden.*which is a guild hall/i);
-    for (const what of ['have a harvest node', "be its map's start room", 'have a shop', 'have an NPC', 'be a dungeon entrance', 'be a waypoint', 'be an inn', 'guilds fight over']) expect(found).toContain(what);
+    for (const what of ['have a harvest node', "be its map's start room", 'have a shop', 'have an NPC', 'be a dungeon entrance', 'be a waypoint', 'be an inn', 'be a world gate', 'guilds fight over']) expect(found).toContain(what);
   });
 
   it('validate_draft refuses a hall where players start', async () => {

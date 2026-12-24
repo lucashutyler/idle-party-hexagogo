@@ -4,7 +4,7 @@ Two servers run by the same people can be linked. A player then visits the other
 
 **Home** is the world the player's account is in. The **host** is the world they visit. There they are a guest named `Ann.east`: their name, a dot and home's id. Usernames can't hold a dot, so a dotted name is always a guest (`isGuestName`). A guest has no account and no email address at the host.
 
-The gate (`WorldTileDefinition.worldGate`) has no editor yet, and the client has no screens for any of this yet.
+The gate is a room with `worldGate: true` (see World gates in [content.md](content.md)). `node tools/dev-worlds.mjs` runs two linked worlds on this computer to try a trip out.
 
 ## What must always hold
 
@@ -100,13 +100,26 @@ Players of the host are refused in the other direction, by the systems themselve
 
 A guest's XP counts for no guild or season, and nothing of theirs is in analytics. A dungeon clear with guests goes on the record boards for the others who were there: the guests aren't named, but the damage they took counts. Staff can tell guests things but not give them any (`StaffAudiences.canBeTold` and `canReceive`).
 
+## Screens
+
+All words are under `worlds.` in `client/src/i18n/en.ts`. Say "world gate", never "portal", and name the world instead of "home".
+
+- **World gate** (`GateWindow.ts`): opens from the 🌐 chip of the party's room. It asks for `worlds` on opening and every 15 seconds. A row has a button only while the world is open; the server writes why it is closed. The confirm window says what comes along, and mentions trades and Market items only when `hasDeals` is set. A guest gets a way home here instead. `/api/world` leaves `worldGate` out on a server without links, so there the chip, the map icon and the Help topic are gone too.
+- **Leaving**: `GameClient` keeps the address of `world_travel` and reports close code 4011 through `onAway`. Only the page that asked goes there, because the pass works once; the player's other pages show the away page. A guest's pages all go to their own world.
+- **Arriving** (`VisitScreen.ts`, `/visit#<pass>`): takes the pass out of the address at once, asks whose it is and signs in only on a tap, because that ends another sign-in on the device. A used pass goes straight in when this browser already is a guest.
+- **Away page** (`AwayScreen.ts`): asks `GET /api/worlds/away` every 5 seconds, every 2 while the player is on the way, and starts the game once the answer is null. `awayView` picks the words and buttons from `AwayStatus`.
+- **Bar** (`visiting.ts`): on every screen of a visit, in the place of the test server's bar, which has no links. Hidden while staff view the player.
+- **What guests can't do**: `guestOff(kind)` marks the control and `installGuestGuard` answers a tap on it with the words from `GUEST_REFUSALS`. New controls for a message that `GUEST_RULES` refuses need it too. The guild tab shows only the words.
+- The browser remembers the last world a guest came from (`visitedFrom` in local storage), for the way back on the sign-in and offline pages. Signing in with an account of that world forgets it.
+- **Names**: a profile says "Visiting from Eastmarch" for a guest, and "Visiting Westmarch" or "Away" for a player who is away.
+
 ## Staff, reset, shutdown
 
-- `GET /api/admin/worlds` shows links and what is wrong with them, guests, players away and damaged files. Staff can send a guest home, also for good (then the answer's `note` says what still keeps them here), call a player back, and end a visit to a world that has been silent for 10 minutes.
+- `GET /api/admin/worlds`, on the World Manager's **Worlds** page, shows links and what is wrong with them, guests, players away and damaged files. Staff can send a guest home, also for good (then the answer's `note` says what still keeps them here), call a player back, and end a visit to a world that has been silent for 10 minutes.
 - Suspending a player who is away sends for them until they are back, dungeon or not. The tick goes by the suspension itself, so a call back that was never written loses nothing. A warning reaches them as a notice. A guest has no account to suspend. They land in their save and stay out of the game.
 - A master reset first ends every visit in both directions, and stops with nothing reset when a record can't be written. Guests go first, with everything, whether home answers or not. Then the players away come back with the last check-in, so a reset that fails costs them minutes at most.
 - On shutdown nothing new starts, calls get no answer, and steps under way, a master reset included, have 10 seconds to finish before the last save.
 
 ## Tests
 
-`Visits.test.ts` runs two worlds with files that outlive their process and stops one of them before and after every write and every call, once and twice in a row. `worldRoutes.test.ts` drives the routes for staff and away players. `WorldServers.test.ts` runs two real server processes and kills both during a visit.
+`Visits.test.ts` runs two worlds with files that outlive their process and stops one of them before and after every write and every call, once and twice in a row. `worldRoutes.test.ts` drives the routes for staff and away players. `WorldServers.test.ts` runs two real server processes and kills both during a visit. `e2e/tests/worlds.spec.ts` makes the trip there and back in a browser between two worlds of its own.

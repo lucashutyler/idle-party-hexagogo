@@ -7,6 +7,8 @@ import type { DungeonDefinition, ElementResistBonuses, EncounterDefinition, Henc
 
 /** Range checks for level/tier/enrage, shared by the admin routes and validate_draft. */
 
+export const WORLD_GATE_SHAPE_ERROR = 'worldGate must be true; leave it out for a room that is none.';
+
 export const MONSTER_LEVEL_MIN = 1;
 export const MONSTER_LEVEL_MAX = 200;
 export const ENRAGE_LIMITS = {

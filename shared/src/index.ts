@@ -1305,7 +1305,7 @@ export type {
 // Visits to linked worlds
 export { GUEST_REFUSALS, WS_CLOSE_AWAY, guestRefusalText, isGuestName } from './systems/WorldVisitTypes.js';
 export type {
-  AwayStatus, ClientLeaveVisitMessage, ClientRequestWorldsMessage, ClientVisitWorldMessage, ClientWorldMessage, GuestRefusal, ServerWorldTravelMessage, ServerWorldsMessage, VisitingState, WorldRow,
+  AwayInfo, AwayStatus, ClientLeaveVisitMessage, ClientRequestWorldsMessage, ClientVisitWorldMessage, ClientWorldMessage, GuestRefusal, ServerWorldTravelMessage, ServerWorldsMessage, VisitingInfo, VisitingState, WorldRow,
 } from './systems/WorldVisitTypes.js';
 
 // Staff tools

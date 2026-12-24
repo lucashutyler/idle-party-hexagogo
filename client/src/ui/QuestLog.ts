@@ -33,6 +33,7 @@ import {
 } from './QuestLogModel';
 import { deferWhilePressed, setHtml } from './render';
 import { noteScreenOpened } from './screenOpened';
+import { guestOff } from './visiting';
 
 const UNKNOWN_QUEST = 'Unknown quest';
 const NO_ACTIVE_QUESTS = `<div class="quest-log-empty">No active quests. Talk to the people you meet to find work.</div>`;
@@ -310,7 +311,7 @@ export class QuestLog {
   private renderAbandon(questId: string): string {
     const id = escapeHtml(questId);
     if (this.confirmAbandonId !== questId) {
-      return `<div class="quest-log-abandon"><button type="button" class="quest-log-abandon-btn" data-abandon="ask" data-quest-id="${id}">Abandon</button></div>`;
+      return `<div class="quest-log-abandon"><button type="button" class="quest-log-abandon-btn" data-abandon="ask" data-quest-id="${id}"${guestOff('quest')}>Abandon</button></div>`;
     }
     return `
       <div class="quest-log-abandon quest-log-abandon-confirm" role="group" aria-label="Abandon quest">

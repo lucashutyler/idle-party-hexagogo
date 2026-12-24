@@ -6,6 +6,7 @@ import { escapeHtml } from './ItemIcon';
 import { partyGridCell } from './partyGridLayout';
 import { momentText, prizeHtml } from './SeasonPanel';
 import { timeLeftText } from './worldEffects';
+import { guestOff } from './visiting';
 
 const FORMER_PLAYER = 'A former player';
 const OUTCOME_TEXT: Readonly<Record<ArenaOutcome, string>> = { won: 'Won', lost: 'Lost', draw: 'Draw' };
@@ -144,7 +145,7 @@ export function signUpHtml(arena: ArenaView, party: GamePartyInfo | null | undef
       <p>${whenTogetherText(arena.teamSize)}</p>
       ${party && !problem ? `<p>Your team would be:</p>${teamGridHtml(party.members, username)}<p>Everyone else in it has to agree first.</p>` : ''}
       ${problem ? `<p class="arena-problem">${escapeHtml(problem)}</p>`
-    : `<div class="arena-actions"><button type="button" class="social-action-btn add-friend" data-act="propose"${busyAttr(busy)}>Sign up my party</button></div>`}
+    : `<div class="arena-actions"><button type="button" class="social-action-btn add-friend" data-act="propose"${guestOff('arena') || busyAttr(busy)}>Sign up my party</button></div>`}
     </div>`;
 }
 
@@ -157,7 +158,7 @@ export function proposalHtml(team: ArenaTeamView, { closed }: Pick<ArenaView, 'c
   const isWaiting = members.some(member => member.username === username && member.accepted);
   const actions = isWaiting
     ? `<button type="button" class="social-action-btn remove-friend" data-act="decline" data-team="${escapeHtml(id)}"${busyAttr(busy)}>Take it back</button>`
-    : `${closed ? '' : `<button type="button" class="social-action-btn add-friend" data-act="accept" data-team="${escapeHtml(id)}"${busyAttr(busy)}>Join the team</button>`}
+    : `${closed ? '' : `<button type="button" class="social-action-btn add-friend" data-act="accept" data-team="${escapeHtml(id)}"${guestOff('arena') || busyAttr(busy)}>Join the team</button>`}
        <button type="button" class="social-action-btn remove-friend" data-act="decline" data-team="${escapeHtml(id)}"${busyAttr(busy)}>No thanks</button>`;
   return `
     <div class="arena-card arena-proposal">
