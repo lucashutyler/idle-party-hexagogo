@@ -1,10 +1,10 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { openSync } from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page, WebSocketRoute } from '@playwright/test';
 import { WEB_PORT } from '../ports';
-import { PROJECTS } from '../world';
-import { boxOf, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, scrollTo, splashGone, test } from './fixtures';
+import { ADMIN_EMAIL, PROJECTS, heroName } from '../world';
+import { boxOf, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, scrollTo, signInByApi, splashGone, test } from './fixtures';
 
 /** Two worlds of this file's own, one pair per project: the shared test world has no links. */
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
@@ -52,6 +52,22 @@ async function startIn(page: Page, email: string, username: string): Promise<voi
   await expect(page.locator('#bottom-nav')).toBeVisible();
 }
 
+/** Nothing around the name cuts a part of it off. */
+async function expectWhole(name: Locator, text: string): Promise<void> {
+  await expect(name).toHaveText(text);
+  await expect.poll(() => name.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const box = range.getBoundingClientRect();
+    for (let around: Element | null = el; around; around = around.parentElement) {
+      if (getComputedStyle(around).overflowX === 'visible') continue;
+      const { left, right } = around.getBoundingClientRect();
+      if (box.left < left - 1 || box.right > right + 1) return around.className;
+    }
+    return '';
+  }), { message: `what cuts "${text}"` }).toBe('');
+}
+
 const gateOf = (page: Page) => page.getByRole('dialog', { name: 'World gate' });
 
 async function openGate(page: Page): Promise<void> {
@@ -94,8 +110,17 @@ test('a hero visits another world and comes back', async ({ page, context }) => 
   await arrival.getByRole('button', { name: 'Enter Westmarch' }).click();
   const bar = page.getByRole('region', { name: 'Visit to another world' });
   await expect(bar).toContainText('Visiting Westmarch');
+  await openTab(page, 'combat');
+  await expectWhole(page.locator('.top-hud-name .guest-name'), `${HERO}.east`);
+  await expectWhole(page.locator('.combat-card.self .guest-name-world'), '.east');
+  await page.screenshot(shot('fight-there'));
   await openTab(page, 'social');
-  await expect(page.locator('.social-user-name-clickable').first()).toBeVisible();
+  const own = page.locator('.social-user-row.self .social-user-name-clickable');
+  await expectWhole(own.locator('.guest-name'), `${HERO}.east`);
+  await own.click();
+  await expectWhole(page.locator('.user-popup-name .guest-name'), `${HERO}.east`);
+  await page.screenshot(shot('popup-there'));
+  await page.keyboard.press('Escape');
   await page.screenshot(shot('party-there'));
   await expectNoSidewaysScroll(page);
   await expectNoAxeProblems(page, 'the Party screen on a visit');
@@ -139,6 +164,45 @@ test('a hero is called back from home', async ({ page, context }) => {
   await expect(atHome.locator('#bottom-nav')).toBeVisible({ timeout: 60_000 });
   // The page there follows its hero.
   await page.waitForURL(url => url.origin === east, { timeout: 60_000 });
+});
+
+test('a page that was offline when the visit ended goes home', async ({ page, context }) => {
+  let isOffline = false;
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(url => url.origin === west.replace('http', 'ws'), (socket) => {
+    if (isOffline) {
+      void socket.close({ code: 4999 });
+      return;
+    }
+    socket.connectToServer();
+    sockets.push(socket);
+  });
+  await startIn(page, 'sleeper@example.test', 'Sleeper');
+  await leaveFor(page);
+  await page.getByRole('alertdialog', { name: 'Visit Westmarch?' }).getByRole('button', { name: 'Visit Westmarch' }).click();
+  await page.getByRole('button', { name: 'Enter Westmarch' }).click();
+  await expect(page.locator('.visiting-bar')).toBeVisible();
+  isOffline = true;
+  for (const socket of sockets) await socket.close({ code: 4999 });
+
+  const atHome = await context.newPage();
+  await atHome.goto(east);
+  await atHome.getByRole('button', { name: 'Come back here' }).click();
+  await page.waitForURL(url => url.origin === east, { timeout: 60_000 });
+  await expect(page.locator('#bottom-nav')).toBeVisible({ timeout: 60_000 });
+});
+
+test('staff whose own hero is away can still look at a player', async ({ page }) => {
+  const { project, retry } = test.info();
+  await signInByApi(page, ADMIN_EMAIL);
+  const { view } = await (await page.request.post('/api/admin/views', { data: { username: heroName('gladiator', project.name, retry) } })).json() as { view: { id: string } };
+  await page.route('**/auth/session', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json() as object, away: { worldName: 'Westmarch', homeName: 'Eastmarch' } } });
+  });
+  await page.goto(`/index.html?view=${view.id}`);
+  await expect(page.locator('#bottom-nav')).toBeVisible();
+  await expect(page.locator('#screen-away')).toBeHidden();
 });
 
 test('a visitor finds the way home when the other world does not answer', async ({ page }) => {

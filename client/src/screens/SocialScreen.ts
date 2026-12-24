@@ -16,7 +16,7 @@ import { openGuildBank } from '../ui/GuildBankWindow';
 import { openGuildManage } from '../ui/GuildManageWindow';
 import { openGuildProgress } from '../ui/GuildProgressWindow';
 import { canCancelGuildEvent, guildEventHtml, openGuildEventForm, unansweredGuildEvents } from '../ui/guildEvents';
-import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, mentorOf, playerBadgesHtml, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
+import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, mentorOf, playerBadgesHtml, playerNameHtml, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
 import { setLookHtml, setLookWordsHtml } from '../ui/setLook';
 import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, rosterLookOf, wornNamesHtml } from '../ui/look';
 import { placeText } from '../ui/playerPlace';
@@ -923,8 +923,8 @@ export class SocialScreen implements Screen {
       this.popupItem('chat', 'Chat'),
       existingTrade
         ? this.popupItem('trade', 'Open Trade', { note: 'Already in progress' })
-        : this.popupItem('trade', 'Trade', isAway ? { disabled: true, note: t('worlds.away') } : this.guestItem('trade', username)),
-      this.popupItem('gift', 'Send Gift', this.guestItem('trade', username)),
+        : this.popupItem('trade', 'Trade', this.guestItem('trade', username)),
+      this.popupItem('gift', 'Send Gift', this.guestItem('trade', username, true)),
     ];
 
     const relations: string[] = [];
@@ -1010,9 +1010,10 @@ export class SocialScreen implements Screen {
     }
   }
 
-  /** Off, with the reason, when either of the two is a guest from another world. */
-  private guestItem(kind: 'trade' | 'friend', username: string): PopupItemOptions {
-    const why = guestRefusal(kind) ?? (isGuestName(username) ? guestRefusalText(kind, '') : null);
+  /** Off, with the reason, when either of the two is a guest from another world, or when they are away and it can't wait. */
+  private guestItem(kind: 'trade' | 'friend', username: string, canWait = false): PopupItemOptions {
+    const away = !canWait && this.playerEntry(username)?.away ? t('worlds.away') : null;
+    const why = guestRefusal(kind) ?? (isGuestName(username) ? guestRefusalText(kind, '') : away);
     return why === null ? {} : { disabled: true, note: why };
   }
 
@@ -1046,6 +1047,7 @@ export class SocialScreen implements Screen {
     if (own && this.lastSocial?.guild && !guildRankAllows(this.lastSocial.guild, own, 'invite')) {
       return this.popupItem('guild_invite', 'Invite to Guild', { disabled: true, note: 'Your guild rank can\'t invite players' });
     }
+    if (this.playerEntry(username)?.away) return this.popupItem('guild_invite', 'Invite to Guild', { disabled: true, note: t('worlds.away') });
     return this.popupItem('guild_invite', 'Invite to Guild', isGuestName(username) ? { disabled: true, note: t('worlds.guestNoGuild') } : {});
   }
 
@@ -1389,7 +1391,7 @@ export class SocialScreen implements Screen {
     } else {
       rows.push(header(query ? 'Players' : PEOPLE_FILTER_TITLES[filter], names.length));
       const outgoingFriend = new Set((social.outgoingFriendRequests ?? []).map(r => r.toUsername));
-      const addFriend = (name: string): string | undefined => filter === 'friends' && !friends.has(name) && !outgoingFriend.has(name) && !isVisiting() && !isGuestName(name)
+      const addFriend = (name: string): string | undefined => filter === 'friends' && !friends.has(name) && !outgoingFriend.has(name) && !isVisiting() && !isGuestName(name) && !this.playerEntry(name)?.away
         ? this.actionButton(name, 'add_friend', 'Add', 'add-friend')
         : undefined;
       for (const name of names.slice(0, this.peopleRowLimit)) rows.push(this.peopleRowHtml(name, online, friends, addFriend(name)));
@@ -1685,7 +1687,7 @@ export class SocialScreen implements Screen {
       if (member) {
         const role = member.role === 'owner' ? ['👑', 'owner', 'Party owner'] : member.role === 'leader' ? ['★', 'friend', 'Party leader'] : null;
         inner = statusDotHtml(onlineSet.has(member.username))
-          + `<span class="social-party-cell-name">${this.classIcon(this.getPlayerClassName(member.username))}<span class="social-party-cell-label">${this.escapeHtml(member.username)}</span></span>`
+          + `<span class="social-party-cell-name">${this.classIcon(this.getPlayerClassName(member.username))}<span class="social-party-cell-label">${playerNameHtml(member.username)}</span></span>`
           + (role ? `<span class="social-badge social-party-cell-role ${role[1]}" title="${role[2]}">${role[0]}</span>` : '');
       } else if (henchman) {
         inner = `<span class="social-party-cell-name">${this.henchmanPortrait(henchman)}<span class="social-party-cell-label">${this.henchmanName(henchman)}</span></span>`
@@ -2982,7 +2984,7 @@ export class SocialScreen implements Screen {
   }
 
   private profileApplyHtml(profile: PlayerProfileMessage): string {
-    return profile.guildApply ? '<div class="profile-goto"><button type="button" class="social-action-btn add-friend profile-goto-btn profile-apply-btn"></button></div>' : '';
+    return profile.guildApply ? `<div class="profile-goto"><button type="button" class="social-action-btn add-friend profile-goto-btn profile-apply-btn"${guestOff('guild')}></button></div>` : '';
   }
 
   /** Returns what stops it following the application. */
@@ -3138,7 +3140,7 @@ export class SocialScreen implements Screen {
     modal.innerHTML = `
       <div class="profile-header">
         <span class="profile-class-icon">${icon}</span>
-        <span class="profile-name">${this.escapeHtml(profile.username)}${lookBadgeHtml(profile.look)}</span>
+        <span class="profile-name">${playerNameHtml(profile.username)}${lookBadgeHtml(profile.look)}</span>
         <span class="profile-level">Lv ${profile.level}</span>
         <button type="button" class="social-modal-close profile-close-btn" aria-label="Close">✕</button>
       </div>

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerStateMessage, ServerWorldsMessage, WorldRow } from '@idle-party-rpg/shared';
 import type { GameClient } from '../src/network/GameClient';
-import { GateWindow, REFRESH_MS } from '../src/ui/GateWindow';
+import { GateWindow, LEAVE_TIMEOUT_MS, REFRESH_MS } from '../src/ui/GateWindow';
 import { dismissTop } from '../src/ui/ModalStack';
-import { setVisitingFrom } from '../src/ui/visiting';
+import { setVisitingFrom, showTripRefusals } from '../src/ui/visiting';
 
 const WEST: WorldRow = { id: 'west', name: 'West <b>', playersOnline: 1 };
 const at = (col: number, over: object = {}): ServerStateMessage => ({ username: 'me', currentMapId: 'm', party: { col, row: 0 }, ...over }) as unknown as ServerStateMessage;
@@ -11,12 +11,13 @@ const at = (col: number, over: object = {}): ServerStateMessage => ({ username: 
 function open(state = at(1), isOnline = true) {
   const states = new Set<(s: ServerStateMessage) => void>();
   const errors = new Set<(message: string, code?: string) => void>();
+  const connections = new Set<(connected: boolean) => void>();
   const lists = new Set<(m: ServerWorldsMessage) => void>();
   const on = <T>(set: Set<T>) => (l: T) => { set.add(l); return () => { set.delete(l); }; };
   const client = {
     lastState: state,
     subscribe: (l: (s: ServerStateMessage) => void) => { l(client.lastState); return on(states)(l); },
-    onServerError: on(errors), onWorlds: on(lists),
+    onServerError: on(errors), onWorlds: on(lists), onConnection: on(connections),
     sendRequestWorlds: vi.fn(() => isOnline), sendVisitWorld: vi.fn(() => isOnline), sendLeaveVisit: vi.fn(() => isOnline),
   };
   const gate = new GateWindow(client as unknown as GameClient, { getTileOn: (_map: string, col: number) => (col === 1 ? { worldGate: true } : {}) } as never);
@@ -26,7 +27,8 @@ function open(state = at(1), isOnline = true) {
     answer: (worlds: WorldRow[], hasDeals?: true) => { for (const l of [...lists]) l({ type: 'worlds', worlds, ...(hasDeals ? { hasDeals } : {}) }); },
     push: (next: ServerStateMessage) => { client.lastState = next; for (const l of [...states]) l(next); },
     refuse: (message: string, code = 'world_refused') => { for (const l of [...errors]) l(message, code); },
-    listening: () => states.size + errors.size + lists.size,
+    drop: () => { for (const l of [...connections]) l(false); },
+    listening: () => states.size + errors.size + lists.size + connections.size,
   };
 }
 
@@ -71,6 +73,51 @@ describe('the World gate window', () => {
     refuse('West <b> is full.');
     expect(note()).toBe('West <b> is full.');
     expect($('.gate-visit')!.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  const setOff = async () => {
+    const gate = open();
+    showTripRefusals(gate.client as unknown as GameClient);
+    gate.answer([WEST]);
+    $('.gate-visit')!.click();
+    $('.confirm-ok')!.click();
+    await settle();
+    expect(note()).toBe('On your way to West <b>…');
+    return gate;
+  };
+
+  it('tells why the trip failed after it was closed, and not twice while it is open', async () => {
+    const { gate, refuse } = await setOff();
+    refuse('West <b> is full.');
+    expect($('.map-toast')).toBeNull();
+    gate.close();
+    refuse('West <b> didn\'t answer. You\'re still here.');
+    expect($('.map-toast')!.textContent).toBe('West <b> didn\'t answer. You\'re still here.');
+  });
+
+  it('waits no longer for a trip once the connection is lost or nobody answers', async () => {
+    const { drop, answer } = await setOff();
+    drop();
+    expect(note()).toContain('No answer from the server');
+    expect($('.gate-visit')!.hasAttribute('aria-disabled')).toBe(false);
+    answer([WEST]);
+    $('.gate-visit')!.click();
+    $('.confirm-ok')!.click();
+    await vi.advanceTimersByTimeAsync(LEAVE_TIMEOUT_MS - 1);
+    expect(note()).toBe('On your way to West <b>…');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(note()).toContain('No answer from the server');
+  });
+
+  it('says so when the party walks off behind the question', async () => {
+    const { client, answer, push } = open();
+    answer([WEST]);
+    $('.gate-visit')!.click();
+    push(at(2));
+    $('.confirm-ok')!.click();
+    await settle();
+    expect(client.sendVisitWorld).not.toHaveBeenCalled();
+    expect($('.map-toast')!.textContent).toBe('Your party isn\'t at the world gate any more.');
   });
 
   it('asks again now and then, and says when no answer comes', async () => {

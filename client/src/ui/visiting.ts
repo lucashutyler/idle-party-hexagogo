@@ -1,6 +1,7 @@
 import { guestRefusalText } from '@idle-party-rpg/shared';
 import type { GuestRefusal, ServerStateMessage, VisitingInfo } from '@idle-party-rpg/shared';
 import { t } from '../i18n';
+import { getSession } from '../network/AuthClient';
 import type { GameClient } from '../network/GameClient';
 import { confirmDialog } from './ConfirmDialog';
 import { escapeHtml } from './ItemIcon';
@@ -50,6 +51,28 @@ export function installGuestGuard(): () => void {
   };
   document.addEventListener('click', onClick, true);
   return () => document.removeEventListener('click', onClick, true);
+}
+
+/** A refusal can come after the gate's window was closed. While it is open, it shows them itself. */
+export function showTripRefusals(gameClient: GameClient): void {
+  gameClient.onServerError((message, code) => {
+    if (code === 'world_refused' && !document.querySelector('.gate-modal')) showMapToast(document.body, message);
+  });
+}
+
+/** Calls `onOver` once when the visit ended while this page had no connection: the server then refuses the socket without a reason. */
+export function watchVisit(gameClient: GameClient, onOver: () => void): void {
+  let isAsking = false;
+  const unsubscribe = gameClient.onConnection((connected) => {
+    if (connected || isAsking) return;
+    isAsking = true;
+    getSession().then((session) => {
+      // An answer without the field is an error page's.
+      if (typeof session.authenticated !== 'boolean' || session.visiting) return;
+      unsubscribe();
+      onOver();
+    }).catch(() => { /* the server is away: the next try asks again */ }).finally(() => { isAsking = false; });
+  });
 }
 
 /** Asks first. True once the server has been told. */

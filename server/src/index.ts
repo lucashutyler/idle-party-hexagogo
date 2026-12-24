@@ -596,7 +596,7 @@ server.on('upgrade', async (req, socket, head) => {
     return;
   }
 
-  if (isGuestName(username) && !visits?.isGuestOf(username, signedIn.visitId, { playing: true })) {
+  if (isGuestName(username) && !visits?.isGuestOf(username, signedIn.visitId, { playing: false })) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     socket.destroy();
     return;

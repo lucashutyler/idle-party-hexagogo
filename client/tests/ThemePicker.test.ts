@@ -4,6 +4,7 @@ import type { GameClient } from '../src/network/GameClient';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 import { TRIAL_SECONDS, openThemePicker } from '../src/ui/ThemePicker';
 import { ownTheme, saveOwnTheme, saveTheme, savedTheme, startTheme, choiceOf } from '../src/ui/theme';
+import { setVisitingFrom } from '../src/ui/visiting';
 import { unnamedControls } from './accessibleNames';
 
 const theme = (id: string, name: string, accent: string): ThemeDefinition => ({
@@ -52,6 +53,17 @@ afterEach(() => {
 });
 
 describe('picking a theme', () => {
+  it('asks for nothing guests can\'t send in', async () => {
+    setVisitingFrom('Eastmarch');
+    try {
+      await open();
+      expect(client.sendRequestThemeSubmissions).not.toHaveBeenCalled();
+      expect(el('.theme-send').hidden).toBe(true);
+    } finally {
+      setVisitingFrom(undefined);
+    }
+  });
+
   it('lists the standard look and every theme, escaped and named', async () => {
     await open();
     expect([...document.querySelectorAll('.theme-card-name')].map(name => name.textContent)).toEqual(['Standard', 'Moss <3 &', 'Ember']);

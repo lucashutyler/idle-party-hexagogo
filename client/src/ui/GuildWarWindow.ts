@@ -14,6 +14,7 @@ import { escapeHtml } from './ItemIcon';
 import { showMapToast } from './MapToast';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { deferWhilePressed, setHtml } from './render';
+import { guestRefusal } from './visiting';
 import { renderSegments, wireSegments } from './Segments';
 
 const CLOCK_MS = 15_000;
@@ -254,6 +255,8 @@ export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOpti
   };
   const bodyHtml = (): string => {
     const { data } = feed;
+    const refusal = guestRefusal('guild');
+    if (refusal !== null) return `<div class="ui-empty">${escapeHtml(refusal)}</div>`;
     if (!data) return feed.problem ? retryHtml(feed.problem) : '<div class="ui-empty">Loading…</div>';
     const ownGuildId = data.guild?.guildId;
     if (tab === 'leaderboard') {
@@ -282,7 +285,7 @@ export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOpti
 
   const askHistory = (before?: number): void => {
     const key = wantedHistory();
-    if (key === null) return;
+    if (key === null || guestRefusal('guild') !== null) return;
     historyFor = key;
     historyWaiting = gameClient.sendRequestGuildWarHistory(key || undefined, before);
     historyProblem = historyWaiting ? '' : OFFLINE_NOTICE;

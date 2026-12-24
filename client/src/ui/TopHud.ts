@@ -3,6 +3,7 @@ import { classIconHtml } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import { artworkUrl, renderTrackedImg } from './assets';
+import { playerNameHtml } from './guildTag';
 import { deferWhilePressed, setHtml } from './render';
 import { isTravelling, routeSummary } from './routeSummary';
 
@@ -122,7 +123,7 @@ export class TopHud {
     this.detailEl.toggleAttribute('data-route', isTravelling(state.party) && !state.dungeon);
     this.playerBtn.setAttribute('aria-label', `Settings, level ${char.level}`);
     this.container.toggleAttribute('data-offline', !this.connected);
-    setText(this.nameEl, state.username);
+    setHtml(this.nameEl, playerNameHtml(state.username));
     setText(this.levelEl, String(char.level));
     setText(this.goldEl, formatGoldChip(char.gold));
     setText(this.goldNameEl, `${char.gold.toLocaleString()} gold`);

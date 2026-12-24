@@ -41,6 +41,7 @@ import { countText } from './countText';
 import { ownGuildRank } from './guildPanel';
 import { usableHeight } from './pageZoom';
 import { bringToFront, registerDismiss, release, setRaised, suspendDismiss } from './ModalStack';
+import { playerNameHtml } from './guildTag';
 import { deferWhilePressed, setHtml } from './render';
 
 const STORAGE_KEY_FILTERS = 'chatPopoutFilters';
@@ -1363,7 +1364,7 @@ export class ChatPopout {
     this.threadsEl.hidden = !listing;
     this.timelineEl.hidden = listing;
     this.threadBar.hidden = !(this.tab === 'dm' && (this.thread || this.requestsOpen));
-    this.threadName.textContent = this.thread ?? 'Message requests';
+    setHtml(this.threadName, this.thread ? playerNameHtml(this.thread) : 'Message requests');
     this.unrenderedRows = [];
     this.staleReactions.clear();
     this.pendingRows = 0;

@@ -3,6 +3,7 @@ import type { Screen } from './ScreenManager';
 import { WorldScreenPage } from './worldScreenParts';
 import type { WorldScreenButton, WorldScreenView } from './worldScreenParts';
 import { formatDate, t, tHtml } from '../i18n';
+import { getSession } from '../network/AuthClient';
 import { askAway, lookAway, openWorld } from '../network/worldVisits';
 import type { AwayAction } from '../network/worldVisits';
 
@@ -19,7 +20,7 @@ export interface AwayPlayer extends AwayInfo {
 /** What to say about a character in another world. See docs/architecture/worlds.md → Screens. */
 export function awayView({ username, worldName, homeName }: AwayPlayer, status: AwayStatus | null, isOnTheWay: boolean, now = Date.now()): WorldScreenView {
   const title = t('worlds.away.title');
-  if (!worldName) return { title, text: [tHtml('worlds.away.moment')], buttons: [] };
+  if (!worldName || !username) return { title, text: [tHtml('worlds.away.moment')], buttons: [] };
   if (status?.state === 'returning' || isOnTheWay) return { title, text: [tHtml('worlds.onTheWay', { world: homeName })], buttons: [] };
   const go: WorldScreenButton = { act: 'continue', label: t('worlds.away.go', { world: worldName }), look: 'main' };
   const back: WorldScreenButton = { act: 'recall', label: t('worlds.away.back') };
@@ -90,6 +91,7 @@ export class AwayScreen implements Screen {
       }
       this.status = status;
       if (this.player) this.player = { ...this.player, worldName: status.worldName };
+      if (this.player && !(this.player.username && this.player.homeName)) await this.findNames();
       this.render();
     } catch {
       // This server is away itself. The next one will do.
@@ -97,6 +99,12 @@ export class AwayScreen implements Screen {
       this.isAsking = false;
     }
     this.askIn(this.isOnTheWay() ? ASK_ON_THE_WAY_MS : ASK_EVERY_MS);
+  }
+
+  /** The page can come here before the trip is written down, or while the session couldn't be read. */
+  private async findNames(): Promise<void> {
+    const { username, away } = await getSession();
+    if (username && away) this.player = { username, ...away };
   }
 
   private isOnTheWay(): boolean {

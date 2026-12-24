@@ -114,6 +114,33 @@
 }
 :root[data-view-only] .visiting-bar { display: none; }
 
+/* Whole, so nobody is taken for a namesake of this world. */
+.guest-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.top-hud-name:has(.guest-name) {
+  font-size: var(--fs-sm);
+  line-height: 1.15;
+}
+.chat-request-name {
+  overflow-wrap: anywhere;
+}
+/* Where only one line fits, the world stays and the name before it is cut. */
+:is(.combat-card-name, .social-party-cell-label, .chat-thread-name) .guest-name {
+  display: flex;
+  justify-content: var(--name-align, flex-start);
+  white-space: nowrap;
+}
+:is(.combat-card-name, .social-party-cell-label, .chat-thread-name) .guest-name-own {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.combat-card-name, .social-party-cell-label, .chat-thread-name) .guest-name-world {
+  flex: none;
+}
+
 [data-guest-off] {
   opacity: 0.55;
 }

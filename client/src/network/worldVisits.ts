@@ -53,9 +53,18 @@ export async function askAway(action: AwayAction, body: { force?: boolean } = {}
 
 const NO_ANSWER = 'Could not connect to server';
 
+/** Not `URL.canParse`: Safari before 17 lacks it. */
+function isWebAddress(url: string): boolean {
+  try {
+    return /^https?:$/.test(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
 /** False for anything that is no web address. */
 export function openWorld(url: string | undefined): boolean {
-  if (!url || !URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) return false;
+  if (!url || !isWebAddress(url)) return false;
   window.location.assign(url);
   return true;
 }

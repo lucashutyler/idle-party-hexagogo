@@ -5,10 +5,13 @@ import { confirmDialog } from './ConfirmDialog';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release } from './ModalStack';
 import { isInstalledApp } from './installedApp';
+import { showMapToast } from './MapToast';
 import { deferWhilePressed, setHtml } from './render';
 import { isVisiting, returnHome } from './visiting';
 
 const ANSWER_TIMEOUT_MS = 15_000;
+/** The server asks the other world twice, for up to 10 seconds each, and saves in between. */
+export const LEAVE_TIMEOUT_MS = 45_000;
 /** Player counts and closed worlds change while the window is open. */
 export const REFRESH_MS = 15_000;
 
@@ -80,6 +83,8 @@ export class GateWindow {
         this.problem = message;
         this.render();
       }),
+      // The answer to a trip goes to the connection that asked.
+      this.gameClient.onConnection((connected) => { if (!connected && this.leavingTo) this.fail(); }),
       this.gameClient.subscribe((state) => { if (!this.leavingTo && !isAtGate(state, this.rooms)) this.close(); }),
     ];
     if (!isVisiting()) {
@@ -110,6 +115,7 @@ export class GateWindow {
   }
 
   private fail(): void {
+    clearTimeout(this.answerTimer);
     this.leavingTo = undefined;
     this.problem = t('worlds.gate.noAnswer');
     this.render();
@@ -153,7 +159,11 @@ export class GateWindow {
 
   /** Ends with a refusal, or with this page going to the other world. */
   private leave({ id, name }: WorldRow): void {
-    if (!this.overlay) return;
+    // It closes by itself when the party walks off, also behind the question.
+    if (!this.overlay) {
+      showMapToast(document.body, t('worlds.gate.walkedOff'));
+      return;
+    }
     clearTimeout(this.answerTimer);
     if (!this.gameClient.sendVisitWorld(id)) {
       this.fail();
@@ -161,6 +171,7 @@ export class GateWindow {
     }
     this.problem = '';
     this.leavingTo = name;
+    this.answerTimer = setTimeout(() => this.fail(), LEAVE_TIMEOUT_MS);
     this.render();
   }
 

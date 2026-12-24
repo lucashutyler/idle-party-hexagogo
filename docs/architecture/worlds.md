@@ -76,7 +76,7 @@ Up to 512 KB go out and 960 KB come back, because a character may grow abroad an
 
 - `PlayerManager.login`, before it registers the connection and again after its wait (`PlayerBarredError`, closed with 4011);
 - the restore at boot, which keeps an away player's save in `AwayPlayers` instead;
-- the WebSocket upgrade: a guest's session must hold the id of the open visit, else 401;
+- the WebSocket upgrade: a guest's session must hold the id of the open visit, else 401. On the way home it still does, and `login` then closes with 4011;
 - every message;
 - `endStaleVisits`, which ends the session of a guest whose visit is over.
 
@@ -109,9 +109,11 @@ All words are under `worlds.` in `client/src/i18n/en.ts`. Say "world gate", neve
 - **Arriving** (`VisitScreen.ts`, `/visit#<pass>`): takes the pass out of the address at once, asks whose it is and signs in only on a tap, because that ends another sign-in on the device. A used pass goes straight in when this browser already is a guest.
 - **Away page** (`AwayScreen.ts`): asks `GET /api/worlds/away` every 5 seconds, every 2 while the player is on the way, and starts the game once the answer is null. `awayView` picks the words and buttons from `AwayStatus`.
 - **Bar** (`visiting.ts`): on every screen of a visit, in the place of the test server's bar, which has no links. Hidden while staff view the player.
-- **What guests can't do**: `guestOff(kind)` marks the control and `installGuestGuard` answers a tap on it with the words from `GUEST_REFUSALS`. New controls for a message that `GUEST_RULES` refuses need it too. The guild tab shows only the words.
+- **What guests can't do**: `guestOff(kind)` marks the control and `installGuestGuard` answers a tap on it with the words from `GUEST_REFUSALS`. New controls for a message that `GUEST_RULES` refuses need it too, and a page that would send such a message by itself asks `guestRefusal(kind)` first. The guild tab shows only the words.
 - The browser remembers the last world a guest came from (`visitedFrom` in local storage), for the way back on the sign-in and offline pages. Signing in with an account of that world forgets it.
-- **Names**: a profile says "Visiting from Eastmarch" for a guest, and "Visiting Westmarch" or "Away" for a player who is away.
+- **Refusals** show in the gate's window while it is open, and as a toast otherwise (`showTripRefusals`), because a world can refuse long after the window was closed.
+- **A visit that ends while its page is offline** leaves a sign-in the server refuses without a reason. `watchVisit` asks for the session after each lost or failed connection and goes home once it is no guest's any more.
+- **Names**: `playerNameHtml` splits off a guest's world. Names wrap, and where only one line fits the part before the world is cut. A profile says "Visiting from Eastmarch" for a guest, and "Visiting Westmarch" or "Away" for a player who is away.
 
 ## Staff, reset, shutdown
 

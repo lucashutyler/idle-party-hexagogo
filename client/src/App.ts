@@ -36,7 +36,7 @@ import { PersistentXpBar } from './ui/PersistentXpBar';
 import { TitleFlasher } from './ui/TitleFlasher';
 import { loadServerInfo, showTestServer } from './ui/testServer';
 import { TopHud } from './ui/TopHud';
-import { installGuestGuard, setVisitingFrom, showVisitingBar } from './ui/visiting';
+import { installGuestGuard, setVisitingFrom, showTripRefusals, showVisitingBar, watchVisit } from './ui/visiting';
 import { VIEW_ONLY_TABS_HIDDEN, ViewBanner, lockPageForViewing, viewIdFromAddress } from './ui/viewOnly';
 import { NotificationCenter } from './ui/NotificationCenter';
 import { pushTargets } from './network/PushTargets';
@@ -265,7 +265,7 @@ export class App {
         this.showSuspensionScreen(session.email);
         return;
       }
-      if (session.away) {
+      if (session.away && !this.viewId) {
         this.showAway(session);
         return;
       }
@@ -500,6 +500,7 @@ export class App {
       isAway = true;
       void this.onAway(trip);
     });
+    if (this.visiting) watchVisit(this.gameClient, () => { void this.onAway({ asked: false }); });
 
     // Connect WS first (creates PlayerSession server-side), then load world data
     // (world endpoint requires the player session to exist)
@@ -549,7 +550,7 @@ export class App {
         await this.showSignInOrWayHome();
         return;
       }
-      if (session.away) {
+      if (session.away && !this.viewId) {
         this.showAway(session);
         return;
       }
@@ -600,11 +601,10 @@ export class App {
     if (this.visiting) {
       rememberHome(this.visiting);
       showVisitingBar(this.gameClient, this.visiting);
-      // What the window at a gate asks for is answered there.
-      this.gameClient.onServerError((message, code) => { if (code === 'world_refused') showMapToast(document.body, message); });
     } else if (!viewing) {
       forgetHome();
     }
+    showTripRefusals(this.gameClient);
 
     const combatScreen = new CombatScreen('screen-combat', this.gameClient, this.worldCache);
     const mapScreen = new MapScreen('screen-map', this.gameClient, this.worldCache);

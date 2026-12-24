@@ -81,6 +81,7 @@ export const EN = {
   'worlds.gate.loading': 'Looking for other worlds…',
   'worlds.gate.none': 'No other world can be visited from here now.',
   'worlds.gate.noAnswer': 'No answer from the server. Check your connection, then try again.',
+  'worlds.gate.walkedOff': "Your party isn't at the world gate any more.",
   'worlds.gate.retry': 'Try again',
   'worlds.gate.close': 'Close',
   'worlds.gate.online': { one: '{count} player online', other: '{count} players online' },

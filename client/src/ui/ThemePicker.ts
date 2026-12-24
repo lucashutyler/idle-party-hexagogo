@@ -14,7 +14,7 @@ import {
 import type { ThemeChoice } from './theme';
 import { mountThemeForm } from './themeForm';
 import { themePreviewHtml } from './themePreview';
-import { markGuestOff } from './visiting';
+import { guestRefusal } from './visiting';
 
 export const TRIAL_SECONDS = 15;
 const STANDARD = 'default';
@@ -149,7 +149,6 @@ export function openThemePicker(gameClient: GameClient, onChange: () => void): (
     find('.theme-send-form').hidden = !sent?.canSubmit;
     find('.theme-send-form .theme-hint').textContent = own ? t('theme.send.sub') : t('theme.send.none');
     find('.theme-check').hidden = !own;
-    markGuestOff(find('.theme-send-btn'), 'theme');
     find('.theme-send-btn').hidden = !own;
     find('.theme-send-btn').textContent = own ? t('theme.send.button', { name: own.name }) : '';
     setHtml(find('.theme-sent'), (sent?.submissions ?? []).map(sentHtml).join(''));
@@ -236,7 +235,7 @@ export function openThemePicker(gameClient: GameClient, onChange: () => void): (
     find('.theme-send-error').textContent = message.error ?? '';
     repaint();
   });
-  gameClient.sendRequestThemeSubmissions();
+  if (guestRefusal('theme') === null) gameClient.sendRequestThemeSubmissions();
   loadThemes().then(list => { themes = list; }, () => { loadFailed = true; }).finally(repaint);
   paint();
 

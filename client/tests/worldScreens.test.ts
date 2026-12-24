@@ -5,7 +5,8 @@ import { forgetHome, openWorld, rememberHome, rememberedHome, takePass } from '.
 import { ASK_EVERY_MS, ASK_ON_THE_WAY_MS, AwayScreen, awayView } from '../src/screens/AwayScreen';
 import { VisitScreen } from '../src/screens/VisitScreen';
 import { placeText } from '../src/ui/playerPlace';
-import { guestOff, installGuestGuard, setVisitingFrom, showVisitingBar } from '../src/ui/visiting';
+import { playerNameHtml } from '../src/ui/guildTag';
+import { guestOff, installGuestGuard, setVisitingFrom, showVisitingBar, watchVisit } from '../src/ui/visiting';
 
 const ANN = { username: 'Ann', worldName: 'Westmarch', homeName: 'Eastmarch' };
 const AWAY: AwayStatus = { worldName: 'Westmarch', state: 'away', canAbandon: false, copyFrom: 0 };
@@ -89,6 +90,21 @@ describe('the away page', () => {
     expect(on.home).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(on.home).toHaveBeenCalledOnce();
+  });
+
+  it('finds out the names it came without', async () => {
+    show({ username: '', worldName: '', homeName: '' });
+    answers = {
+      '/api/worlds/away': { status: 200, body: { away: AWAY } },
+      '/auth/session': { status: 200, body: { authenticated: true, username: 'Ann', away: { worldName: 'Westmarch', homeName: 'Eastmarch' } } },
+      '/api/worlds/recall': { status: 200 },
+    };
+    expect($('#page')!.textContent).toContain('Your trip is under way');
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    expect($('#page')!.textContent).toContain('Ann is visiting Westmarch.');
+    button('recall')!.click();
+    await settle();
+    expect($('#page')!.textContent).toContain('On your way to Eastmarch.');
   });
 
   it('comes back, and asks more often on the way', async () => {
@@ -181,6 +197,20 @@ describe('the way back', () => {
   it('opens web addresses only', () => {
     for (const url of [undefined, '', 'javascript:alert(1)', '/play', 'data:text/html,x']) expect(openWorld(url)).toBe(false);
   });
+
+  it('opens them in a browser without URL.canParse', () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { assign });
+    const { canParse } = URL;
+    Reflect.deleteProperty(URL, 'canParse');
+    try {
+      expect(openWorld('https://east.example/visit#p')).toBe(true);
+      expect(openWorld('nonsense')).toBe(false);
+    } finally {
+      URL.canParse = canParse;
+    }
+    expect(assign).toHaveBeenCalledExactlyOnceWith('https://east.example/visit#p');
+  });
 });
 
 describe('a visit', () => {
@@ -191,6 +221,33 @@ describe('a visit', () => {
     expect($('.visiting-bar-text')!.textContent).toBe('Visiting Westmarch');
     push({ visiting: { homeName: HOME.homeName, endsSoon: true } } as unknown as ServerStateMessage);
     expect($('.visiting-bar-text')!.textContent).toBe('The worlds no longer match. You\'ll return to East <i> within a day.');
+  });
+
+  it('goes home when it ended while the page had no connection', async () => {
+    const listeners = new Set<(connected: boolean) => void>();
+    const client = { onConnection: (l: (connected: boolean) => void) => { listeners.add(l); return () => { listeners.delete(l); }; } };
+    const drop = () => { for (const l of [...listeners]) l(false); };
+    const onOver = vi.fn();
+    watchVisit(client as unknown as GameClient, onOver);
+    const tryAgain = async (session?: { status: number; body?: unknown }) => {
+      answers['/auth/session'] = session;
+      drop();
+      await settle();
+    };
+    await tryAgain();
+    await tryAgain({ status: 502, body: {} });
+    await tryAgain({ status: 200, body: { authenticated: true, username: 'Ann.east', visiting: HOME } });
+    expect(onOver).not.toHaveBeenCalled();
+    await tryAgain({ status: 200, body: { authenticated: false } });
+    await tryAgain({ status: 200, body: { authenticated: false } });
+    expect(onOver).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a guest\'s world apart from the name before it', () => {
+    $('#page')!.innerHTML = playerNameHtml('Ann.east');
+    expect($('#page')!.textContent).toBe('Ann.east');
+    expect($('.guest-name-world')!.textContent).toBe('.east');
+    expect(playerNameHtml('Ann')).toBe('Ann');
   });
 
   it('answers a tap on what guests can\'t do, before the screen sees it', () => {
