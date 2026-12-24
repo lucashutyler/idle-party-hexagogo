@@ -72,9 +72,22 @@ export async function lowContrast(page: Page, incomplete: readonly Result[]): Pr
 
 /** `strict` is for text a test names itself, such as a disabled button's, which axe skips: nothing is excused, and text that can't be measured is a problem. */
 export async function lowContrastOf(page: Page, targets: readonly Target[], strict = false): Promise<string[]> {
+  let low = await measureLow(page, targets, strict);
+  // A hit in a fight lights up what is behind the words for a moment, so only what stays low counts.
+  for (let again = 0; again < 2 && low.length > 0; again++) {
+    await page.waitForTimeout(700);
+    const now = await measureLow(page, targets, strict);
+    low = now.filter(({ words }) => low.some(before => before.words === words));
+  }
+  return low.map(({ line }) => line);
+}
+
+interface Low { words: string; line: string }
+
+async function measureLow(page: Page, targets: readonly Target[], strict: boolean): Promise<Low[]> {
   if (targets.length === 0) return [];
   const words = await measureWords(page, targets);
-  if (words.length === 0) return strict ? ['nothing was measured'] : [];
+  if (words.length === 0) return strict ? [{ words: '', line: 'nothing was measured' }] : [];
   const style = await page.addStyleTag({ content: HIDE_TEXT });
   const image = (await page.screenshot({ scale: 'css' })).toString('base64');
   await style.evaluate(el => (el as HTMLElement).remove());
@@ -106,10 +119,10 @@ export async function lowContrastOf(page: Page, targets: readonly Target[], stri
         return (high + 0.05) / (low + 0.05);
       }).sort((p, q) => p - q);
       const ratio = ratios[Math.floor(ratios.length / 10)];
-      return ratio < needs ? [{ known, line: `${selector} "${text}" ${ratio.toFixed(2)}:1, needs ${needs}:1` }] : [];
+      return ratio < needs ? [{ known, words: selector, line: `${selector} "${text}" ${ratio.toFixed(2)}:1, needs ${needs}:1` }] : [];
     });
   }, { image, words: still });
   test.info().annotations.push({ type: 'contrast', description: `${targets.length} undecided by axe, ${still.length} measured, ${low.filter(({ known }) => known).length} low by design` });
-  const missed = strict ? targets.filter(({ selector }) => !still.some(word => word.selector === selector)).map(({ selector }) => `${selector} was not measured`) : [];
-  return [...low.filter(({ known }) => strict || !known).map(({ line }) => line), ...missed];
+  const missed = strict ? targets.filter(({ selector }) => !still.some(word => word.selector === selector)).map(({ selector }) => ({ words: selector, line: `${selector} was not measured` })) : [];
+  return [...low.filter(({ known }) => strict || !known), ...missed];
 }
